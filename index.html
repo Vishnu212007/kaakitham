@@ -4,8 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Kaakitham — Unified Word, PDF, PPT & ZIP Studio</title>
-  <meta name="theme-color" content="#4F46E5" />
-  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <meta name="theme-color" content="#1B244D" />
+  <link rel="icon" type="image/png" href="./logo.png" />
+  <link rel="apple-touch-icon" href="./logo.png" />
   <link rel="manifest" href="manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -18,6 +19,10 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <style>
     :root {
+      --brand-navy: #1b244d;
+      --brand-royal: #2d4284;
+      --brand-paper: #f4f6f9;
+      --brand-parchment: #e6dcd0;
       --bg-app: #f3f5f9;
       --bg-canvas-dot: rgba(15, 23, 42, 0.08);
       --bg-surface: #ffffff;
@@ -78,6 +83,129 @@
       --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
       --shadow-md: 0 12px 32px -6px rgba(0, 0, 0, 0.45);
       --shadow-page: 0 20px 48px -10px rgba(0, 0, 0, 0.55);
+    }
+
+    .app-loading-screen {
+      --loading-ink: var(--brand-navy);
+      --loading-muted: #52607c;
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: grid;
+      place-items: center;
+      padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+      color: var(--loading-ink);
+      background:
+        radial-gradient(ellipse at 50% 34%, rgba(255, 255, 255, 0.98) 0%, var(--brand-paper) 54%, var(--brand-parchment) 145%);
+      opacity: 1;
+      visibility: visible;
+      transition: opacity 260ms ease, visibility 0s;
+    }
+
+    .app-loading-screen.is-hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 260ms ease, visibility 0s linear 260ms;
+    }
+
+    .app-loading-content {
+      width: min(100%, 360px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      animation: loading-arrive 560ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+    }
+
+    .app-loading-mark {
+      width: 96px;
+      height: 96px;
+      margin-bottom: 22px;
+      border-radius: 8px;
+      object-fit: cover;
+      filter: drop-shadow(0 13px 18px rgba(27, 36, 77, 0.2));
+    }
+
+    .app-loading-wordmark {
+      font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+      font-size: clamp(2rem, 6vw, 2.5rem);
+      font-weight: 800;
+      letter-spacing: -0.065em;
+      line-height: 1;
+    }
+
+    .app-loading-studio {
+      margin-top: 8px;
+      padding-left: 0.28em;
+      color: var(--brand-royal);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.28em;
+      line-height: 1;
+    }
+
+    .app-loading-message {
+      max-width: 100%;
+      margin-top: 34px;
+      color: var(--loading-muted);
+      font-size: 0.9rem;
+      font-weight: 600;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+
+    .app-loading-progress {
+      position: relative;
+      width: 176px;
+      height: 3px;
+      margin-top: 16px;
+      overflow: hidden;
+      border-radius: 999px;
+      background: rgba(27, 36, 77, 0.14);
+    }
+
+    .app-loading-progress::after {
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 44%;
+      border-radius: inherit;
+      background: var(--brand-royal);
+      content: '';
+      animation: loading-progress 1.25s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+    }
+
+    [data-theme="dark"] .app-loading-screen {
+      --loading-ink: #f4f6f9;
+      --loading-muted: #d3d9e8;
+      background: radial-gradient(ellipse at 50% 34%, #202c50 0%, #131b35 58%, #0b0f19 135%);
+    }
+
+    [data-theme="dark"] .app-loading-studio {
+      color: #aebfe8;
+    }
+
+    [data-theme="dark"] .app-loading-progress {
+      background: rgba(244, 246, 249, 0.2);
+    }
+
+    @keyframes loading-arrive {
+      from { opacity: 0; transform: translateY(9px) scale(0.985); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    @keyframes loading-progress {
+      from { transform: translateX(-115%); }
+      to { transform: translateX(245%); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .app-loading-screen,
+      .app-loading-content,
+      .app-loading-progress::after {
+        animation: none;
+        transition: none;
+      }
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -148,6 +276,13 @@
       flex-shrink: 0;
     }
     .brand-title:hover { background: var(--bg-hover); }
+    .brand-mark {
+      display: block;
+      flex: 0 0 auto;
+      border-radius: 8px;
+      object-fit: cover;
+      filter: drop-shadow(0 2px 3px rgba(27, 36, 77, 0.18));
+    }
 
     .doc-badge {
       font-size: 0.66rem;
@@ -1430,6 +1565,16 @@
 </head>
 <body>
 
+  <div class="app-loading-screen" id="appLoadingScreen" aria-hidden="false">
+    <div class="app-loading-content">
+      <img class="app-loading-mark" src="./logo.png" alt="Kaakitham Studio" width="96" height="96" />
+      <p class="app-loading-wordmark">Kaakitham</p>
+      <p class="app-loading-studio">STUDIO</p>
+      <p class="app-loading-message" id="appLoadingMessage" role="status" aria-live="polite">Preparing your workspace</p>
+      <div class="app-loading-progress" role="progressbar" aria-label="Loading Kaakitham Studio"></div>
+    </div>
+  </div>
+
   <!-- HIDDEN FILE INPUTS -->
   <input type="file" id="openWordInput" accept=".doc,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden />
   <input type="file" id="openPdfInput"  accept=".pdf,application/pdf" hidden />
@@ -1456,12 +1601,7 @@
         <i data-lucide="panel-left" size="15"></i>
       </button>
       <button class="brand-title" onclick="goHome()" title="Kaakitham Welcome Studio">
-        <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-          <rect width="32" height="32" rx="8" fill="#4F46E5"/>
-          <path d="M9 8H19L24 13V24H9V8Z" fill="white"/>
-          <path d="M19 8V13H24" fill="#C7D2FE"/>
-          <path d="M12 17H20M12 20H17" stroke="#4F46E5" stroke-width="2" stroke-linecap="round"/>
-        </svg>
+        <img class="brand-mark" src="./logo.png" alt="Kaakitham Studio" width="28" height="28" />
         <span>Kaakitham</span>
       </button>
       <span class="doc-badge" id="modeBadge">STUDIO</span>
@@ -2052,6 +2192,10 @@
     let inputHistoryTimer = null;
     let autosaveTimer = null;
     let toastTimer = null;
+    let appLoadingCount = 0;
+    let appLoadingStartedAt = 0;
+    let appLoadingHideTimer = null;
+    let startupLoadingReleased = false;
 
     let findMatches = [];
     let findCursor = -1;
@@ -2065,6 +2209,52 @@
       if (window.lucide && typeof window.lucide.createIcons === 'function') {
         window.lucide.createIcons();
       }
+    }
+
+    function showAppLoading(message) {
+      const screen = document.getElementById('appLoadingScreen');
+      if (!screen) return;
+      if (appLoadingHideTimer) {
+        clearTimeout(appLoadingHideTimer);
+        appLoadingHideTimer = null;
+      }
+      if (appLoadingCount === 0) appLoadingStartedAt = performance.now();
+      appLoadingCount += 1;
+      document.getElementById('appLoadingMessage').textContent = message;
+      screen.classList.remove('is-hidden');
+      screen.setAttribute('aria-hidden', 'false');
+    }
+
+    function hideAppLoading() {
+      if (appLoadingCount === 0) return;
+      appLoadingCount -= 1;
+      if (appLoadingCount > 0) return;
+
+      const screen = document.getElementById('appLoadingScreen');
+      if (!screen) return;
+      const remaining = Math.max(0, 420 - (performance.now() - appLoadingStartedAt));
+      appLoadingHideTimer = window.setTimeout(() => {
+        appLoadingHideTimer = null;
+        if (appLoadingCount > 0) return;
+        screen.classList.add('is-hidden');
+        screen.setAttribute('aria-hidden', 'true');
+      }, remaining);
+    }
+
+    async function withAppLoading(message, task) {
+      showAppLoading(message);
+      try {
+        await new Promise(resolve => window.requestAnimationFrame(resolve));
+        return await task();
+      } finally {
+        hideAppLoading();
+      }
+    }
+
+    function releaseStartupLoading() {
+      if (startupLoadingReleased) return;
+      startupLoadingReleased = true;
+      hideAppLoading();
     }
 
     function escapeHtml(str) {
@@ -2446,20 +2636,22 @@
     }
 
     function loadSavedDoc(id) {
-      flushAutosave();
-      const doc = getLibrary().find(d => d.id === id);
-      if (!doc) return;
-      currentDocId = doc.id;
-      docMode = doc.docMode || 'word';
-      pages = clonePages(doc.pages || []);
-      activePageIndex = 0;
-      document.getElementById('docTitle').value = doc.title || 'Untitled Document';
-      setViewMode('editor');
-      setEditRibbon(true);
-      renderPages();
-      autoFitOnNarrowViewport();
-      resetHistory();
-      showToast(`Opened "${doc.title}"`);
+      return withAppLoading('Opening saved document...', async () => {
+        flushAutosave();
+        const doc = getLibrary().find(d => d.id === id);
+        if (!doc) return;
+        currentDocId = doc.id;
+        docMode = doc.docMode || 'word';
+        pages = clonePages(doc.pages || []);
+        activePageIndex = 0;
+        document.getElementById('docTitle').value = doc.title || 'Untitled Document';
+        setViewMode('editor');
+        setEditRibbon(true);
+        renderPages();
+        autoFitOnNarrowViewport();
+        resetHistory();
+        showToast(`Opened "${doc.title}"`);
+      });
     }
 
     function deleteRecentDoc(id) {
@@ -3365,6 +3557,13 @@
 
     async function handleSingleOpen(file, forcedType = null) {
       if (!file) return;
+      const isImageInsertion = file.type.startsWith('image/') && viewMode === 'editor' && pages.length > 0;
+      if (isImageInsertion) return handleSingleOpenContents(file, forcedType);
+      return withAppLoading(`Opening ${file.name}...`, () => handleSingleOpenContents(file, forcedType));
+    }
+
+    async function handleSingleOpenContents(file, forcedType = null) {
+      if (!file) return;
       const lower = file.name.toLowerCase();
       if (lower.endsWith('.zip')) {
         openStudioTool('zip');
@@ -3776,24 +3975,26 @@
     }
 
     async function loadZipArchive(file) {
-      try {
-        showToast(`Reading ${file.name}...`);
-        const buf = await file.arrayBuffer();
-        const zip = await JSZip.loadAsync(buf);
-        activeZipInstance = zip;
-        activeZipEntries = Object.values(zip.files).filter(entry => !entry.dir);
-        selectedZipEntryName = null;
-        document.getElementById('zipLoadedMeta').textContent = `${file.name} · ${activeZipEntries.length} files (${formatBytes(file.size)})`;
-        document.getElementById('zipBrowserGrid').style.display = 'grid';
-        document.getElementById('zipPreviewTitle').textContent = 'Select a file';
-        document.getElementById('zipPreviewBody').innerHTML = `<span style="color:var(--text-muted);">Click any file on the left to preview text, code, or images.</span>`;
-        document.getElementById('zipDownloadEntryBtn').disabled = true;
-        document.getElementById('zipOpenEditorBtn').style.display = 'none';
-        renderZipEntries();
-      } catch (err) {
-        console.error(err);
-        showToast('Failed to open ZIP archive');
-      }
+      return withAppLoading(`Reading ${file.name}...`, async () => {
+        try {
+          showToast(`Reading ${file.name}...`);
+          const buf = await file.arrayBuffer();
+          const zip = await JSZip.loadAsync(buf);
+          activeZipInstance = zip;
+          activeZipEntries = Object.values(zip.files).filter(entry => !entry.dir);
+          selectedZipEntryName = null;
+          document.getElementById('zipLoadedMeta').textContent = `${file.name} · ${activeZipEntries.length} files (${formatBytes(file.size)})`;
+          document.getElementById('zipBrowserGrid').style.display = 'grid';
+          document.getElementById('zipPreviewTitle').textContent = 'Select a file';
+          document.getElementById('zipPreviewBody').innerHTML = `<span style="color:var(--text-muted);">Click any file on the left to preview text, code, or images.</span>`;
+          document.getElementById('zipDownloadEntryBtn').disabled = true;
+          document.getElementById('zipOpenEditorBtn').style.display = 'none';
+          renderZipEntries();
+        } catch (err) {
+          console.error(err);
+          showToast('Failed to open ZIP archive');
+        }
+      });
     }
 
     function renderZipEntries() {
@@ -3949,35 +4150,38 @@
     async function openImagesAsPDF(fileList) {
       const files = Array.from(fileList).filter(f => f.type.startsWith('image/'));
       if (files.length === 0) return;
-      showToast(`Converting ${files.length} image(s)...`);
-      const newPages = [];
-      for (const file of files) {
-        const dataUrl = await new Promise((resolve) => {
-          const r = new FileReader();
-          r.onload = () => resolve(r.result);
-          r.readAsDataURL(file);
-        });
-        newPages.push({
-          html: `<div style="text-align:center;"><img src="${dataUrl}" alt="${escapeHtml(file.name)}" style="max-width:100%;max-height:940px;object-fit:contain;" /></div>`,
-          isSlide: false,
-          theme: 'clean',
-          drawing: null,
-          boxes: []
-        });
-      }
-      flushAutosave();
-      currentDocId = generateId();
-      docMode = 'pdf';
-      pages = newPages;
-      activePageIndex = 0;
-      document.getElementById('docTitle').value = 'Images_PDF';
-      setViewMode('editor');
-      setEditRibbon(true);
-      renderPages();
-      autoFitOnNarrowViewport();
-      resetHistory();
-      scheduleAutosave();
-      showToast(`Loaded ${files.length} image(s) as PDF pages`);
+      return withAppLoading(`Preparing ${files.length} image${files.length === 1 ? '' : 's'} as PDF...`, async () => {
+        try {
+          showToast(`Converting ${files.length} image(s)...`);
+          const newPages = [];
+          for (const file of files) {
+            const dataUrl = await readImageFileAsDataUrl(file);
+            newPages.push({
+              html: `<div style="text-align:center;"><img src="${dataUrl}" alt="${escapeHtml(file.name)}" style="max-width:100%;max-height:940px;object-fit:contain;" /></div>`,
+              isSlide: false,
+              theme: 'clean',
+              drawing: null,
+              boxes: []
+            });
+          }
+          flushAutosave();
+          currentDocId = generateId();
+          docMode = 'pdf';
+          pages = newPages;
+          activePageIndex = 0;
+          document.getElementById('docTitle').value = 'Images_PDF';
+          setViewMode('editor');
+          setEditRibbon(true);
+          renderPages();
+          autoFitOnNarrowViewport();
+          resetHistory();
+          scheduleAutosave();
+          showToast(`Loaded ${files.length} image(s) as PDF pages`);
+        } catch (err) {
+          console.error('[Kaakitham Images to PDF]', err);
+          showToast(err && err.message ? err.message : 'Could not open the selected images');
+        }
+      });
     }
 
     async function readImageFileAsDataUrl(file) {
@@ -3993,56 +4197,58 @@
       const files = Array.from(fileList || []);
       if (!files.length) return;
 
-      const convertedPages = [];
-      showToast(`Converting ${files.length} file(s) to Word...`);
-      try {
-        for (const file of files) {
-          const lower = file.name.toLowerCase();
-          if (lower.endsWith('.pptx') || lower.endsWith('.pdf') || lower.endsWith('.docx') || lower.endsWith('.txt') || lower.endsWith('.md')) {
-            const extracted = await extractPagesFromFile(file);
-            if (!extracted.length) throw new Error(`No content found in "${file.name}".`);
-            convertedPages.push(...extracted.map(p => ({ ...p, isSlide: false, theme: 'clean' })));
-          } else if (file.type.startsWith('image/')) {
-            const dataUrl = await readImageFileAsDataUrl(file);
-            const safeName = escapeHtml(file.name);
-            convertedPages.push({
-              html: `<h1>${safeName}</h1><p style="text-align:center;"><img src="${dataUrl}" alt="${safeName}" style="max-width:100%;max-height:620px;object-fit:contain;" /></p>`,
-              isSlide: false,
-              theme: 'clean',
-              drawing: null,
-              boxes: []
-            });
-          } else {
-            throw new Error(`Unsupported conversion file: ${file.name}`);
+      return withAppLoading(`Converting ${files.length} file(s) to Word...`, async () => {
+        const convertedPages = [];
+        showToast(`Converting ${files.length} file(s) to Word...`);
+        try {
+          for (const file of files) {
+            const lower = file.name.toLowerCase();
+            if (lower.endsWith('.pptx') || lower.endsWith('.pdf') || lower.endsWith('.docx') || lower.endsWith('.txt') || lower.endsWith('.md')) {
+              const extracted = await extractPagesFromFile(file);
+              if (!extracted.length) throw new Error(`No content found in "${file.name}".`);
+              convertedPages.push(...extracted.map(p => ({ ...p, isSlide: false, theme: 'clean' })));
+            } else if (file.type.startsWith('image/')) {
+              const dataUrl = await readImageFileAsDataUrl(file);
+              const safeName = escapeHtml(file.name);
+              convertedPages.push({
+                html: `<h1>${safeName}</h1><p style="text-align:center;"><img src="${dataUrl}" alt="${safeName}" style="max-width:100%;max-height:620px;object-fit:contain;" /></p>`,
+                isSlide: false,
+                theme: 'clean',
+                drawing: null,
+                boxes: []
+              });
+            } else {
+              throw new Error(`Unsupported conversion file: ${file.name}`);
+            }
           }
+
+          const outputTitle = files.length === 1
+            ? `${files[0].name.replace(/\.[^/.]+$/, '')}_Word`
+            : 'Kaakitham_Converted_Word';
+
+          flushAutosave();
+          currentDocId = generateId();
+          docMode = 'word';
+          pages = clonePages(convertedPages);
+          activePageIndex = 0;
+          document.getElementById('docTitle').value = outputTitle;
+          setViewMode('editor');
+          setEditRibbon(true);
+          renderPages();
+          autoFitOnNarrowViewport();
+          resetHistory();
+          scheduleAutosave();
+
+          if (typeof window.exportPagesToDOCX === 'function') {
+            await window.exportPagesToDOCX(convertedPages, outputTitle);
+          } else {
+            showToast(`Converted ${files.length} file(s) to Word`);
+          }
+        } catch (err) {
+          console.error('[Kaakitham Convert to Word]', err);
+          showToast(err && err.message ? err.message : 'Word conversion failed');
         }
-
-        const outputTitle = files.length === 1
-          ? `${files[0].name.replace(/\.[^/.]+$/, '')}_Word`
-          : 'Kaakitham_Converted_Word';
-
-        flushAutosave();
-        currentDocId = generateId();
-        docMode = 'word';
-        pages = clonePages(convertedPages);
-        activePageIndex = 0;
-        document.getElementById('docTitle').value = outputTitle;
-        setViewMode('editor');
-        setEditRibbon(true);
-        renderPages();
-        autoFitOnNarrowViewport();
-        resetHistory();
-        scheduleAutosave();
-
-        if (typeof window.exportPagesToDOCX === 'function') {
-          await window.exportPagesToDOCX(convertedPages, outputTitle);
-        } else {
-          showToast(`Converted ${files.length} file(s) to Word`);
-        }
-      } catch (err) {
-        console.error('[Kaakitham Convert to Word]', err);
-        showToast(err && err.message ? err.message : 'Word conversion failed');
-      }
+      });
     }
 
     async function runWelcomeConversion(type, files) {
@@ -4622,6 +4828,7 @@
 
     /* =================== INIT =================== */
     (function init() {
+      showAppLoading('Preparing your workspace');
       let savedTheme = 'light';
       try { savedTheme = localStorage.getItem(STORAGE_THEME_KEY) || 'light'; } catch (_) {}
       applyTheme(savedTheme);
@@ -4629,6 +4836,8 @@
       setViewMode('welcome');
       updateHistoryButtons();
       refreshIcons();
+      window.addEventListener('load', releaseStartupLoading, { once: true });
+      window.setTimeout(releaseStartupLoading, 12000);
       if ('serviceWorker' in navigator && (location.protocol === 'http:' || location.protocol === 'https:')) {
         window.addEventListener('load', () => {
           navigator.serviceWorker.register('./sw.js').catch(() => {});
