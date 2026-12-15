@@ -1,0 +1,4657 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kaakitham — Unified Word, PDF, PPT & ZIP Studio</title>
+  <meta name="theme-color" content="#4F46E5" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <style>
+    :root {
+      --bg-app: #f3f5f9;
+      --bg-canvas-dot: rgba(15, 23, 42, 0.08);
+      --bg-surface: #ffffff;
+      --bg-subtle: #f8fafc;
+      --bg-hover: #eef2f7;
+      --border: rgba(15, 23, 42, 0.09);
+      --border-strong: rgba(15, 23, 42, 0.16);
+      --text-main: #0f172a;
+      --text-secondary: #334155;
+      --text-muted: #64748b;
+      --brand: #4f46e5;
+      --brand-hover: #4338ca;
+      --brand-soft: rgba(79, 70, 229, 0.10);
+      --word: #2563eb;
+      --word-soft: rgba(37, 99, 235, 0.10);
+      --pdf: #dc2626;
+      --pdf-soft: rgba(220, 38, 38, 0.10);
+      --ppt: #ea580c;
+      --ppt-soft: rgba(234, 88, 12, 0.10);
+      --zip: #0d9488;
+      --zip-soft: rgba(13, 148, 136, 0.10);
+      --compress: #7c3aed;
+      --compress-soft: rgba(124, 58, 237, 0.10);
+      --success: #059669;
+      --success-soft: rgba(5, 150, 105, 0.12);
+      --danger: #dc2626;
+      --danger-soft: rgba(220, 38, 38, 0.10);
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+      --radius-xl: 18px;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 10px 28px -6px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
+      --shadow-page: 0 18px 40px -12px rgba(15, 23, 42, 0.16), 0 2px 8px rgba(15, 23, 42, 0.06);
+    }
+
+    [data-theme="dark"] {
+      --bg-app: #0b0f19;
+      --bg-canvas-dot: rgba(148, 163, 184, 0.10);
+      --bg-surface: #111827;
+      --bg-subtle: #182234;
+      --bg-hover: #1f2b40;
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.24);
+      --text-main: #f1f5f9;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --brand: #6366f1;
+      --brand-hover: #818cf8;
+      --brand-soft: rgba(99, 102, 241, 0.18);
+      --word-soft: rgba(59, 130, 246, 0.18);
+      --pdf-soft: rgba(239, 68, 68, 0.18);
+      --ppt-soft: rgba(249, 115, 22, 0.18);
+      --zip-soft: rgba(20, 184, 166, 0.18);
+      --compress-soft: rgba(139, 92, 246, 0.18);
+      --success-soft: rgba(16, 185, 129, 0.18);
+      --danger-soft: rgba(239, 68, 68, 0.18);
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 12px 32px -6px rgba(0, 0, 0, 0.45);
+      --shadow-page: 0 20px 48px -10px rgba(0, 0, 0, 0.55);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg-app);
+      color: var(--text-main);
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 2px solid var(--brand);
+      outline-offset: 2px;
+    }
+
+    .mono, .tabular {
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .tabular-sans {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* TOP TASKBAR (56px) */
+    .top-taskbar {
+      min-height: 56px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 14px;
+      gap: 10px;
+      z-index: 40;
+      box-shadow: var(--shadow-sm);
+      flex-shrink: 0;
+    }
+
+    .brand-cluster {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 0 1 auto;
+      overflow: hidden;
+    }
+
+    .brand-title {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-weight: 800;
+      font-size: 1.05rem;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      color: var(--text-main);
+      background: none;
+      border: none;
+      padding: 2px 4px;
+      border-radius: var(--radius-sm);
+      flex-shrink: 0;
+    }
+    .brand-title:hover { background: var(--bg-hover); }
+
+    .doc-badge {
+      font-size: 0.66rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--brand-soft);
+      color: var(--brand);
+      flex-shrink: 0;
+    }
+    .doc-badge.mode-word { background: var(--word-soft); color: var(--word); }
+    .doc-badge.mode-pdf { background: var(--pdf-soft); color: var(--pdf); }
+    .doc-badge.mode-ppt { background: var(--ppt-soft); color: var(--ppt); }
+    .doc-badge.mode-merged { background: var(--brand-soft); color: var(--brand); }
+
+    .doc-title-input {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-main);
+      font-size: 0.84rem;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: var(--radius-sm);
+      min-width: 68px;
+      max-width: 190px;
+      width: clamp(84px, 11vw, 165px);
+      flex: 0 1 165px;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .doc-title-input:hover, .doc-title-input:focus {
+      border-color: var(--border-strong);
+      background: var(--bg-subtle);
+      outline: none;
+    }
+
+    .autosave-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .autosave-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--success);
+    }
+    .autosave-pill.saving .autosave-dot { background: var(--ppt); }
+
+    .top-create-group {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--bg-subtle);
+      padding: 4px 8px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      flex: 0 0 auto;
+      max-width: 100%;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .top-create-group::-webkit-scrollbar { display: none; }
+
+    .taskbar-label {
+      font-size: 0.66rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin: 0 2px;
+      flex-shrink: 0;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .btn:hover:not(:disabled) { background: var(--bg-hover); border-color: var(--border-strong); transform: translateY(-1px); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-sm { padding: 4px 8px; font-size: 0.74rem; border-radius: 7px; }
+    .btn-icon { padding: 5px 7px; }
+
+    .btn-word { border-color: rgba(37,99,235,0.28); color: var(--word); background: var(--word-soft); }
+    .btn-word:hover:not(:disabled) { background: rgba(37,99,235,0.16); }
+    .btn-pdf  { border-color: rgba(220,38,38,0.28); color: var(--pdf);  background: var(--pdf-soft); }
+    .btn-pdf:hover:not(:disabled) { background: rgba(220,38,38,0.16); }
+    .btn-ppt  { border-color: rgba(234,88,12,0.28); color: var(--ppt);  background: var(--ppt-soft); }
+    .btn-ppt:hover:not(:disabled) { background: rgba(234,88,12,0.16); }
+    .btn-zip  { border-color: rgba(13,148,136,0.28); color: var(--zip); background: var(--zip-soft); }
+    .btn-zip:hover:not(:disabled) { background: rgba(13,148,136,0.16); }
+    .btn-compress { border-color: rgba(124,58,237,0.28); color: var(--compress); background: var(--compress-soft); }
+    .btn-compress:hover:not(:disabled) { background: rgba(124,58,237,0.16); }
+
+    .btn-primary {
+      background: var(--brand);
+      color: #fff;
+      border-color: var(--brand);
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--brand-hover); border-color: var(--brand-hover); color: #fff; }
+
+    .btn-edit.active {
+      background: var(--success);
+      border-color: var(--success);
+      color: #ffffff;
+      box-shadow: 0 0 0 3px var(--success-soft);
+    }
+
+    .btn.nav-active {
+      background: var(--brand-soft);
+      color: var(--brand);
+      border-color: rgba(79,70,229,0.35);
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .kbd-chip {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.65rem;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-strong);
+      color: var(--text-muted);
+    }
+
+    /* SPLIT EXPORT DROPDOWN */
+    .split-export {
+      position: relative;
+      display: inline-flex;
+      align-items: stretch;
+    }
+    .split-export .btn-export-main {
+      border-top-right-radius: 0;
+      border-bottom-right-radius: 0;
+      border-right: 1px solid rgba(255,255,255,0.22);
+    }
+    .split-export .btn-export-arrow {
+      border-top-left-radius: 0;
+      border-bottom-left-radius: 0;
+      padding: 5px 7px;
+    }
+    .dropdown-menu {
+      position: absolute;
+      top: calc(100% + 6px);
+      right: 0;
+      min-width: 196px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-md);
+      padding: 5px;
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+      z-index: 90;
+    }
+    .dropdown-menu.open { display: flex; }
+    .dropdown-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      border: none;
+      background: transparent;
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 500;
+      padding: 7px 10px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      text-align: left;
+    }
+    .dropdown-item:hover { background: var(--bg-hover); }
+    .dropdown-ext { font-family: 'JetBrains Mono', monospace; font-size: 0.68rem; color: var(--text-muted); }
+
+    /* CONTEXTUAL EDIT RIBBON */
+    .edit-ribbon {
+      height: 0;
+      overflow: hidden;
+      background: var(--bg-surface);
+      border-bottom: 1px solid transparent;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 0 16px;
+      transition: height 0.18s ease, border-color 0.18s ease;
+      z-index: 35;
+      flex-wrap: nowrap;
+      scrollbar-width: thin;
+      flex-shrink: 0;
+    }
+    .edit-ribbon.open {
+      height: 50px;
+      overflow-x: auto;
+      overflow-y: hidden;
+      border-bottom-color: var(--border);
+    }
+    .edit-ribbon > * { flex-shrink: 0; }
+    .edit-ribbon::-webkit-scrollbar { height: 5px; }
+    .edit-ribbon::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; }
+
+    .ribbon-sep {
+      width: 1px;
+      height: 20px;
+      background: var(--border-strong);
+      margin: 0 4px;
+      flex-shrink: 0;
+    }
+
+    .tool-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 30px;
+      padding: 0 8px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 0.76rem;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+      white-space: nowrap;
+      transition: all 0.12s ease;
+    }
+    .tool-btn:hover { background: var(--bg-hover); color: var(--text-main); }
+    .tool-btn.active {
+      background: var(--brand-soft);
+      color: var(--brand);
+      border-color: rgba(79,70,229,0.28);
+    }
+
+    .ribbon-select {
+      height: 30px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-subtle);
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 0.75rem;
+      font-weight: 500;
+      padding: 0 6px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .color-picker-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      height: 30px;
+      padding: 0 6px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+    .color-picker-wrap input[type="color"] {
+      width: 18px;
+      height: 18px;
+      border: none;
+      background: none;
+      padding: 0;
+      cursor: pointer;
+    }
+
+    .draw-subbar, .slide-theme-bar {
+      display: none;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+    .draw-subbar.visible, .slide-theme-bar.visible { display: inline-flex; }
+
+    .pen-swatch {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: transform 0.1s;
+    }
+    .pen-swatch.active { border-color: var(--text-main); transform: scale(1.15); }
+
+    .theme-swatch {
+      width: 20px;
+      height: 20px;
+      border-radius: 5px;
+      border: 1.5px solid var(--border-strong);
+      cursor: pointer;
+      position: relative;
+      transition: transform 0.12s;
+    }
+    .theme-swatch:hover { transform: scale(1.1); }
+    .theme-swatch.active { outline: 2px solid var(--brand); outline-offset: 1px; }
+
+    /* MAIN 3-COLUMN WORKSPACE */
+    .workspace {
+      flex: 1;
+      display: flex;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* LEFT THUMBNAIL SIDEBAR (224px) */
+    .left-sidebar {
+      width: 224px;
+      background: var(--bg-surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 12px;
+      gap: 10px;
+      overflow-y: auto;
+      flex-shrink: 0;
+      z-index: 30;
+    }
+
+    .sidebar-heading {
+      font-size: 0.69rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .count-badge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.68rem;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+    }
+
+    .thumb-card {
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 8px;
+      background: var(--bg-subtle);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      position: relative;
+    }
+    .thumb-card:hover { border-color: var(--border-strong); background: var(--bg-hover); }
+    .thumb-card.active {
+      border-color: var(--brand);
+      background: var(--brand-soft);
+      box-shadow: inset 3px 0 0 var(--brand);
+    }
+    .thumb-card.dragging { opacity: 0.45; }
+    .thumb-card.drag-over { border-color: var(--brand); border-style: dashed; }
+
+    .thumb-preview {
+      width: 100%;
+      aspect-ratio: 3 / 4;
+      background: #ffffff;
+      color: #0f172a;
+      border-radius: 6px;
+      padding: 8px;
+      font-size: 0.6rem;
+      overflow: hidden;
+      line-height: 1.35;
+      border: 1px solid rgba(15, 23, 42, 0.12);
+      word-break: break-word;
+    }
+    .thumb-preview.is-slide { aspect-ratio: 16 / 9; }
+
+    .thumb-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 6px;
+      font-size: 0.71rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+    .thumb-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      opacity: 0;
+      transition: opacity 0.12s;
+    }
+    .thumb-card:hover .thumb-actions, .thumb-card.active .thumb-actions { opacity: 1; }
+    .thumb-mini-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      padding: 2px 4px;
+      border-radius: 4px;
+      font-size: 0.7rem;
+      line-height: 1;
+    }
+    .thumb-mini-btn:hover { background: var(--bg-surface); color: var(--text-main); }
+    .thumb-mini-btn.danger:hover { color: var(--danger); }
+
+    /* MIDDLE STAGE */
+    .middle-stage {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 22px;
+      position: relative;
+      background-color: var(--bg-app);
+      background-image: radial-gradient(var(--bg-canvas-dot) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+
+    .middle-stage.global-drag-active::after {
+      content: 'Drop file anywhere to open or insert into Kaakitham Studio';
+      position: fixed;
+      inset: 72px 24px 24px 24px;
+      border: 2.5px dashed var(--brand);
+      background: rgba(79, 70, 229, 0.10);
+      backdrop-filter: blur(4px);
+      border-radius: var(--radius-xl);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--brand);
+      z-index: 80;
+      pointer-events: none;
+    }
+
+    /* WELCOME STUDIO */
+    .welcome-studio {
+      width: 100%;
+      max-width: 900px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .welcome-hero {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      padding: 28px;
+      box-shadow: var(--shadow-md);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .welcome-hero-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .welcome-hero h1 {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 1.55rem;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      margin-bottom: 6px;
+    }
+    .welcome-hero p {
+      font-size: 0.9rem;
+      color: var(--text-muted);
+      max-width: 560px;
+      line-height: 1.5;
+    }
+
+    .hero-dropzone {
+      border: 2px dashed var(--border-strong);
+      background: var(--bg-subtle);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .hero-dropzone:hover, .hero-dropzone.drag-over {
+      border-color: var(--brand);
+      background: var(--brand-soft);
+    }
+
+    .section-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      padding: 22px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .popular-tools-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .popular-tool-card {
+      display: flex;
+      align-items: flex-start;
+      gap: 11px;
+      min-height: 98px;
+      padding: 14px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--bg-subtle);
+      color: var(--text-main);
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+    }
+    .popular-tool-card:hover {
+      border-color: var(--brand);
+      background: var(--bg-hover);
+      transform: translateY(-2px);
+    }
+    .popular-tool-icon {
+      display: grid;
+      place-items: center;
+      width: 34px;
+      height: 34px;
+      flex: 0 0 34px;
+      border-radius: 8px;
+      background: var(--tool-soft);
+      color: var(--tool-accent);
+    }
+    .popular-tool-copy { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+    .popular-tool-copy strong { font-size: 0.84rem; }
+    .popular-tool-copy span { color: var(--text-muted); font-size: 0.72rem; line-height: 1.35; }
+
+    .recent-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .recent-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      border-radius: var(--radius-md);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .recent-item:hover { border-color: var(--brand); background: var(--bg-hover); }
+
+    /* STUDIO TOOL HUB (COMBINE, COMPRESS, ZIP) */
+    .studio-hub {
+      width: 100%;
+      max-width: 840px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      padding: 24px;
+      box-shadow: var(--shadow-md);
+      display: none;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .studio-hub.active { display: flex; }
+
+    .hub-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .hub-tabs {
+      display: inline-flex;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 3px;
+      gap: 3px;
+    }
+    .hub-tab {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.12s ease;
+    }
+    .hub-tab.active {
+      background: var(--bg-surface);
+      color: var(--text-main);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .tool-panel { display: none; flex-direction: column; gap: 16px; }
+    .tool-panel.active { display: flex; }
+
+    .combine-dropzone {
+      border: 2px dashed var(--brand);
+      background: var(--brand-soft);
+      border-radius: var(--radius-lg);
+      padding: 26px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .combine-dropzone:hover, .combine-dropzone.drag-over {
+      background: rgba(79, 70, 229, 0.16);
+      transform: translateY(-1px);
+    }
+    .combine-dropzone.compress-zone { border-color: var(--compress); background: var(--compress-soft); }
+    .combine-dropzone.zip-zone { border-color: var(--zip); background: var(--zip-soft); }
+
+    .combine-queue {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 300px;
+      overflow-y: auto;
+    }
+
+    .queue-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 9px 12px;
+      font-size: 0.83rem;
+    }
+    .queue-item.dragging { opacity: 0.45; }
+    .queue-item.drag-over { border-color: var(--brand); border-style: dashed; }
+
+    .queue-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      min-width: 0;
+    }
+    .queue-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .file-pill {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.65rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 5px;
+      text-transform: uppercase;
+      flex-shrink: 0;
+    }
+    .pill-word { background: var(--word-soft); color: var(--word); }
+    .pill-pdf  { background: var(--pdf-soft);  color: var(--pdf); }
+    .pill-ppt  { background: var(--ppt-soft);  color: var(--ppt); }
+    .pill-zip  { background: var(--zip-soft);  color: var(--zip); }
+    .pill-img  { background: var(--compress-soft); color: var(--compress); }
+    .pill-saved { background: var(--success-soft); color: var(--success); }
+    .pill-warn  { background: var(--bg-hover); color: var(--text-muted); border: 1px solid var(--border-strong); }
+
+    /* ZIP BROWSER SPLIT */
+    .zip-browser-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 14px;
+      min-height: 280px;
+    }
+    .zip-tree-pane, .zip-preview-pane {
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      border-radius: var(--radius-md);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow: hidden;
+    }
+    .zip-entry-list {
+      flex: 1;
+      max-height: 260px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .zip-entry {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 9px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      font-size: 0.78rem;
+      border: 1px solid transparent;
+    }
+    .zip-entry:hover { background: var(--bg-hover); }
+    .zip-entry.active { background: var(--brand-soft); border-color: rgba(79,70,229,0.28); }
+    .zip-preview-body {
+      flex: 1;
+      max-height: 250px;
+      overflow: auto;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px;
+      font-size: 0.75rem;
+      user-select: text;
+    }
+
+    /* DOCUMENT PAGES & SLIDE THEMES */
+    .pages-viewport {
+      display: none;
+      margin: 0 auto;
+      flex-shrink: 0;
+    }
+    .pages-viewport.active { display: block; }
+
+    .pages-wrapper {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 24px;
+      transform-origin: top left;
+      padding-bottom: 70px;
+    }
+    .pages-wrapper.active { display: flex; }
+
+    .page-frame {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      align-items: stretch;
+    }
+
+    .page-chip-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 4px;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+    .page-chip-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .doc-page {
+      width: 794px;
+      min-height: 1123px;
+      background: #ffffff;
+      color: #0f172a;
+      border-radius: 6px;
+      box-shadow: var(--shadow-page);
+      padding: 56px 64px;
+      position: relative;
+      outline: none;
+      user-select: text;
+      transition: box-shadow 0.2s ease, background 0.2s ease;
+      overflow: hidden;
+    }
+    .doc-page.active-page {
+      box-shadow: 0 0 0 2px var(--brand), var(--shadow-page);
+    }
+    .doc-page.ppt-slide {
+      width: 960px;
+      min-height: 540px;
+      padding: 46px 58px;
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    /* 6 CURATED SLIDE THEMES */
+    .slide-theme-clean { background: #ffffff; color: #0f172a; }
+    .slide-theme-midnight { background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); color: #f8fafc; }
+    .slide-theme-midnight h1, .slide-theme-midnight h2 { color: #a5b4fc !important; }
+    .slide-theme-indigo { background: linear-gradient(135deg, #312e81 0%, #4f46e5 100%); color: #ffffff; }
+    .slide-theme-indigo h1, .slide-theme-indigo h2 { color: #e0e7ff !important; }
+    .slide-theme-sunset { background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%); color: #431407; }
+    .slide-theme-sunset h1, .slide-theme-sunset h2 { color: #c2410c !important; }
+    .slide-theme-emerald { background: linear-gradient(135deg, #064e3b 0%, #059669 100%); color: #ecfdf5; }
+    .slide-theme-emerald h1, .slide-theme-emerald h2 { color: #a7f3d0 !important; }
+    .slide-theme-cream { background: #fefce8; color: #1c1917; }
+    .slide-theme-cream h1, .slide-theme-cream h2 { color: #854d0e !important; }
+
+    .page-editable {
+      min-height: 100%;
+      outline: none;
+      line-height: 1.65;
+      font-size: 15px;
+      position: relative;
+      z-index: 2;
+    }
+    .page-editable h1 { font-size: 28px; line-height: 1.25; margin-bottom: 14px; font-family: 'Plus Jakarta Sans', sans-serif; }
+    .page-editable h2 { font-size: 21px; line-height: 1.3; margin: 16px 0 8px; font-family: 'Plus Jakarta Sans', sans-serif; }
+    .page-editable h3 { font-size: 17px; margin: 12px 0 6px; }
+    .page-editable p  { margin-bottom: 10px; }
+    .page-editable ul, .page-editable ol { margin: 8px 0 12px 24px; }
+    .page-editable blockquote { border-left: 3px solid var(--brand); padding: 6px 14px; margin: 10px 0; background: rgba(79,70,229,0.06); border-radius: 0 6px 6px 0; }
+    .page-editable pre { font-family: 'JetBrains Mono', monospace; background: rgba(15,23,42,0.06); padding: 10px 12px; border-radius: 6px; font-size: 13px; overflow-x: auto; margin: 10px 0; }
+    .page-editable table { width: 100%; border-collapse: collapse; margin: 12px 0; }
+    .page-editable td, .page-editable th { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
+    .page-editable th { background: rgba(15, 23, 42, 0.05); font-weight: 600; }
+
+    mark.find-match { background: #fde047; color: #0f172a; border-radius: 2px; padding: 0 1px; }
+    mark.find-match.current { background: #f97316; color: #ffffff; }
+
+    .draw-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .draw-mode .draw-canvas { pointer-events: auto; cursor: crosshair; }
+
+    .floating-box {
+      position: absolute;
+      min-width: 160px;
+      min-height: 44px;
+      padding: 6px 10px 10px;
+      background: rgba(255, 255, 255, 0.95);
+      border: 1.5px dashed var(--brand);
+      border-radius: 8px;
+      color: #0f172a;
+      z-index: 15;
+      box-shadow: var(--shadow-sm);
+    }
+    .floating-box-handle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.65rem;
+      color: #64748b;
+      cursor: move;
+      margin-bottom: 4px;
+      opacity: 0.35;
+      transition: opacity 0.15s;
+      user-select: none;
+    }
+    .floating-box:hover .floating-box-handle,
+    .floating-box:focus-within .floating-box-handle { opacity: 1; }
+    .floating-box-del {
+      border: none;
+      background: none;
+      color: #ef4444;
+      cursor: pointer;
+      font-weight: 700;
+      font-size: 0.8rem;
+      line-height: 1;
+      padding: 0 3px;
+    }
+    .floating-box-content { outline: none; cursor: text; font-size: 14px; min-width: 130px; }
+
+    /* FIND & REPLACE FLOATING CARD */
+    .find-bar {
+      position: fixed;
+      top: 112px;
+      right: 284px;
+      width: 340px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-md);
+      padding: 12px;
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 70;
+    }
+    .find-bar.open { display: flex; }
+    .find-row { display: flex; align-items: center; gap: 6px; }
+    .find-row .input-sm { flex: 1; }
+    .input-sm {
+      flex: 0 0 auto;
+      height: 30px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-subtle);
+      color: var(--text-main);
+      padding: 0 9px;
+      font-size: 0.78rem;
+      font-family: inherit;
+    }
+
+    /* RIGHT INSPECTOR (264px) */
+    .right-taskbar {
+      width: 264px;
+      background: var(--bg-surface);
+      border-left: 1px solid var(--border);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow-y: auto;
+      flex-shrink: 0;
+      z-index: 30;
+    }
+
+    .right-section {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .right-zoom-section {
+      position: sticky;
+      bottom: -12px;
+      background: var(--bg-surface);
+      border-top: 1px solid var(--border);
+      padding: 10px 0 6px;
+      margin-top: auto;
+      z-index: 6;
+    }
+
+    .page-overflow-btn {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      border: 1px solid rgba(234, 88, 12, 0.35);
+      background: var(--ppt-soft);
+      color: var(--ppt);
+      cursor: pointer;
+    }
+    .page-overflow-btn.visible { display: inline-flex; }
+    body.msw-web-layout .page-overflow-btn,
+    body.kaakitham-capturing .page-overflow-btn { display: none !important; }
+
+    .open-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      color: var(--text-main);
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.15s ease;
+    }
+    .open-card:hover {
+      transform: translateX(-2px);
+      border-color: var(--brand);
+      background: var(--bg-hover);
+    }
+
+    .open-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 0.72rem;
+      flex-shrink: 0;
+    }
+
+    .open-info strong { display: block; font-size: 0.81rem; }
+    .open-info span { font-size: 0.7rem; color: var(--text-muted); }
+
+    .stat-box {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 11px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .stat-item span { display: block; font-size: 0.68rem; color: var(--text-muted); }
+    .stat-item strong { font-size: 0.96rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+    .inspector-box {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    /* MODALS (SIGNATURE & COMMAND PALETTE) */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(3px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 18px;
+      width: 100%;
+      max-width: 430px;
+      box-shadow: var(--shadow-md);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .palette-card {
+      max-width: 520px;
+      padding: 0;
+      overflow: hidden;
+      gap: 0;
+      align-self: flex-start;
+      margin-top: 10vh;
+    }
+    .palette-input-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .palette-input {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--text-main);
+      font-size: 0.92rem;
+      font-family: inherit;
+      outline: none;
+    }
+    .palette-list {
+      max-height: 330px;
+      overflow-y: auto;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .palette-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 11px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      font-size: 0.82rem;
+      color: var(--text-main);
+      border: none;
+      background: transparent;
+      text-align: left;
+      width: 100%;
+    }
+    .palette-item.selected, .palette-item:hover {
+      background: var(--brand-soft);
+      color: var(--brand);
+    }
+
+    #sigPad {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      cursor: crosshair;
+      width: 100%;
+    }
+
+    /* PRESENTATION OVERLAY */
+    .present-overlay {
+      position: fixed;
+      inset: 0;
+      background: #05070c;
+      z-index: 150;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .present-overlay.open { display: flex; }
+    .present-stage {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+    .present-slide-wrap {
+      transform-origin: center center;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.75);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .present-controls {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(17, 24, 39, 0.86);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.14);
+      padding: 7px 14px;
+      border-radius: 999px;
+      color: #f8fafc;
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+
+    /* TOAST */
+    .toast {
+      position: fixed;
+      top: 66px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-8px);
+      background: #0f172a;
+      color: #ffffff;
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 0.81rem;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 180;
+      box-shadow: var(--shadow-md);
+      max-width: 90vw;
+      text-align: center;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* MOBILE DRAWER CONTROLS */
+    .mobile-rail-btn { display: none; }
+    .drawer-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      z-index: 45;
+    }
+    .drawer-backdrop.open { display: block; }
+
+    @media (max-width: 1460px) {
+      .taskbar-label { display: none; }
+      .top-actions .kbd-chip { display: none; }
+      .top-taskbar { padding: 6px 12px; gap: 8px; }
+      .top-create-group { padding: 4px 6px; gap: 4px; }
+      .doc-title-input { width: 120px; }
+    }
+
+    @media (max-width: 1240px) {
+      .top-taskbar { flex-wrap: wrap; padding: 8px 12px; gap: 6px 10px; }
+      .brand-cluster { flex: 1 1 auto; }
+      .top-actions { flex: 0 0 auto; }
+      .top-create-group {
+        order: 3;
+        width: 100%;
+        justify-content: flex-start;
+      }
+    }
+
+    @media (max-width: 1100px) {
+      .mobile-rail-btn { display: inline-flex; }
+      .left-sidebar, .right-taskbar {
+        position: fixed;
+        top: 96px;
+        bottom: 0;
+        z-index: 50;
+        transition: transform 0.2s ease;
+        box-shadow: var(--shadow-md);
+      }
+      .left-sidebar { left: 0; transform: translateX(-105%); }
+      .left-sidebar.drawer-open { transform: translateX(0); }
+      .right-taskbar { right: 0; transform: translateX(105%); }
+      .right-taskbar.drawer-open { transform: translateX(0); }
+      .find-bar { right: 16px; top: 108px; }
+    }
+
+    @media (max-width: 820px) {
+      .popular-tools-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .zip-browser-grid { grid-template-columns: 1fr; }
+      .autosave-pill, .btn-label-hide-sm { display: none; }
+      .top-taskbar { padding: 6px 10px; gap: 6px; }
+      .doc-title-input { width: 96px; min-width: 64px; }
+      .middle-stage { padding: 14px; }
+    }
+
+    @media (max-width: 560px) {
+      .popular-tools-grid { grid-template-columns: 1fr; }
+      .brand-title span { display: none; }
+      .btn-export-main span { display: none; }
+      .top-actions { gap: 4px; }
+      .left-sidebar, .right-taskbar { top: 92px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- HIDDEN FILE INPUTS -->
+  <input type="file" id="openWordInput" accept=".doc,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden />
+  <input type="file" id="openPdfInput"  accept=".pdf,application/pdf" hidden />
+  <input type="file" id="openPptInput"  accept=".ppt,.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden />
+  <input type="file" id="openZipInput"  accept=".zip,application/zip" hidden />
+  <input type="file" id="anyFileInput"  accept=".pdf,.doc,.docx,.ppt,.pptx,.zip,image/*" hidden />
+  <input type="file" id="convertWordInput" accept=".pptx,.pdf,.docx,.txt,.md,image/*" multiple hidden />
+  <input type="file" id="welcomeWordToPptInput" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden />
+  <input type="file" id="welcomePptToWordInput" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden />
+  <input type="file" id="welcomePdfToWordInput" accept=".pdf,application/pdf" hidden />
+  <input type="file" id="welcomeWordToPdfInput" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden />
+  <input type="file" id="welcomeImagesToPdfInput" accept=".jpg,.jpeg,.png,.webp,image/*" multiple hidden />
+  <input type="file" id="welcomePdfToImagesInput" accept=".pdf,application/pdf" hidden />
+  <input type="file" id="combineFilesInput" accept=".pdf,.doc,.docx,.ppt,.pptx" multiple hidden />
+  <input type="file" id="compressFilesInput" accept=".pdf,image/png,image/jpeg,image/webp,video/*,.mp4,.webm,.mov,.m4v,.mkv,.ogv" multiple hidden />
+  <input type="file" id="zipCreateFilesInput" multiple hidden />
+  <input type="file" id="insertImgInput" accept="image/*" hidden />
+  <input type="file" id="imagesToPdfInput" accept="image/*" multiple hidden />
+
+  <!-- 1. TOP TASKBAR -->
+  <header class="top-taskbar">
+    <div class="brand-cluster">
+      <button class="btn btn-icon mobile-rail-btn" id="mobilePagesBtn" onclick="toggleDrawer('left')" aria-label="Toggle Pages Sidebar" title="Pages">
+        <i data-lucide="panel-left" size="15"></i>
+      </button>
+      <button class="brand-title" onclick="goHome()" title="Kaakitham Welcome Studio">
+        <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <rect width="32" height="32" rx="8" fill="#4F46E5"/>
+          <path d="M9 8H19L24 13V24H9V8Z" fill="white"/>
+          <path d="M19 8V13H24" fill="#C7D2FE"/>
+          <path d="M12 17H20M12 20H17" stroke="#4F46E5" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <span>Kaakitham</span>
+      </button>
+      <span class="doc-badge" id="modeBadge">STUDIO</span>
+      <input type="text" class="doc-title-input" id="docTitle" value="Untitled Document" aria-label="Document Title" />
+      <span class="autosave-pill" id="autosaveStatus" title="Local browser autosave">
+        <span class="autosave-dot"></span>
+        <span id="autosaveText">Ready</span>
+      </span>
+    </div>
+
+    <div class="top-create-group">
+      <span class="taskbar-label">New</span>
+      <button class="btn btn-sm btn-word" onclick="createNewDocument('word')" title="New Word Document">
+        <i data-lucide="file-text" size="14"></i> <span class="btn-label-hide-sm">Word</span>
+      </button>
+      <button class="btn btn-sm btn-pdf" onclick="createNewDocument('pdf')" title="New PDF Document">
+        <i data-lucide="file-badge" size="14"></i> <span class="btn-label-hide-sm">PDF</span>
+      </button>
+      <button class="btn btn-sm btn-ppt" onclick="createNewDocument('ppt')" title="New PPT Presentation">
+        <i data-lucide="presentation" size="14"></i> <span class="btn-label-hide-sm">PPT</span>
+      </button>
+      <div class="ribbon-sep"></div>
+      <span class="taskbar-label">Studio</span>
+      <button class="btn btn-sm" id="navBtnCombine" onclick="openStudioTool('combine')" title="Combine Documents">
+        <i data-lucide="layers" size="14"></i> <span class="btn-label-hide-sm">Combine</span>
+      </button>
+      <button class="btn btn-sm" id="navBtnCompress" onclick="openStudioTool('compress')" title="Compress PDF & Images">
+        <i data-lucide="minimize-2" size="14"></i> <span class="btn-label-hide-sm">Compress</span>
+      </button>
+      <button class="btn btn-sm" id="navBtnZip" onclick="openStudioTool('zip')" title="ZIP Create & Browse">
+        <i data-lucide="file-archive" size="14"></i> <span class="btn-label-hide-sm">ZIP</span>
+      </button>
+      <button class="btn btn-sm" id="navBtnHome" onclick="goHome()" title="Welcome Studio">
+        <i data-lucide="home" size="14"></i>
+      </button>
+    </div>
+
+    <div class="top-actions">
+      <button class="btn btn-icon" id="undoBtn" onclick="undoAction()" title="Undo (Ctrl+Z)" disabled aria-label="Undo">
+        <i data-lucide="undo-2" size="15"></i>
+      </button>
+      <button class="btn btn-icon" id="redoBtn" onclick="redoAction()" title="Redo (Ctrl+Y)" disabled aria-label="Redo">
+        <i data-lucide="redo-2" size="15"></i>
+      </button>
+      <button class="btn btn-sm" onclick="openCommandPalette()" title="Command Palette (Ctrl+K)">
+        <i data-lucide="command" size="14"></i> <span class="kbd-chip">Ctrl+K</span>
+      </button>
+      <button class="btn btn-sm btn-ppt" id="presentBtn" onclick="startPresentation()" style="display:none;" title="Present Slides (F5)">
+        <i data-lucide="play" size="14"></i> <span class="btn-label-hide-sm">Present</span>
+      </button>
+      <button class="btn btn-sm btn-edit" id="editToggleBtn" onclick="toggleEditRibbon()" title="Toggle Edit Ribbon">
+        <i data-lucide="edit-3" size="14"></i> <span class="btn-label-hide-sm">Edit</span>
+      </button>
+
+      <div class="split-export" id="exportDropdownWrap">
+        <button class="btn btn-sm btn-primary btn-export-main" onclick="exportToPDF()">
+          <i data-lucide="download" size="14"></i> <span>Export PDF</span>
+        </button>
+        <button class="btn btn-sm btn-primary btn-export-arrow" onclick="toggleExportMenu(event)" aria-label="More export formats" title="More export formats">
+          <i data-lucide="chevron-down" size="14"></i>
+        </button>
+        <div class="dropdown-menu" id="exportMenu">
+          <button class="dropdown-item" onclick="exportToPDF(); closeExportMenu()"><span>PDF Document</span><span class="dropdown-ext">.pdf</span></button>
+          <button class="dropdown-item" onclick="exportToDOCX(); closeExportMenu()"><span>Word Document</span><span class="dropdown-ext">.doc</span></button>
+          <button class="dropdown-item" onclick="exportToMarkdown(); closeExportMenu()"><span>Markdown</span><span class="dropdown-ext">.md</span></button>
+          <button class="dropdown-item" onclick="exportToHTML(); closeExportMenu()"><span>Standalone HTML</span><span class="dropdown-ext">.html</span></button>
+          <button class="dropdown-item" onclick="exportToTXT(); closeExportMenu()"><span>Plain Text</span><span class="dropdown-ext">.txt</span></button>
+        </div>
+      </div>
+
+      <button class="btn btn-icon" id="themeToggleBtn" onclick="toggleTheme()" title="Toggle Light/Dark Theme" aria-label="Toggle Theme">
+        <i data-lucide="moon" size="15"></i>
+      </button>
+      <button class="btn btn-icon mobile-rail-btn" id="mobileInspectorBtn" onclick="toggleDrawer('right')" aria-label="Toggle Inspector Sidebar" title="Inspector">
+        <i data-lucide="panel-right" size="15"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- CONTEXTUAL EDIT RIBBON -->
+  <div class="edit-ribbon" id="editRibbon">
+    <select class="ribbon-select" id="blockSelect" onchange="execCmd('formatBlock', this.value)" title="Text Style">
+      <option value="P">Normal</option>
+      <option value="H1">Heading 1</option>
+      <option value="H2">Heading 2</option>
+      <option value="H3">Heading 3</option>
+      <option value="BLOCKQUOTE">Quote</option>
+      <option value="PRE">Code Block</option>
+    </select>
+    <select class="ribbon-select" id="fontFamilySelect" onchange="execCmd('fontName', this.value)" title="Font Family">
+      <option value="Inter, sans-serif">Inter</option>
+      <option value="Plus Jakarta Sans, sans-serif">Jakarta Sans</option>
+      <option value="Georgia, serif">Georgia</option>
+      <option value="JetBrains Mono, monospace">JetBrains Mono</option>
+    </select>
+    <select class="ribbon-select" id="fontSizeSelect" onchange="execCmd('fontSize', this.value)" title="Font Size">
+      <option value="3">14px</option>
+      <option value="2">12px</option>
+      <option value="4">18px</option>
+      <option value="5">24px</option>
+      <option value="6">32px</option>
+    </select>
+
+    <div class="ribbon-sep"></div>
+
+    <button class="tool-btn" data-cmd="bold" onmousedown="event.preventDefault()" onclick="execCmd('bold')" title="Bold (Ctrl+B)"><i data-lucide="bold" size="14"></i></button>
+    <button class="tool-btn" data-cmd="italic" onmousedown="event.preventDefault()" onclick="execCmd('italic')" title="Italic (Ctrl+I)"><i data-lucide="italic" size="14"></i></button>
+    <button class="tool-btn" data-cmd="underline" onmousedown="event.preventDefault()" onclick="execCmd('underline')" title="Underline (Ctrl+U)"><i data-lucide="underline" size="14"></i></button>
+    <button class="tool-btn" data-cmd="strikeThrough" onmousedown="event.preventDefault()" onclick="execCmd('strikeThrough')" title="Strikethrough"><i data-lucide="strikethrough" size="14"></i></button>
+
+    <label class="color-picker-wrap" title="Text Color">
+      <span>A</span>
+      <input type="color" id="foreColorPicker" value="#0f172a" onchange="execCmd('foreColor', this.value)" />
+    </label>
+    <label class="color-picker-wrap" title="Highlight Color">
+      <i data-lucide="highlighter" size="12"></i>
+      <input type="color" id="hiliteColorPicker" value="#fef08a" onchange="execCmd('hiliteColor', this.value)" />
+    </label>
+
+    <div class="ribbon-sep"></div>
+
+    <button class="tool-btn" data-cmd="justifyLeft" onmousedown="event.preventDefault()" onclick="execCmd('justifyLeft')" title="Align Left"><i data-lucide="align-left" size="14"></i></button>
+    <button class="tool-btn" data-cmd="justifyCenter" onmousedown="event.preventDefault()" onclick="execCmd('justifyCenter')" title="Align Center"><i data-lucide="align-center" size="14"></i></button>
+    <button class="tool-btn" data-cmd="justifyRight" onmousedown="event.preventDefault()" onclick="execCmd('justifyRight')" title="Align Right"><i data-lucide="align-right" size="14"></i></button>
+    <button class="tool-btn" data-cmd="insertUnorderedList" onmousedown="event.preventDefault()" onclick="execCmd('insertUnorderedList')" title="Bullet List"><i data-lucide="list" size="14"></i></button>
+    <button class="tool-btn" data-cmd="insertOrderedList" onmousedown="event.preventDefault()" onclick="execCmd('insertOrderedList')" title="Numbered List"><i data-lucide="list-ordered" size="14"></i></button>
+
+    <div class="ribbon-sep"></div>
+
+    <button class="tool-btn" onmousedown="event.preventDefault()" onclick="addFloatingTextBox()" title="Insert Floating Text Box"><i data-lucide="type" size="14"></i> Text Box</button>
+    <button class="tool-btn" onmousedown="event.preventDefault()" onclick="insertTable()" title="Insert Table"><i data-lucide="table" size="14"></i> Table</button>
+    <button class="tool-btn" onmousedown="event.preventDefault()" onclick="triggerInsertImage()" title="Insert Image"><i data-lucide="image" size="14"></i> Image</button>
+    <button class="tool-btn" id="drawToolBtn" onmousedown="event.preventDefault()" onclick="toggleDrawMode()" title="Freehand Ink"><i data-lucide="pen-tool" size="14"></i> Draw</button>
+
+    <div class="draw-subbar" id="drawSubbar">
+      <button class="pen-swatch active" style="background:#ef4444" onclick="setPenColor('#ef4444', this)" title="Red Ink"></button>
+      <button class="pen-swatch" style="background:#2563eb" onclick="setPenColor('#2563eb', this)" title="Blue Ink"></button>
+      <button class="pen-swatch" style="background:#0f172a" onclick="setPenColor('#0f172a', this)" title="Black Ink"></button>
+      <button class="pen-swatch" style="background:#059669" onclick="setPenColor('#059669', this)" title="Green Ink"></button>
+      <select class="ribbon-select" id="penWidthSelect" onchange="penWidth = +this.value" title="Stroke Width" style="height:26px;">
+        <option value="2.5">Thin</option>
+        <option value="5">Medium</option>
+        <option value="8">Bold</option>
+      </select>
+      <button class="tool-btn" onmousedown="event.preventDefault()" onclick="clearActiveInk()" title="Clear Ink on Current Page">Clear Ink</button>
+    </div>
+
+    <button class="tool-btn" onmousedown="event.preventDefault()" onclick="openSignatureModal()" title="Draw & Insert Signature"><i data-lucide="signature" size="14"></i> Sign</button>
+
+    <div class="slide-theme-bar" id="slideThemeBar">
+      <div class="ribbon-sep"></div>
+      <span style="font-size:0.7rem;font-weight:700;color:var(--text-muted);margin-right:2px;">Slide:</span>
+      <button class="theme-swatch" data-slide-theme="clean" style="background:#ffffff" onclick="setSlideTheme('clean')" title="Clean White"></button>
+      <button class="theme-swatch" data-slide-theme="midnight" style="background:#0f172a" onclick="setSlideTheme('midnight')" title="Midnight"></button>
+      <button class="theme-swatch" data-slide-theme="indigo" style="background:#4f46e5" onclick="setSlideTheme('indigo')" title="Indigo"></button>
+      <button class="theme-swatch" data-slide-theme="sunset" style="background:#fed7aa" onclick="setSlideTheme('sunset')" title="Sunset"></button>
+      <button class="theme-swatch" data-slide-theme="emerald" style="background:#059669" onclick="setSlideTheme('emerald')" title="Emerald"></button>
+      <button class="theme-swatch" data-slide-theme="cream" style="background:#fef08a" onclick="setSlideTheme('cream')" title="Warm Cream"></button>
+    </div>
+
+    <div class="ribbon-sep"></div>
+    <button class="tool-btn" onmousedown="event.preventDefault()" onclick="addPage()" title="Add Page or Slide"><i data-lucide="file-plus" size="14"></i> + Page</button>
+    <button class="tool-btn" onmousedown="event.preventDefault()" onclick="openFindBar()" title="Find & Replace (Ctrl+F)"><i data-lucide="search" size="14"></i> Find</button>
+  </div>
+
+  <!-- MOBILE DRAWER BACKDROP -->
+  <div class="drawer-backdrop" id="drawerBackdrop" onclick="closeAllDrawers()"></div>
+
+  <!-- 2. MAIN WORKSPACE -->
+  <div class="workspace">
+
+    <!-- LEFT SIDEBAR: PAGE / SLIDE NAVIGATOR -->
+    <aside class="left-sidebar" id="leftSidebar">
+      <div class="sidebar-heading">
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span id="navHeading">Pages</span>
+          <span class="count-badge" id="navCountBadge">0</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:2px;">
+          <button class="tool-btn" style="height:24px;padding:0 6px;" onclick="duplicateActivePage()" title="Duplicate Current Page">
+            <i data-lucide="copy" size="12"></i>
+          </button>
+          <button class="tool-btn" style="height:24px;padding:0 6px;" onclick="addPage()" title="Add Page/Slide">+ Add</button>
+        </div>
+      </div>
+      <div id="thumbnailList" style="display:flex;flex-direction:column;gap:8px;">
+        <div style="font-size:0.76rem;color:var(--text-muted);padding:12px 6px;text-align:center;line-height:1.4;">
+          Create or open a document to view page thumbnails.
+        </div>
+      </div>
+    </aside>
+
+    <!-- MIDDLE STAGE -->
+    <main class="middle-stage" id="middleStage">
+
+      <!-- FIND & REPLACE FLOATING CARD -->
+      <div class="find-bar" id="findBar" role="dialog" aria-label="Find and Replace">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-size:0.75rem;font-weight:700;color:var(--text-secondary);">Find & Replace</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="mono" id="findCounter" style="font-size:0.7rem;color:var(--text-muted);">0 / 0</span>
+            <button class="tool-btn" style="height:22px;padding:0 5px;" onclick="closeFindBar()" aria-label="Close Find">✕</button>
+          </div>
+        </div>
+        <div class="find-row">
+          <input type="text" class="input-sm" id="findInput" placeholder="Find text..." oninput="runFindMatches()" />
+          <button class="btn btn-sm" onclick="navigateFind(-1)" title="Previous Match">↑</button>
+          <button class="btn btn-sm" onclick="navigateFind(1)" title="Next Match">↓</button>
+        </div>
+        <div class="find-row">
+          <input type="text" class="input-sm" id="replaceInput" placeholder="Replace with..." />
+          <button class="btn btn-sm" onclick="replaceCurrentMatch()">Replace</button>
+          <button class="btn btn-sm btn-primary" onclick="replaceAllMatches()">All</button>
+        </div>
+      </div>
+
+      <!-- WELCOME STUDIO -->
+      <section class="welcome-studio" id="welcomeStudio">
+        <div class="welcome-hero">
+          <div class="welcome-hero-top">
+            <div>
+              <h1>Kaakitham Studio</h1>
+              <p>Local-first Word, PDF, PowerPoint & ZIP workspace. Create, edit, combine, compress, and export — everything stays in your browser.</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-primary" onclick="createNewDocument('word')"><i data-lucide="plus" size="14"></i> New Document</button>
+              <button class="btn" onclick="openWelcomePdfFile()"><i data-lucide="folder-open" size="14"></i> Open PDF</button>
+              <button class="btn" onclick="openStudioTool('combine')"><i data-lucide="layers" size="14"></i> Combine Files</button>
+              <button class="btn" onclick="document.getElementById('convertWordInput').click()" title="Convert PowerPoint slides or images into a Word document"><i data-lucide="file-symlink" size="14"></i> Convert to Word</button>
+            </div>
+          </div>
+
+          <div class="hero-dropzone" id="heroDropzone" onclick="document.getElementById('anyFileInput').click()">
+            <div style="display:flex;align-items:center;gap:14px;">
+              <div class="open-icon" style="background:var(--brand-soft);color:var(--brand);width:42px;height:42px;">
+                <i data-lucide="upload-cloud" size="20"></i>
+              </div>
+              <div>
+                <div style="font-weight:700;font-size:0.92rem;">Drop any .docx, .pdf, .pptx, .zip, or image anywhere</div>
+                <div style="font-size:0.76rem;color:var(--text-muted);margin-top:2px;">Or click here to browse files from your device</div>
+              </div>
+            </div>
+            <span class="kbd-chip">Ctrl+K for all actions</span>
+          </div>
+        </div>
+
+        <div class="section-card">
+          <div class="sidebar-heading">
+            <span>Popular Tools</span>
+          </div>
+          <div class="popular-tools-grid">
+            <button class="popular-tool-card" style="--tool-accent:#f59e0b;--tool-soft:#fef3c7;" onclick="openWelcomePdfFile()">
+              <span class="popular-tool-icon"><i data-lucide="edit-3" size="18"></i></span>
+              <span class="popular-tool-copy"><strong>Edit PDF</strong><span>Open a PDF and edit its extracted text in the editor.</span></span>
+            </button>
+            <button class="popular-tool-card" style="--tool-accent:#16a34a;--tool-soft:#dcfce7;" onclick="createNewDocument('pdf')">
+              <span class="popular-tool-icon"><i data-lucide="file-plus" size="18"></i></span>
+              <span class="popular-tool-copy"><strong>Create PDF</strong><span>Create a blank PDF page and start editing.</span></span>
+            </button>
+            <button class="popular-tool-card" style="--tool-accent:#7c3aed;--tool-soft:#ede9fe;" onclick="printWelcomePdf()">
+              <span class="popular-tool-icon"><i data-lucide="printer" size="18"></i></span>
+              <span class="popular-tool-copy"><strong>Print PDF</strong><span>Prepare the active PDF for printing.</span></span>
+            </button>
+            <button class="popular-tool-card" style="--tool-accent:#ea580c;--tool-soft:#ffedd5;" onclick="organizeWelcomePdfs()">
+              <span class="popular-tool-icon"><i data-lucide="layers" size="18"></i></span>
+              <span class="popular-tool-copy"><strong>Organize PDFs</strong><span>Sort, rotate, duplicate, or remove pages.</span></span>
+            </button>
+            <button class="popular-tool-card" style="--tool-accent:#0284c7;--tool-soft:#e0f2fe;" onclick="encryptWelcomePdf()">
+              <span class="popular-tool-icon"><i data-lucide="shield" size="18"></i></span>
+              <span class="popular-tool-copy"><strong>Encrypt PDF</strong><span>Protect a PDF with a password.</span></span>
+            </button>
+            <button class="popular-tool-card" style="--tool-accent:#2563eb;--tool-soft:#dbeafe;" onclick="document.getElementById('welcomeWordToPptInput').click()">
+              <span class="popular-tool-icon"><i data-lucide="file-output" size="18"></i></span>
+              <span class="popular-tool-copy"><strong>Word to PowerPoint</strong><span>Convert a .docx document into editable slides.</span></span>
+            </button>
+            <button class="popular-tool-card" style="--tool-accent:#db2777;--tool-soft:#fce7f3;" onclick="document.getElementById('welcomePptToWordInput').click()">
+              <span class="popular-tool-icon"><i data-lucide="file-input" size="18"></i></span>
+              <span class="popular-tool-copy"><strong>PowerPoint to Word</strong><span>Turn .pptx slide text into a Word document.</span></span>
+            </button>
+            <button class="popular-tool-card" style="--tool-accent:#dc2626;--tool-soft:#fee2e2;" onclick="document.getElementById('welcomePdfToWordInput').click()">
+              <span class="popular-tool-icon"><i data-lucide="file-text" size="18"></i></span>
+              <span class="popular-tool-copy"><strong>PDF to Word</strong><span>Extract selectable PDF text &amp; headings into an editable .docx.</span></span>
+            </button>
+            <button class="popular-tool-card" style="--tool-accent:#0891b2;--tool-soft:#cffafe;" onclick="document.getElementById('welcomeWordToPdfInput').click()">
+              <span class="popular-tool-icon"><i data-lucide="file-down" size="18"></i></span>
+              <span class="popular-tool-copy"><strong>Word to PDF</strong><span>Export a .docx document as a PDF.</span></span>
+            </button>
+            <button class="popular-tool-card" style="--tool-accent:#16a34a;--tool-soft:#dcfce7;" onclick="document.getElementById('welcomeImagesToPdfInput').click()">
+              <span class="popular-tool-icon"><i data-lucide="images" size="18"></i></span>
+              <span class="popular-tool-copy"><strong>JPG / PNG to PDF</strong><span>Combine JPG, PNG, or WebP images into a PDF.</span></span>
+            </button>
+            <button class="popular-tool-card" style="--tool-accent:#9333ea;--tool-soft:#f3e8ff;" onclick="document.getElementById('welcomePdfToImagesInput').click()">
+              <span class="popular-tool-icon"><i data-lucide="image" size="18"></i></span>
+              <span class="popular-tool-copy"><strong>PDF to PNG</strong><span>Render PDF pages as PNG images in a ZIP file.</span></span>
+            </button>
+            <button class="popular-tool-card" style="--tool-accent:#7c3aed;--tool-soft:#ede9fe;" onclick="openStudioTool('compress'); document.getElementById('compressFilesInput').click()">
+              <span class="popular-tool-icon"><i data-lucide="minimize-2" size="18"></i></span>
+              <span class="popular-tool-copy"><strong>Compress PDF</strong><span>Reduce PDF file size with the in-browser compression tool.</span></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="section-card" id="recentDocsSection">
+          <div class="sidebar-heading">
+            <span>Recent Documents</span>
+            <button class="tool-btn" style="height:24px;font-size:0.7rem;" onclick="clearRecentDocs()">Clear History</button>
+          </div>
+          <div class="recent-list" id="recentDocsList"></div>
+        </div>
+      </section>
+
+      <!-- STUDIO TOOL HUB (COMBINE / COMPRESS / ZIP) -->
+      <section class="studio-hub" id="studioHub">
+        <div class="hub-topbar">
+          <div class="hub-tabs" role="tablist">
+            <button class="hub-tab active" id="tabCombine" onclick="switchHubTab('combine')"><i data-lucide="layers" size="14"></i> Combine</button>
+            <button class="hub-tab" id="tabCompress" onclick="switchHubTab('compress')"><i data-lucide="minimize-2" size="14"></i> Compress</button>
+            <button class="hub-tab" id="tabZip" onclick="switchHubTab('zip')"><i data-lucide="file-archive" size="14"></i> ZIP Studio</button>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-sm" id="backToEditorBtn" onclick="returnToEditor()" style="display:none;">Back to Editor</button>
+            <button class="btn btn-sm" onclick="goHome()">Welcome Home</button>
+          </div>
+        </div>
+
+        <!-- PANEL 1: COMBINE -->
+        <div class="tool-panel active" id="panelCombine">
+          <p style="font-size:0.84rem;color:var(--text-muted);">
+            Merge multiple <strong>Word (.docx)</strong>, <strong>PDF (.pdf)</strong>, and <strong>PowerPoint (.pptx)</strong> files into one unified document you can edit and export. Drag rows to reorder.
+          </p>
+          <div class="combine-dropzone" id="combineDropzone" onclick="document.getElementById('combineFilesInput').click()">
+            <i data-lucide="folder-plus" size="28" style="color:var(--brand);margin-bottom:6px;"></i>
+            <div style="font-weight:700;font-size:0.92rem;">Click to select files or drag & drop here</div>
+            <div style="font-size:0.76rem;color:var(--text-muted);margin-top:3px;">Supports .PDF, .DOCX, and .PPTX in any order</div>
+          </div>
+          <div class="combine-queue" id="combineQueue"></div>
+          <div style="display:flex;justify-content:flex-end;gap:10px;" id="combineActions" hidden>
+            <button class="btn" onclick="clearCombineQueue()">Clear All</button>
+            <button class="btn btn-primary" onclick="mergeQueuedFiles()">
+              <i data-lucide="sparkles" size="14"></i> Merge & Edit Combined Document
+            </button>
+          </div>
+        </div>
+
+        <!-- PANEL 2: COMPRESS -->
+        <div class="tool-panel" id="panelCompress">
+          <p style="font-size:0.84rem;color:var(--text-muted);">
+            Shrink <strong>PDF</strong>, <strong>Image (.png, .jpg, .webp)</strong>, and <strong>Video (.mp4, .webm, .mov)</strong> file sizes locally in your browser using configurable quality presets.
+          </p>
+          <div class="combine-dropzone compress-zone" id="compressDropzone" onclick="document.getElementById('compressFilesInput').click()">
+            <i data-lucide="minimize-2" size="28" style="color:var(--compress);margin-bottom:6px;"></i>
+            <div style="font-weight:700;font-size:0.92rem;">Drop PDF, Image, or Video files to compress</div>
+            <div style="font-size:0.76rem;color:var(--text-muted);margin-top:3px;">PDFs are rasterized; Images &amp; Videos are re-encoded locally in browser</div>
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:var(--bg-subtle);padding:12px;border-radius:var(--radius-md);border:1px solid var(--border);">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span style="font-size:0.75rem;font-weight:700;color:var(--text-secondary);">Preset:</span>
+              <button class="btn btn-sm" onclick="setCompressQuality(0.80)">High (80%)</button>
+              <button class="btn btn-sm btn-compress" onclick="setCompressQuality(0.60)">Balanced (60%)</button>
+              <button class="btn btn-sm" onclick="setCompressQuality(0.35)">Compact (35%)</button>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <label for="compressQualityRange" style="font-size:0.75rem;font-weight:600;">Quality:</label>
+              <input type="range" id="compressQualityRange" min="15" max="95" value="60" oninput="document.getElementById('compressQualityVal').textContent = this.value + '%'" />
+              <span class="mono" id="compressQualityVal" style="font-size:0.78rem;min-width:36px;">60%</span>
+            </div>
+          </div>
+
+          <div class="combine-queue" id="compressQueue"></div>
+
+          <div style="display:flex;justify-content:flex-end;gap:10px;" id="compressActions" hidden>
+            <button class="btn" onclick="clearCompressQueue()">Clear</button>
+            <button class="btn btn-primary" onclick="runCompressionBatch()">
+              <i data-lucide="zap" size="14"></i> Compress All
+            </button>
+          </div>
+        </div>
+
+        <!-- PANEL 3: ZIP STUDIO -->
+        <div class="tool-panel" id="panelZip">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div class="hub-tabs">
+              <button class="hub-tab active" id="zipModeCreateBtn" onclick="setZipMode('create')">Create ZIP</button>
+              <button class="hub-tab" id="zipModeBrowseBtn" onclick="setZipMode('browse')">Browse ZIP</button>
+            </div>
+            <span style="font-size:0.76rem;color:var(--text-muted);">Powered locally by JSZip DEFLATE</span>
+          </div>
+
+          <!-- CREATE ZIP -->
+          <div id="zipCreateView" style="display:flex;flex-direction:column;gap:12px;">
+            <div class="combine-dropzone zip-zone" id="zipCreateDropzone" onclick="document.getElementById('zipCreateFilesInput').click()">
+              <i data-lucide="package-plus" size="28" style="color:var(--zip);margin-bottom:6px;"></i>
+              <div style="font-weight:700;font-size:0.92rem;">Drop any files to bundle into a .zip archive</div>
+              <div style="font-size:0.76rem;color:var(--text-muted);margin-top:3px;">Select multiple documents, images, or folders</div>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:var(--bg-subtle);padding:10px 12px;border-radius:var(--radius-md);border:1px solid var(--border);">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <label for="zipArchiveName" style="font-size:0.76rem;font-weight:600;">Archive Name:</label>
+                <input type="text" class="input-sm" id="zipArchiveName" value="kaakitham_archive.zip" style="width:180px;" />
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <label for="zipLevelRange" style="font-size:0.76rem;font-weight:600;">DEFLATE Level:</label>
+                <input type="range" id="zipLevelRange" min="1" max="9" value="6" oninput="document.getElementById('zipLevelVal').textContent = this.value" />
+                <span class="mono" id="zipLevelVal" style="font-size:0.78rem;">6</span>
+              </div>
+            </div>
+
+            <div class="combine-queue" id="zipCreateQueue"></div>
+            <div style="display:flex;justify-content:flex-end;gap:10px;" id="zipCreateActions" hidden>
+              <button class="btn" onclick="clearZipCreateQueue()">Clear</button>
+              <button class="btn btn-primary" onclick="downloadCreatedZip()">
+                <i data-lucide="download" size="14"></i> Build & Download .zip
+              </button>
+            </div>
+          </div>
+
+          <!-- BROWSE ZIP -->
+          <div id="zipBrowseView" style="display:none;flex-direction:column;gap:12px;">
+            <div class="combine-dropzone zip-zone" id="zipBrowseDropzone" onclick="document.getElementById('openZipInput').click()" style="padding:18px;">
+              <div style="font-weight:700;font-size:0.88rem;">Open a .zip archive to inspect, preview & extract files</div>
+              <div id="zipLoadedMeta" style="font-size:0.74rem;color:var(--text-muted);margin-top:3px;">No archive loaded yet</div>
+            </div>
+
+            <div class="zip-browser-grid" id="zipBrowserGrid" style="display:none;">
+              <div class="zip-tree-pane">
+                <input type="text" class="input-sm" id="zipSearchInput" placeholder="Filter archive entries..." oninput="renderZipEntries()" />
+                <div class="zip-entry-list" id="zipEntryList"></div>
+              </div>
+              <div class="zip-preview-pane">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                  <strong id="zipPreviewTitle" style="font-size:0.76rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Select a file</strong>
+                  <div style="display:flex;gap:5px;">
+                    <button class="btn btn-sm" id="zipOpenEditorBtn" onclick="openSelectedZipEntryInEditor()" style="display:none;">Edit</button>
+                    <button class="btn btn-sm btn-primary" id="zipDownloadEntryBtn" onclick="downloadSelectedZipEntry()" disabled>Download</button>
+                  </div>
+                </div>
+                <div class="zip-preview-body" id="zipPreviewBody">
+                  <span style="color:var(--text-muted);">Click any file on the left to preview text, code, or images.</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- DOCUMENT EDITOR PAGES -->
+      <div class="pages-viewport" id="pagesViewport">
+        <div class="pages-wrapper" id="pagesWrapper"></div>
+      </div>
+    </main>
+
+    <!-- 3. RIGHT INSPECTOR (264px) -->
+    <aside class="right-taskbar" id="rightSidebar">
+      <div class="right-section">
+        <div class="sidebar-heading">Open From Device</div>
+        <button class="open-card" onclick="document.getElementById('openWordInput').click()">
+          <div class="open-icon" style="background:var(--word-soft);color:var(--word);">DOC</div>
+          <div class="open-info"><strong>Open Word</strong><span>Browse .docx files</span></div>
+        </button>
+        <button class="open-card" onclick="document.getElementById('openPdfInput').click()">
+          <div class="open-icon" style="background:var(--pdf-soft);color:var(--pdf);">PDF</div>
+          <div class="open-info"><strong>Open PDF</strong><span>Browse .pdf files</span></div>
+        </button>
+        <button class="open-card" onclick="document.getElementById('openPptInput').click()">
+          <div class="open-icon" style="background:var(--ppt-soft);color:var(--ppt);">PPT</div>
+          <div class="open-info"><strong>Open PPT</strong><span>Browse .pptx decks</span></div>
+        </button>
+        <button class="open-card" onclick="document.getElementById('openZipInput').click()">
+          <div class="open-icon" style="background:var(--zip-soft);color:var(--zip);">ZIP</div>
+          <div class="open-info"><strong>Open ZIP</strong><span>Inspect .zip archives</span></div>
+        </button>
+      </div>
+
+      <div class="right-section">
+        <div class="sidebar-heading">Document Stats</div>
+        <div class="stat-box">
+          <div class="stat-item"><span>Pages / Slides</span><strong id="statPages">0</strong></div>
+          <div class="stat-item"><span>Words</span><strong id="statWords">0</strong></div>
+          <div class="stat-item"><span>Characters</span><strong id="statChars">0</strong></div>
+          <div class="stat-item"><span>Read Time</span><strong id="statReadTime">0m</strong></div>
+        </div>
+      </div>
+
+      <div class="right-section">
+        <div class="sidebar-heading">Page & PDF Tools</div>
+        <div class="inspector-box">
+          <label for="extractRangeInput" style="font-size:0.72rem;font-weight:600;color:var(--text-secondary);">Extract / Split Pages to PDF</label>
+          <div style="display:flex;gap:5px;">
+            <input type="text" class="input-sm" id="extractRangeInput" placeholder="e.g. 1, 3-5" style="flex:1;min-width:0;width:0;" />
+            <button class="btn btn-sm" onclick="setCurrentPageRange()" title="Use current page" style="flex-shrink:0;">Cur</button>
+          </div>
+          <button class="btn btn-sm btn-pdf" style="justify-content:center;" onclick="extractPagesToPDF()">
+            <i data-lucide="scissors" size="13"></i> Extract Subset PDF
+          </button>
+          <div style="height:1px;background:var(--border);margin:2px 0;"></div>
+          <button class="btn btn-sm" style="justify-content:center;" onclick="document.getElementById('imagesToPdfInput').click()">
+            <i data-lucide="images" size="13"></i> Images to PDF
+          </button>
+        </div>
+      </div>
+
+      <div class="right-section right-zoom-section" id="rightZoomSection">
+        <div class="sidebar-heading">Canvas Zoom</div>
+        <div style="display:flex;align-items:center;gap:5px;">
+          <button class="btn btn-sm" style="flex:1;justify-content:center;" onclick="changeZoom(-0.1)" aria-label="Zoom out">-</button>
+          <button class="btn btn-sm mono" id="zoomLabel" onclick="setZoom(1)" title="Click to reset to 100%" style="min-width:54px;justify-content:center;">100%</button>
+          <button class="btn btn-sm" style="flex:1;justify-content:center;" onclick="changeZoom(0.1)" aria-label="Zoom in">+</button>
+          <button class="btn btn-sm" onclick="fitZoomToStage()" title="Fit to viewport width">Fit</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- SIGNATURE MODAL -->
+  <div class="modal-backdrop" id="sigModal" role="dialog" aria-modal="true" aria-label="Draw Signature">
+    <div class="modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong>Draw Signature</strong>
+        <button class="tool-btn" onclick="closeSignatureModal()" aria-label="Close">✕</button>
+      </div>
+      <canvas id="sigPad" width="390" height="150"></canvas>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button class="btn" onclick="clearSigPad()">Clear</button>
+        <button class="btn btn-primary" onclick="insertSignature()">Insert Signature</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- COMMAND PALETTE MODAL -->
+  <div class="modal-backdrop" id="paletteModal" role="dialog" aria-modal="true" aria-label="Command Palette">
+    <div class="modal-card palette-card">
+      <div class="palette-input-wrap">
+        <i data-lucide="search" size="16" style="color:var(--text-muted);"></i>
+        <input type="text" class="palette-input" id="paletteInput" placeholder="Type a command (create, export, find, theme, zip...)" oninput="filterPalette()" />
+        <span class="kbd-chip">Esc</span>
+      </div>
+      <div class="palette-list" id="paletteList"></div>
+    </div>
+  </div>
+
+  <!-- PPT PRESENTATION OVERLAY -->
+  <div class="present-overlay" id="presentOverlay">
+    <div class="present-stage" id="presentStage">
+      <div class="present-slide-wrap" id="presentSlideWrap"></div>
+    </div>
+    <div class="present-controls">
+      <button class="btn btn-sm" onclick="presentStep(-1)" aria-label="Previous Slide">‹ Prev</button>
+      <span class="mono" id="presentCounter">Slide 1 / 1</span>
+      <button class="btn btn-sm" onclick="presentStep(1)" aria-label="Next Slide">Next ›</button>
+      <button class="btn btn-sm btn-pdf" onclick="stopPresentation()">Exit (Esc)</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    /* =================== STATE =================== */
+    const STORAGE_LIBRARY_KEY = 'kaakitham_library_v1';
+    const STORAGE_THEME_KEY = 'kaakitham_theme';
+
+    let pages = []; // [{ html, isSlide, theme, drawing, boxes: [{id, left, top, html}] }]
+    let activePageIndex = 0;
+    let currentDocId = null;
+    let docMode = 'word'; // 'word' | 'pdf' | 'ppt' | 'merged'
+    let viewMode = 'welcome'; // 'welcome' | 'editor' | 'hub'
+    let currentHubTab = 'combine';
+    let editOpen = false;
+    let drawMode = false;
+    let penColor = '#ef4444';
+    let penWidth = 2.5;
+    let zoom = 1;
+
+    let combineQueue = [];
+    let compressQueue = []; // [{ file, status, compressedBlob, compressedSize, error }]
+    let zipCreateQueue = [];
+    let activeZipInstance = null;
+    let activeZipEntries = [];
+    let selectedZipEntryName = null;
+
+    let lastSelectionRange = null;
+    let undoStack = [];
+    let redoStack = [];
+    let isRestoringHistory = false;
+    let inputHistoryTimer = null;
+    let autosaveTimer = null;
+    let toastTimer = null;
+
+    let findMatches = [];
+    let findCursor = -1;
+    let presentIndex = 0;
+    let paletteItems = [];
+    let paletteFiltered = [];
+    let paletteSelectedIdx = 0;
+
+    /* =================== UTILITIES =================== */
+    function refreshIcons() {
+      if (window.lucide && typeof window.lucide.createIcons === 'function') {
+        window.lucide.createIcons();
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatBytes(bytes) {
+      if (!bytes || bytes <= 0) return '0 B';
+      const units = ['B', 'KB', 'MB', 'GB'];
+      const idx = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+      const val = bytes / Math.pow(1024, idx);
+      return `${val >= 10 || idx === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[idx]}`;
+    }
+
+    function formatRelativeTime(ts) {
+      const diff = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+      if (diff < 60) return 'Just now';
+      if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+      if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+      return `${Math.floor(diff / 86400)}d ago`;
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
+    }
+
+    function stripFindMarks(html) {
+      if (!html || !html.includes('find-match')) return html;
+      const tmp = document.createElement('div');
+      tmp.innerHTML = html;
+      tmp.querySelectorAll('mark.find-match').forEach(m => {
+        m.replaceWith(document.createTextNode(m.textContent));
+      });
+      tmp.normalize();
+      return tmp.innerHTML;
+    }
+
+    function clonePages(src) {
+      return src.map(p => ({
+        ...p,
+        html: stripFindMarks(p.html || '<p></p>'),
+        isSlide: !!p.isSlide,
+        theme: p.theme || 'clean',
+        drawing: p.drawing || null,
+        boxes: Array.isArray(p.boxes) ? p.boxes.map(b => ({ ...b })) : []
+      }));
+    }
+
+    function generateId() {
+      return 'doc_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+    }
+
+    /* =================== THEME & DRAWERS =================== */
+    function applyTheme(theme) {
+      const normalized = theme === 'dark' ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', normalized);
+      try { localStorage.setItem(STORAGE_THEME_KEY, normalized); } catch (_) {}
+      const btn = document.getElementById('themeToggleBtn');
+      if (btn) {
+        btn.innerHTML = `<i data-lucide="${normalized === 'dark' ? 'sun' : 'moon'}" size="15"></i>`;
+        refreshIcons();
+      }
+      const fc = document.getElementById('foreColorPicker');
+      if (fc && fc.value === '#0f172a') {
+        // Keep paper text color readable on white pages
+      }
+    }
+
+    function toggleTheme() {
+      const cur = document.documentElement.getAttribute('data-theme');
+      applyTheme(cur === 'light' ? 'dark' : 'light');
+    }
+
+    function toggleDrawer(side) {
+      const left = document.getElementById('leftSidebar');
+      const right = document.getElementById('rightSidebar');
+      const bd = document.getElementById('drawerBackdrop');
+      if (side === 'left') {
+        right.classList.remove('drawer-open');
+        left.classList.toggle('drawer-open');
+      } else {
+        left.classList.remove('drawer-open');
+        right.classList.toggle('drawer-open');
+      }
+      bd.classList.toggle('open', left.classList.contains('drawer-open') || right.classList.contains('drawer-open'));
+    }
+
+    function closeAllDrawers() {
+      document.getElementById('leftSidebar').classList.remove('drawer-open');
+      document.getElementById('rightSidebar').classList.remove('drawer-open');
+      document.getElementById('drawerBackdrop').classList.remove('open');
+    }
+
+    /* =================== VIEW & MODE SWITCHING =================== */
+    function updateModeUI() {
+      const badge = document.getElementById('modeBadge');
+      const titleInput = document.getElementById('docTitle');
+      const autosaveStatus = document.getElementById('autosaveStatus');
+      const inEditor = viewMode === 'editor';
+      badge.className = 'doc-badge';
+      titleInput.style.display = inEditor ? '' : 'none';
+      autosaveStatus.style.display = inEditor ? 'inline-flex' : 'none';
+      document.getElementById('undoBtn').style.display = inEditor ? 'inline-flex' : 'none';
+      document.getElementById('redoBtn').style.display = inEditor ? 'inline-flex' : 'none';
+      document.getElementById('editToggleBtn').style.display = inEditor ? 'inline-flex' : 'none';
+      document.getElementById('exportDropdownWrap').style.display = inEditor ? 'inline-flex' : 'none';
+      if (viewMode === 'welcome') {
+        badge.textContent = 'STUDIO';
+      } else if (viewMode === 'hub') {
+        badge.textContent = currentHubTab.toUpperCase();
+      } else {
+        badge.textContent = docMode.toUpperCase();
+        badge.classList.add(`mode-${docMode}`);
+      }
+
+      const isPpt = viewMode === 'editor' && (docMode === 'ppt' || (pages[activePageIndex] && pages[activePageIndex].isSlide));
+      document.getElementById('presentBtn').style.display = (viewMode === 'editor' && pages.some(p => p.isSlide)) ? 'inline-flex' : 'none';
+      document.getElementById('slideThemeBar').classList.toggle('visible', isPpt);
+      document.getElementById('navHeading').textContent = (pages[activePageIndex] && pages[activePageIndex].isSlide) || docMode === 'ppt' ? 'Slides' : 'Pages';
+      document.getElementById('navCountBadge').textContent = pages.length;
+
+      // Active theme swatch highlight
+      const curTheme = (pages[activePageIndex] && pages[activePageIndex].theme) || 'clean';
+      document.querySelectorAll('.theme-swatch').forEach(sw => {
+        sw.classList.toggle('active', sw.dataset.slideTheme === curTheme);
+      });
+
+      // Nav active buttons
+      document.getElementById('navBtnCombine').classList.toggle('nav-active', viewMode === 'hub' && currentHubTab === 'combine');
+      document.getElementById('navBtnCompress').classList.toggle('nav-active', viewMode === 'hub' && currentHubTab === 'compress');
+      document.getElementById('navBtnZip').classList.toggle('nav-active', viewMode === 'hub' && currentHubTab === 'zip');
+      document.getElementById('navBtnHome').classList.toggle('nav-active', viewMode === 'welcome');
+    }
+
+    function setViewMode(mode) {
+      viewMode = mode;
+      document.getElementById('welcomeStudio').style.display = mode === 'welcome' ? 'flex' : 'none';
+      document.getElementById('studioHub').classList.toggle('active', mode === 'hub');
+      document.getElementById('pagesViewport').classList.toggle('active', mode === 'editor');
+      document.getElementById('pagesWrapper').classList.toggle('active', mode === 'editor');
+      document.getElementById('leftSidebar').style.display = mode === 'editor' ? '' : 'none';
+      document.getElementById('rightSidebar').style.display = mode === 'editor' ? '' : 'none';
+      document.getElementById('mobilePagesBtn').style.display = mode === 'editor' ? '' : 'none';
+      document.getElementById('mobileInspectorBtn').style.display = mode === 'editor' ? '' : 'none';
+      document.getElementById('backToEditorBtn').style.display = pages.length > 0 ? 'inline-flex' : 'none';
+      if (mode !== 'editor') {
+        setEditRibbon(false);
+        closeFindBar();
+      }
+      updateModeUI();
+      closeAllDrawers();
+    }
+
+    function goHome() {
+      flushAutosave();
+      renderRecentDocs();
+      setViewMode('welcome');
+    }
+
+    function returnToEditor() {
+      if (pages.length === 0) return goHome();
+      setViewMode('editor');
+      setEditRibbon(true);
+    }
+
+    function openStudioTool(tab) {
+      setViewMode('hub');
+      switchHubTab(tab);
+    }
+
+    function switchHubTab(tab) {
+      currentHubTab = tab;
+      document.getElementById('tabCombine').classList.toggle('active', tab === 'combine');
+      document.getElementById('tabCompress').classList.toggle('active', tab === 'compress');
+      document.getElementById('tabZip').classList.toggle('active', tab === 'zip');
+      document.getElementById('panelCombine').classList.toggle('active', tab === 'combine');
+      document.getElementById('panelCompress').classList.toggle('active', tab === 'compress');
+      document.getElementById('panelZip').classList.toggle('active', tab === 'zip');
+      updateModeUI();
+      refreshIcons();
+    }
+
+    function setEditRibbon(open) {
+      editOpen = open;
+      document.getElementById('editRibbon').classList.toggle('open', open);
+      document.getElementById('editToggleBtn').classList.toggle('active', open);
+      if (!open && drawMode) {
+        drawMode = false;
+        document.body.classList.remove('draw-mode');
+        document.getElementById('drawToolBtn').classList.remove('active');
+        document.getElementById('drawSubbar').classList.remove('visible');
+      }
+    }
+
+    function toggleEditRibbon() {
+      if (pages.length === 0) {
+        createNewDocument('word');
+        return;
+      }
+      if (viewMode !== 'editor') {
+        setViewMode('editor');
+        setEditRibbon(true);
+        return;
+      }
+      setEditRibbon(!editOpen);
+    }
+
+    /* =================== UNDO / REDO =================== */
+    function updateHistoryButtons() {
+      document.getElementById('undoBtn').disabled = undoStack.length <= 1;
+      document.getElementById('redoBtn').disabled = redoStack.length === 0;
+    }
+
+    function pushHistorySnapshot(force = false) {
+      if (isRestoringHistory || pages.length === 0) return;
+      const snap = JSON.stringify({
+        pages: clonePages(pages),
+        activePageIndex,
+        docMode,
+        title: document.getElementById('docTitle').value
+      });
+      if (!force && undoStack.length > 0 && undoStack[undoStack.length - 1] === snap) return;
+      undoStack.push(snap);
+      if (undoStack.length > 40) undoStack.shift();
+      redoStack = [];
+      updateHistoryButtons();
+    }
+
+    function resetHistory() {
+      undoStack = [];
+      redoStack = [];
+      pushHistorySnapshot(true);
+    }
+
+    function applyHistorySnapshot(snapStr) {
+      isRestoringHistory = true;
+      try {
+        const data = JSON.parse(snapStr);
+        pages = clonePages(data.pages || []);
+        activePageIndex = Math.min(Math.max(0, data.activePageIndex || 0), Math.max(0, pages.length - 1));
+        docMode = data.docMode || 'word';
+        document.getElementById('docTitle').value = data.title || 'Untitled Document';
+        setViewMode('editor');
+        renderPages();
+        scheduleAutosave();
+      } finally {
+        isRestoringHistory = false;
+        updateHistoryButtons();
+      }
+    }
+
+    function undoAction() {
+      if (undoStack.length <= 1) return;
+      const current = undoStack.pop();
+      redoStack.push(current);
+      applyHistorySnapshot(undoStack[undoStack.length - 1]);
+      showToast('Undid last change');
+    }
+
+    function redoAction() {
+      if (redoStack.length === 0) return;
+      const next = redoStack.pop();
+      undoStack.push(next);
+      applyHistorySnapshot(next);
+      showToast('Redid change');
+    }
+
+    /* =================== AUTOSAVE & RECENT DOCS =================== */
+    function getLibrary() {
+      try {
+        const raw = localStorage.getItem(STORAGE_LIBRARY_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function saveLibrary(list) {
+      try {
+        localStorage.setItem(STORAGE_LIBRARY_KEY, JSON.stringify(list.slice(0, 10)));
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function computeWordCount(pageList) {
+      return pageList.reduce((acc, p) => {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = p.html || '';
+        const words = (tmp.innerText || '').trim().split(/\s+/).filter(Boolean);
+        return acc + words.length;
+      }, 0);
+    }
+
+    function setAutosaveState(saving) {
+      const pill = document.getElementById('autosaveStatus');
+      const txt = document.getElementById('autosaveText');
+      pill.classList.toggle('saving', saving);
+      txt.textContent = saving ? 'Saving...' : 'Saved';
+    }
+
+    function performAutosave() {
+      if (pages.length === 0) return;
+      if (!currentDocId) currentDocId = generateId();
+      const title = (document.getElementById('docTitle').value || 'Untitled Document').trim();
+      const cleanPages = clonePages(pages);
+      const entry = {
+        id: currentDocId,
+        title,
+        docMode,
+        pages: cleanPages,
+        updatedAt: Date.now(),
+        wordCount: computeWordCount(cleanPages)
+      };
+      const lib = getLibrary().filter(item => item.id !== currentDocId);
+      lib.unshift(entry);
+      const ok = saveLibrary(lib);
+      setAutosaveState(false);
+      if (!ok) {
+        document.getElementById('autosaveText').textContent = 'Storage full';
+      }
+      if (viewMode === 'welcome') renderRecentDocs();
+    }
+
+    function flushAutosave() {
+      if (autosaveTimer) {
+        clearTimeout(autosaveTimer);
+        autosaveTimer = null;
+      }
+      if (pages.length > 0) performAutosave();
+    }
+
+    function scheduleAutosave() {
+      if (pages.length === 0) return;
+      setAutosaveState(true);
+      clearTimeout(autosaveTimer);
+      autosaveTimer = setTimeout(() => {
+        autosaveTimer = null;
+        performAutosave();
+      }, 800);
+    }
+
+    function renderRecentDocs() {
+      const listEl = document.getElementById('recentDocsList');
+      const lib = getLibrary();
+      if (lib.length === 0) {
+        listEl.innerHTML = `<div style="grid-column:1/-1;font-size:0.8rem;color:var(--text-muted);padding:10px 0;">No saved documents yet. Create or open a file and it will autosave here.</div>`;
+        return;
+      }
+      listEl.innerHTML = '';
+      lib.forEach(doc => {
+        const pillCls = doc.docMode === 'ppt' ? 'pill-ppt' : doc.docMode === 'pdf' ? 'pill-pdf' : 'pill-word';
+        const row = document.createElement('div');
+        row.className = 'recent-item';
+        row.onclick = () => loadSavedDoc(doc.id);
+        row.innerHTML = `
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+            <span class="file-pill ${pillCls}">${escapeHtml(doc.docMode || 'DOC')}</span>
+            <div style="min-width:0;">
+              <div style="font-size:0.82rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(doc.title || 'Untitled')}</div>
+              <div style="font-size:0.7rem;color:var(--text-muted);">${doc.pages ? doc.pages.length : 1} ${doc.docMode === 'ppt' ? 'slides' : 'pages'} · ${doc.wordCount || 0} words · ${formatRelativeTime(doc.updatedAt)}</div>
+            </div>
+          </div>
+          <button class="thumb-mini-btn danger" title="Remove from history" onclick="event.stopPropagation();deleteRecentDoc('${escapeHtml(doc.id)}')">✕</button>
+        `;
+        listEl.appendChild(row);
+      });
+    }
+
+    function loadSavedDoc(id) {
+      flushAutosave();
+      const doc = getLibrary().find(d => d.id === id);
+      if (!doc) return;
+      currentDocId = doc.id;
+      docMode = doc.docMode || 'word';
+      pages = clonePages(doc.pages || []);
+      activePageIndex = 0;
+      document.getElementById('docTitle').value = doc.title || 'Untitled Document';
+      setViewMode('editor');
+      setEditRibbon(true);
+      renderPages();
+      autoFitOnNarrowViewport();
+      resetHistory();
+      showToast(`Opened "${doc.title}"`);
+    }
+
+    function deleteRecentDoc(id) {
+      const lib = getLibrary().filter(d => d.id !== id);
+      saveLibrary(lib);
+      renderRecentDocs();
+    }
+
+    function clearRecentDocs() {
+      saveLibrary([]);
+      renderRecentDocs();
+      showToast('Recent document history cleared');
+    }
+
+    /* =================== DOCUMENT CREATION =================== */
+    function openWelcomePdfFile() {
+      document.getElementById('openPdfInput').click();
+    }
+
+    function requireWelcomePdf() {
+      if (pages.length > 0 && docMode === 'pdf') return true;
+      showToast('Open a PDF to use this tool');
+      openWelcomePdfFile();
+      return false;
+    }
+
+    function printWelcomePdf() {
+      if (!requireWelcomePdf()) return;
+      if (typeof window.kaakithamPrintDocument !== 'function') return showToast('Print tool is not ready yet');
+      window.kaakithamPrintDocument();
+    }
+
+    function organizeWelcomePdfs() {
+      if (!requireWelcomePdf()) return;
+      if (typeof window.openKaakithamPageOrganizer !== 'function') return showToast('Page organizer is not ready yet');
+      window.openKaakithamPageOrganizer();
+    }
+
+    function encryptWelcomePdf() {
+      if (!requireWelcomePdf()) return;
+      if (typeof window.kaakithamOpenEncrypt !== 'function') return showToast('Encryption tool is not ready yet');
+      window.kaakithamOpenEncrypt();
+    }
+
+    function createNewDocument(type) {
+      flushAutosave();
+      currentDocId = generateId();
+      docMode = type;
+      const starter = type === 'ppt'
+        ? `<h1>Presentation Title</h1><p>Click anywhere to edit slide text, choose a slide theme above, or press Present.</p>`
+        : `<h1>Untitled ${type.toUpperCase()} Document</h1><p>Start typing or use the Edit ribbon above to format text, add tables, draw, or sign.</p>`;
+
+      pages = [{ html: starter, isSlide: type === 'ppt', theme: 'clean', drawing: null, boxes: [] }];
+      activePageIndex = 0;
+      document.getElementById('docTitle').value = `Untitled_${type.toUpperCase()}`;
+      setViewMode('editor');
+      setEditRibbon(true);
+      renderPages();
+      autoFitOnNarrowViewport();
+      resetHistory();
+      scheduleAutosave();
+      showToast(`Created new ${type.toUpperCase()} document`);
+    }
+
+    /* =================== SELECTION PRESERVATION & RIBBON =================== */
+    function isInsideEditor(node) {
+      if (!node) return false;
+      const el = node.nodeType === 3 ? node.parentElement : node;
+      return !!(el && el.isConnected && (el.closest('#pagesWrapper .page-editable') || el.closest('#pagesWrapper .floating-box-content')));
+    }
+
+    function saveCurrentSelection() {
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0) return;
+      const range = sel.getRangeAt(0);
+      if (isInsideEditor(range.commonAncestorContainer)) {
+        lastSelectionRange = range.cloneRange();
+      }
+      updateRibbonActiveStates();
+    }
+
+    function focusEditableEnd(el) {
+      if (!el || !el.isConnected) return false;
+      el.focus();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      range.collapse(false);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      lastSelectionRange = range.cloneRange();
+      return true;
+    }
+
+    function restoreSavedSelection() {
+      const sel = window.getSelection();
+      if (lastSelectionRange && isInsideEditor(lastSelectionRange.commonAncestorContainer)) {
+        try {
+          const ancestorEl = lastSelectionRange.commonAncestorContainer.nodeType === 3
+            ? lastSelectionRange.commonAncestorContainer.parentElement
+            : lastSelectionRange.commonAncestorContainer;
+          const host = ancestorEl.closest('[contenteditable="true"]');
+          if (host && host.isConnected) {
+            host.focus();
+            sel.removeAllRanges();
+            sel.addRange(lastSelectionRange);
+            return true;
+          }
+        } catch (_) {}
+      }
+      lastSelectionRange = null;
+      const activeEditable = document.querySelectorAll('#pagesWrapper .page-editable')[activePageIndex]
+        || document.querySelector('#pagesWrapper .page-editable');
+      return focusEditableEnd(activeEditable);
+    }
+
+    function updateRibbonActiveStates() {
+      const cmds = ['bold', 'italic', 'underline', 'strikeThrough', 'justifyLeft', 'justifyCenter', 'justifyRight', 'insertUnorderedList', 'insertOrderedList'];
+      cmds.forEach(cmd => {
+        const btn = document.querySelector(`.tool-btn[data-cmd="${cmd}"]`);
+        if (!btn) return;
+        try {
+          btn.classList.toggle('active', document.queryCommandState(cmd));
+        } catch (_) {}
+      });
+    }
+
+    document.addEventListener('selectionchange', () => {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && isInsideEditor(sel.getRangeAt(0).commonAncestorContainer)) {
+        lastSelectionRange = sel.getRangeAt(0).cloneRange();
+        updateRibbonActiveStates();
+      }
+    });
+
+    function execCmd(cmd, val = null) {
+      if (viewMode !== 'editor' || pages.length === 0) return;
+      restoreSavedSelection();
+      try {
+        document.execCommand(cmd, false, val);
+      } catch (_) {}
+      syncAllEditablesToState();
+      updateRibbonActiveStates();
+      pushHistorySnapshot();
+      scheduleAutosave();
+    }
+
+    function syncAllEditablesToState() {
+      document.querySelectorAll('#pagesWrapper .doc-page').forEach((card, idx) => {
+        if (!pages[idx]) return;
+        const ed = card.querySelector('.page-editable');
+        if (ed) pages[idx].html = stripFindMarks(ed.innerHTML);
+      });
+      updateStats();
+    }
+
+    /* =================== RENDER PAGES & THUMBNAILS =================== */
+    let dragPageIdx = null;
+
+    function renderPages() {
+      lastSelectionRange = null;
+      const wrap = document.getElementById('pagesWrapper');
+      const thumbs = document.getElementById('thumbnailList');
+      wrap.innerHTML = '';
+      thumbs.innerHTML = '';
+
+      if (pages.length === 0) {
+        thumbs.innerHTML = `<div style="font-size:0.76rem;color:var(--text-muted);padding:12px 6px;text-align:center;">No active pages.</div>`;
+        updateStats();
+        updateModeUI();
+        applyZoomLayout();
+        return;
+      }
+
+      pages.forEach((p, idx) => {
+        const frame = document.createElement('div');
+        frame.className = 'page-frame';
+
+        const chipBar = document.createElement('div');
+        chipBar.className = 'page-chip-bar';
+        chipBar.innerHTML = `
+          <span>${p.isSlide ? 'Slide' : 'Page'} ${idx + 1} of ${pages.length}</span>
+          <div class="page-chip-actions">
+            <button class="page-overflow-btn" type="button" onclick="splitPageOverflow(${idx})" title="Move overflowing content to a new page">Split overflow</button>
+            <button class="thumb-mini-btn" onclick="duplicatePage(${idx})" title="Duplicate">Duplicate</button>
+            ${pages.length > 1 ? `<button class="thumb-mini-btn danger" onclick="deletePage(${idx})" title="Delete">Delete</button>` : ''}
+          </div>
+        `;
+        const overflowBtn = chipBar.querySelector('.page-overflow-btn');
+
+        const card = document.createElement('div');
+        const themeCls = p.isSlide ? `slide-theme-${p.theme || 'clean'}` : '';
+        card.className = `doc-page ${p.isSlide ? 'ppt-slide' : ''} ${themeCls} ${idx === activePageIndex ? 'active-page' : ''}`;
+        const pageDimensions = typeof window.getKaakithamPageDimensions === 'function'
+          ? window.getKaakithamPageDimensions(p)
+          : (p.isSlide ? { width: 960, height: 540 } : { width: 794, height: 1123 });
+        card.style.width = `${pageDimensions.width}px`;
+        card.style.height = `${pageDimensions.height}px`;
+        card.style.minHeight = `${pageDimensions.height}px`;
+        card.onclick = () => {
+          if (activePageIndex !== idx) {
+            activePageIndex = idx;
+            highlightActivePage();
+            updateModeUI();
+          }
+        };
+
+        const editable = document.createElement('div');
+        editable.className = 'page-editable';
+        editable.contentEditable = 'true';
+        editable.innerHTML = p.html;
+        editable.addEventListener('focus', () => {
+          activePageIndex = idx;
+          highlightActivePage();
+          updateModeUI();
+        });
+        editable.addEventListener('keyup', saveCurrentSelection);
+        editable.addEventListener('mouseup', saveCurrentSelection);
+        editable.addEventListener('input', () => {
+          pages[idx].html = stripFindMarks(editable.innerHTML);
+          updateStats();
+          updateThumbnailText(idx, editable.innerText);
+          updatePageOverflowIndicator(card, editable, overflowBtn, p);
+          clearTimeout(inputHistoryTimer);
+          inputHistoryTimer = setTimeout(() => pushHistorySnapshot(), 400);
+          scheduleAutosave();
+        });
+
+        const canvas = document.createElement('canvas');
+        canvas.className = 'draw-canvas';
+        canvas.width = pageDimensions.width;
+        canvas.height = pageDimensions.height;
+        setupFreehandCanvas(canvas, idx, p.drawing);
+
+        card.appendChild(editable);
+        card.appendChild(canvas);
+
+        // Render persisted floating boxes
+        if (Array.isArray(p.boxes)) {
+          p.boxes.forEach(boxData => {
+            card.appendChild(createFloatingBoxElement(idx, boxData));
+          });
+        }
+
+        frame.appendChild(chipBar);
+        frame.appendChild(card);
+        wrap.appendChild(frame);
+        requestAnimationFrame(() => updatePageOverflowIndicator(card, editable, overflowBtn, p));
+
+        // Left Thumbnail Card
+        const t = document.createElement('div');
+        t.className = `thumb-card ${idx === activePageIndex ? 'active' : ''}`;
+        t.draggable = true;
+        t.onclick = () => {
+          activePageIndex = idx;
+          highlightActivePage();
+          updateModeUI();
+          card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          closeAllDrawers();
+        };
+
+        t.addEventListener('dragstart', () => {
+          dragPageIdx = idx;
+          t.classList.add('dragging');
+        });
+        t.addEventListener('dragend', () => {
+          dragPageIdx = null;
+          t.classList.remove('dragging');
+          document.querySelectorAll('.thumb-card').forEach(el => el.classList.remove('drag-over'));
+        });
+        t.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          if (dragPageIdx !== null && dragPageIdx !== idx) t.classList.add('drag-over');
+        });
+        t.addEventListener('dragleave', () => t.classList.remove('drag-over'));
+        t.addEventListener('drop', (e) => {
+          e.preventDefault();
+          t.classList.remove('drag-over');
+          if (dragPageIdx === null || dragPageIdx === idx) return;
+          const [moved] = pages.splice(dragPageIdx, 1);
+          pages.splice(idx, 0, moved);
+          activePageIndex = idx;
+          renderPages();
+          pushHistorySnapshot();
+          scheduleAutosave();
+        });
+
+        const previewText = escapeHtml((editable.innerText || '').trim().slice(0, 120) || 'Blank page');
+        const thumbThemeCls = p.isSlide ? `is-slide slide-theme-${p.theme || 'clean'}` : '';
+        t.innerHTML = `
+          <div class="thumb-preview ${thumbThemeCls}" id="thumb-text-${idx}">${previewText}</div>
+          <div class="thumb-footer">
+            <span style="display:flex;align-items:center;gap:4px;"><span style="opacity:0.5;cursor:grab;">⋮⋮</span> ${p.isSlide ? 'Slide' : 'Page'} ${idx + 1}</span>
+            <div class="thumb-actions">
+              <button class="thumb-mini-btn" onclick="event.stopPropagation();movePage(${idx}, -1)" title="Move Up">↑</button>
+              <button class="thumb-mini-btn" onclick="event.stopPropagation();movePage(${idx}, 1)" title="Move Down">↓</button>
+              <button class="thumb-mini-btn" onclick="event.stopPropagation();duplicatePage(${idx})" title="Duplicate">⧉</button>
+              ${pages.length > 1 ? `<button class="thumb-mini-btn danger" onclick="event.stopPropagation();deletePage(${idx})" title="Delete">✕</button>` : ''}
+            </div>
+          </div>
+        `;
+        thumbs.appendChild(t);
+      });
+
+      updateStats();
+      updateModeUI();
+      refreshIcons();
+      requestAnimationFrame(applyZoomLayout);
+    }
+
+    function highlightActivePage() {
+      document.querySelectorAll('#pagesWrapper .doc-page').forEach((el, i) => el.classList.toggle('active-page', i === activePageIndex));
+      document.querySelectorAll('.thumb-card').forEach((el, i) => el.classList.toggle('active', i === activePageIndex));
+    }
+
+    function updateThumbnailText(idx, text) {
+      const el = document.getElementById(`thumb-text-${idx}`);
+      if (el) el.textContent = (text || '').trim().slice(0, 120) || 'Blank page';
+    }
+
+    function updateStats() {
+      document.getElementById('statPages').textContent = pages.length;
+      document.getElementById('navCountBadge').textContent = pages.length;
+      let totalWords = 0;
+      let totalChars = 0;
+      pages.forEach(p => {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = p.html || '';
+        const text = (tmp.innerText || '').trim();
+        if (text) {
+          totalWords += text.split(/\s+/).filter(Boolean).length;
+          totalChars += text.replace(/\s+/g, '').length;
+        }
+      });
+      document.getElementById('statWords').textContent = totalWords.toLocaleString();
+      document.getElementById('statChars').textContent = totalChars.toLocaleString();
+      const mins = totalWords === 0 ? 0 : Math.max(1, Math.ceil(totalWords / 200));
+      document.getElementById('statReadTime').textContent = `${mins}m`;
+    }
+
+    function updatePageOverflowIndicator(card, editable, overflowBtn, pageObj) {
+      if (!overflowBtn || !card || !editable) return;
+      if ((pageObj && pageObj.isSlide) || document.body.classList.contains('msw-web-layout')) {
+        overflowBtn.classList.remove('visible');
+        return;
+      }
+      const style = getComputedStyle(card);
+      const padBottom = parseFloat(style.paddingBottom) || 56;
+      const isOverflow = editable.scrollHeight > (card.clientHeight - padBottom + 12) && editable.children.length > 1;
+      overflowBtn.classList.toggle('visible', isOverflow);
+    }
+
+    function splitPageOverflow(idx) {
+      const cards = document.querySelectorAll('#pagesWrapper .doc-page');
+      const card = cards[idx];
+      const pageObj = pages[idx];
+      if (!card || !pageObj || pageObj.isSlide) return;
+      const editable = card.querySelector('.page-editable');
+      if (!editable || editable.children.length <= 1) return;
+
+      const style = getComputedStyle(card);
+      const padTop = parseFloat(style.paddingTop) || 56;
+      const padBottom = parseFloat(style.paddingBottom) || 56;
+      const maxContentH = Math.max(240, card.clientHeight - padTop - padBottom);
+
+      const children = Array.from(editable.children);
+      let splitAt = -1;
+      const edTop = editable.getBoundingClientRect().top;
+      for (let i = 1; i < children.length; i++) {
+        const bottom = children[i].getBoundingClientRect().bottom - edTop;
+        if (bottom > maxContentH) {
+          splitAt = i;
+          break;
+        }
+      }
+      if (splitAt <= 0) return showToast('No overflowing blocks to move');
+
+      const movedHtml = children.slice(splitAt).map(el => el.outerHTML).join('');
+      children.slice(splitAt).forEach(el => el.remove());
+      pageObj.html = stripFindMarks(editable.innerHTML);
+
+      const newPage = {
+        html: movedHtml || '<p></p>',
+        isSlide: false,
+        theme: 'clean',
+        drawing: null,
+        boxes: [],
+        pageSetup: pageObj.pageSetup ? { ...pageObj.pageSetup } : undefined
+      };
+      pages.splice(idx + 1, 0, newPage);
+      activePageIndex = idx + 1;
+      renderPages();
+      pushHistorySnapshot();
+      scheduleAutosave();
+      showToast(`Moved overflow to Page ${idx + 2}`);
+    }
+
+    function addPage() {
+      if (pages.length === 0) return createNewDocument('word');
+      const isSlide = docMode === 'ppt' || (pages[activePageIndex] && pages[activePageIndex].isSlide);
+      const theme = isSlide ? ((pages[activePageIndex] && pages[activePageIndex].theme) || 'clean') : 'clean';
+      pages.push({
+        html: isSlide ? `<h2>New Slide</h2><p>Click to edit slide content...</p>` : `<p>New page content...</p>`,
+        isSlide,
+        theme,
+        drawing: null,
+        boxes: []
+      });
+      activePageIndex = pages.length - 1;
+      renderPages();
+      pushHistorySnapshot();
+      scheduleAutosave();
+      const pageEls = document.querySelectorAll('#pagesWrapper .doc-page');
+      if (pageEls[activePageIndex]) pageEls[activePageIndex].scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    function duplicatePage(idx) {
+      if (!pages[idx]) return;
+      const copy = clonePages([pages[idx]])[0];
+      pages.splice(idx + 1, 0, copy);
+      activePageIndex = idx + 1;
+      renderPages();
+      pushHistorySnapshot();
+      scheduleAutosave();
+    }
+
+    function duplicateActivePage() {
+      if (pages.length === 0) return;
+      duplicatePage(activePageIndex);
+    }
+
+    function movePage(idx, dir) {
+      const target = idx + dir;
+      if (target < 0 || target >= pages.length) return;
+      [pages[idx], pages[target]] = [pages[target], pages[idx]];
+      activePageIndex = target;
+      renderPages();
+      pushHistorySnapshot();
+      scheduleAutosave();
+    }
+
+    function deletePage(idx) {
+      if (pages.length <= 1) return showToast('At least one page is required');
+      pages.splice(idx, 1);
+      activePageIndex = Math.min(Math.max(0, activePageIndex), pages.length - 1);
+      renderPages();
+      pushHistorySnapshot();
+      scheduleAutosave();
+    }
+
+    function setSlideTheme(themeName) {
+      if (!pages[activePageIndex]) return;
+      pages[activePageIndex].theme = themeName;
+      renderPages();
+      pushHistorySnapshot();
+      scheduleAutosave();
+    }
+
+    /* =================== FLOATING TEXT BOXES =================== */
+    function createFloatingBoxElement(pageIdx, boxData) {
+      const box = document.createElement('div');
+      box.className = 'floating-box';
+      box.style.left = (boxData.left || 120) + 'px';
+      box.style.top = (boxData.top || 120) + 'px';
+
+      const handle = document.createElement('div');
+      handle.className = 'floating-box-handle';
+      handle.innerHTML = `<span>⋮⋮ Drag</span>`;
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'floating-box-del';
+      delBtn.textContent = '×';
+      delBtn.title = 'Delete text box';
+      delBtn.onclick = (e) => {
+        e.stopPropagation();
+        if (pages[pageIdx] && Array.isArray(pages[pageIdx].boxes)) {
+          pages[pageIdx].boxes = pages[pageIdx].boxes.filter(b => b.id !== boxData.id);
+          box.remove();
+          pushHistorySnapshot();
+          scheduleAutosave();
+        }
+      };
+      handle.appendChild(delBtn);
+
+      const content = document.createElement('div');
+      content.className = 'floating-box-content';
+      content.contentEditable = 'true';
+      content.innerHTML = boxData.html || 'Double-click or type here';
+      content.addEventListener('keyup', saveCurrentSelection);
+      content.addEventListener('mouseup', saveCurrentSelection);
+      content.addEventListener('input', () => {
+        boxData.html = content.innerHTML;
+        scheduleAutosave();
+      });
+
+      let dragging = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+      handle.addEventListener('mousedown', (e) => {
+        if (e.target === delBtn) return;
+        e.preventDefault();
+        dragging = true;
+        startX = e.clientX;
+        startY = e.clientY;
+        origLeft = box.offsetLeft;
+        origTop = box.offsetTop;
+
+        const onMove = (ev) => {
+          if (!dragging) return;
+          const nl = Math.max(0, Math.round(origLeft + (ev.clientX - startX) / zoom));
+          const nt = Math.max(0, Math.round(origTop + (ev.clientY - startY) / zoom));
+          box.style.left = nl + 'px';
+          box.style.top = nt + 'px';
+          boxData.left = nl;
+          boxData.top = nt;
+        };
+        const onUp = () => {
+          if (dragging) {
+            dragging = false;
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+            pushHistorySnapshot();
+            scheduleAutosave();
+          }
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      });
+
+      box.appendChild(handle);
+      box.appendChild(content);
+      return box;
+    }
+
+    function addFloatingTextBox() {
+      if (pages.length === 0) return showToast('Create or open a document first');
+      const p = pages[activePageIndex];
+      if (!Array.isArray(p.boxes)) p.boxes = [];
+      const offset = (p.boxes.length % 5) * 24;
+      const boxData = { id: generateId(), left: 100 + offset, top: 120 + offset, html: 'Type text here' };
+      p.boxes.push(boxData);
+      const pageEls = document.querySelectorAll('#pagesWrapper .doc-page');
+      if (pageEls[activePageIndex]) {
+        pageEls[activePageIndex].appendChild(createFloatingBoxElement(activePageIndex, boxData));
+      }
+      pushHistorySnapshot();
+      scheduleAutosave();
+    }
+
+    function insertTable() {
+      if (pages.length === 0) return showToast('Create or open a document first');
+      execCmd('insertHTML', `<table><tr><th>Header 1</th><th>Header 2</th></tr><tr><td>Cell 1</td><td>Cell 2</td></tr></table><p></p>`);
+    }
+
+    function triggerInsertImage() {
+      if (pages.length === 0) return showToast('Create or open a document first');
+      saveCurrentSelection();
+      document.getElementById('insertImgInput').click();
+    }
+
+    /* =================== FREEHAND DRAW CANVAS =================== */
+    function toggleDrawMode() {
+      if (pages.length === 0) return showToast('Create or open a document first');
+      drawMode = !drawMode;
+      document.body.classList.toggle('draw-mode', drawMode);
+      document.getElementById('drawToolBtn').classList.toggle('active', drawMode);
+      document.getElementById('drawSubbar').classList.toggle('visible', drawMode);
+      showToast(drawMode ? 'Freehand drawing enabled' : 'Text editing enabled');
+    }
+
+    function setPenColor(color, btn) {
+      penColor = color;
+      document.querySelectorAll('.pen-swatch').forEach(s => s.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+    }
+
+    function clearActiveInk() {
+      if (!pages[activePageIndex]) return;
+      pages[activePageIndex].drawing = null;
+      const canvases = document.querySelectorAll('#pagesWrapper .draw-canvas');
+      const c = canvases[activePageIndex];
+      if (c) c.getContext('2d').clearRect(0, 0, c.width, c.height);
+      pushHistorySnapshot();
+      scheduleAutosave();
+      showToast('Cleared ink on current page');
+    }
+
+    function setupFreehandCanvas(canvas, pageIdx, existingDataUrl) {
+      const ctx = canvas.getContext('2d');
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      if (existingDataUrl) {
+        const img = new Image();
+        img.onload = () => ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        img.src = existingDataUrl;
+      }
+
+      let drawing = false;
+      function getCanvasPoint(e) {
+        const rect = canvas.getBoundingClientRect();
+        return {
+          x: (e.clientX - rect.left) * (canvas.width / rect.width),
+          y: (e.clientY - rect.top) * (canvas.height / rect.height)
+        };
+      }
+
+      canvas.addEventListener('mousedown', (e) => {
+        if (!drawMode) return;
+        e.preventDefault();
+        drawing = true;
+        ctx.strokeStyle = penColor;
+        ctx.lineWidth = penWidth;
+        const pt = getCanvasPoint(e);
+        ctx.beginPath();
+        ctx.moveTo(pt.x, pt.y);
+
+        const onMove = (ev) => {
+          if (!drawing) return;
+          const mpt = getCanvasPoint(ev);
+          ctx.lineTo(mpt.x, mpt.y);
+          ctx.stroke();
+        };
+        const onUp = () => {
+          if (!drawing) return;
+          drawing = false;
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+          if (pages[pageIdx]) {
+            pages[pageIdx].drawing = canvas.toDataURL('image/png');
+            pushHistorySnapshot();
+            scheduleAutosave();
+          }
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      });
+    }
+
+    /* =================== SIGNATURE MODAL =================== */
+    const sigCanvas = document.getElementById('sigPad');
+    const sigCtx = sigCanvas.getContext('2d');
+    sigCtx.strokeStyle = '#0f172a';
+    sigCtx.lineWidth = 2.5;
+    sigCtx.lineCap = 'round';
+    let sigDrawing = false;
+
+    sigCanvas.addEventListener('mousedown', (e) => {
+      const rect = sigCanvas.getBoundingClientRect();
+      const x = (e.clientX - rect.left) * (sigCanvas.width / rect.width);
+      const y = (e.clientY - rect.top) * (sigCanvas.height / rect.height);
+      sigDrawing = true;
+      sigCtx.beginPath();
+      sigCtx.moveTo(x, y);
+    });
+    sigCanvas.addEventListener('mousemove', (e) => {
+      if (!sigDrawing) return;
+      const rect = sigCanvas.getBoundingClientRect();
+      const x = (e.clientX - rect.left) * (sigCanvas.width / rect.width);
+      const y = (e.clientY - rect.top) * (sigCanvas.height / rect.height);
+      sigCtx.lineTo(x, y);
+      sigCtx.stroke();
+    });
+    window.addEventListener('mouseup', () => { sigDrawing = false; });
+
+    function openSignatureModal() {
+      if (pages.length === 0) return showToast('Create or open a document first');
+      saveCurrentSelection();
+      document.getElementById('sigModal').classList.add('open');
+    }
+    function closeSignatureModal() { document.getElementById('sigModal').classList.remove('open'); }
+    function clearSigPad() { sigCtx.clearRect(0, 0, sigCanvas.width, sigCanvas.height); }
+    function insertSignature() {
+      const dataUrl = sigCanvas.toDataURL();
+      closeSignatureModal();
+      execCmd('insertHTML', `<img src="${dataUrl}" alt="Signature" style="max-height:70px;display:inline-block;" />`);
+    }
+
+    /* =================== FILE PARSERS (WORD, PDF, PPT) =================== */
+    function paginateDocxHtml(rawHtml, fallbackName) {
+      const html = (rawHtml || '').trim();
+      if (!html) return [{ html: `<p>${escapeHtml(fallbackName)}</p>`, isSlide: false, theme: 'clean', drawing: null, boxes: [] }];
+
+      // Measure block heights in an offscreen A4 container matching .doc-page
+      const measurer = document.createElement('div');
+      measurer.style.cssText = 'position:fixed;left:-99999px;top:0;width:794px;padding:56px 64px;visibility:hidden;pointer-events:none;box-sizing:border-box;';
+      const inner = document.createElement('div');
+      inner.className = 'page-editable';
+      inner.innerHTML = html;
+      measurer.appendChild(inner);
+      document.body.appendChild(measurer);
+
+      const resultPages = [];
+      const MAX_HEIGHT = 990;
+      let bucket = [];
+      let currentHeight = 0;
+
+      const flushBucket = () => {
+        if (!bucket.length) return;
+        resultPages.push({ html: bucket.join(''), isSlide: false, theme: 'clean', drawing: null, boxes: [] });
+        bucket = [];
+        currentHeight = 0;
+      };
+
+      const isExplicitBreak = (node) => {
+        if (node.nodeType !== 1) return false;
+        const tag = node.tagName.toUpperCase();
+        if (tag === 'HR') return true;
+        const st = (node.getAttribute('style') || '').toLowerCase();
+        if (st.includes('page-break-before') || st.includes('page-break-after')) return true;
+        return false;
+      };
+
+      try {
+        const nodes = Array.from(inner.childNodes);
+        for (const node of nodes) {
+          if (node.nodeType === 3) {
+            const txt = (node.nodeValue || '').trim();
+            if (!txt) continue;
+            const p = document.createElement('p');
+            p.textContent = txt;
+            node.replaceWith(p);
+          }
+        }
+        const blocks = Array.from(inner.children);
+        if (blocks.length === 0) {
+          return [{ html, isSlide: false, theme: 'clean', drawing: null, boxes: [] }];
+        }
+        for (const block of blocks) {
+          if (isExplicitBreak(block)) {
+            flushBucket();
+            continue;
+          }
+          const rect = block.getBoundingClientRect();
+          const cs = getComputedStyle(block);
+          const h = rect.height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+          if (bucket.length > 0 && currentHeight + h > MAX_HEIGHT) {
+            flushBucket();
+          }
+          bucket.push(block.outerHTML);
+          currentHeight += Math.max(h, 18);
+        }
+        flushBucket();
+      } finally {
+        measurer.remove();
+      }
+
+      return resultPages.length ? resultPages : [{ html, isSlide: false, theme: 'clean', drawing: null, boxes: [] }];
+    }
+
+    async function extractPagesFromFile(file) {
+      const name = file.name.toLowerCase();
+      if (name.endsWith('.docx')) {
+        const buf = await file.arrayBuffer();
+        const res = await mammoth.convertToHtml({ arrayBuffer: buf });
+        return paginateDocxHtml(res.value, file.name);
+      }
+      if (name.endsWith('.doc')) {
+        throw new Error('Legacy binary .doc files are not supported in browser. Please save as .docx.');
+      }
+      if (name.endsWith('.pdf')) {
+        const buf = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+        const extracted = [];
+        for (let i = 1; i <= pdf.numPages; i++) {
+          const page = await pdf.getPage(i);
+          const content = await page.getTextContent();
+          const lines = [];
+          let currentLine = '';
+          let currentY = null;
+          let lineMaxSize = 0;
+          const flushLine = () => {
+            const text = currentLine.trim();
+            if (text) lines.push({ text, y: currentY, size: lineMaxSize || 12 });
+            currentLine = '';
+            currentY = null;
+            lineMaxSize = 0;
+          };
+          content.items.forEach(item => {
+            const text = String(item.str || '');
+            if (!text) return;
+            const y = item.transform && Number(item.transform[5]);
+            const fontH = item.transform
+              ? (Math.hypot(Number(item.transform[0]) || 0, Number(item.transform[1]) || 0) || Math.abs(Number(item.transform[3]) || 0) || 12)
+              : 12;
+            if (currentLine && Number.isFinite(y) && currentY !== null && Math.abs(y - currentY) > Math.max(2, (lineMaxSize || 12) * 0.35)) {
+              flushLine();
+            }
+            if (currentLine && !/\s$/.test(currentLine) && !/^[,.;:!?%)\]}]/.test(text)) currentLine += ' ';
+            currentLine += text;
+            if (Number.isFinite(y)) currentY = y;
+            if (fontH > lineMaxSize) lineMaxSize = fontH;
+            if (item.hasEOL) flushLine();
+          });
+          flushLine();
+
+          const hasExtractedText = lines.length > 0;
+          let pageHtml = '';
+          if (hasExtractedText) {
+            const sortedSizes = lines.map(l => l.size).sort((a, b) => a - b);
+            const bodySize = sortedSizes[Math.floor(sortedSizes.length / 2)] || 12;
+            const blocks = [];
+            let paraBuf = [];
+            let listBuf = [];
+            let prevY = null;
+
+            const flushPara = () => {
+              if (!paraBuf.length) return;
+              blocks.push(`<p>${escapeHtml(paraBuf.join(' '))}</p>`);
+              paraBuf = [];
+            };
+            const flushList = () => {
+              if (!listBuf.length) return;
+              blocks.push(`<ul>${listBuf.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`);
+              listBuf = [];
+            };
+
+            lines.forEach(line => {
+              const t = line.text;
+              const isHeading1 = line.size >= Math.max(17, bodySize * 1.42) && t.length <= 120;
+              const isHeading2 = !isHeading1 && line.size >= Math.max(14, bodySize * 1.18) && t.length <= 120;
+              const bulletMatch = t.match(/^(?:[\u2022\u25CF\u25CB•\-*]\s+)(.+)$/);
+              const bigGap = prevY !== null && line.y !== null && Math.abs(prevY - line.y) > line.size * 1.75;
+
+              if (isHeading1) {
+                flushList();
+                flushPara();
+                blocks.push(`<h1>${escapeHtml(t)}</h1>`);
+              } else if (isHeading2) {
+                flushList();
+                flushPara();
+                blocks.push(`<h2>${escapeHtml(t)}</h2>`);
+              } else if (bulletMatch) {
+                flushPara();
+                listBuf.push(bulletMatch[1]);
+              } else {
+                flushList();
+                if (bigGap) flushPara();
+                paraBuf.push(t);
+              }
+              prevY = line.y;
+            });
+            flushList();
+            flushPara();
+            pageHtml = blocks.join('') || `<p>Scanned PDF Page ${i}</p>`;
+          } else {
+            pageHtml = `<p>Scanned PDF Page ${i}</p>`;
+          }
+          extracted.push({
+            html: pageHtml,
+            isSlide: false,
+            theme: 'clean',
+            drawing: null,
+            boxes: [],
+            hasExtractedText
+          });
+        }
+        return extracted;
+      }
+      if (name.endsWith('.pptx')) {
+        const buf = await file.arrayBuffer();
+        const zip = await JSZip.loadAsync(buf);
+        const slideFiles = Object.keys(zip.files)
+          .filter(k => k.startsWith('ppt/slides/slide') && k.endsWith('.xml'))
+          .sort((a, b) => {
+            const ma = a.match(/\d+/);
+            const mb = b.match(/\d+/);
+            return (ma ? parseInt(ma[0], 10) : 0) - (mb ? parseInt(mb[0], 10) : 0);
+          });
+        const parser = new DOMParser();
+        const slides = [];
+        for (let i = 0; i < slideFiles.length; i++) {
+          const xmlText = await zip.files[slideFiles[i]].async('string');
+          const xmlDoc = parser.parseFromString(xmlText, 'text/xml');
+          let pNodes = Array.from(xmlDoc.getElementsByTagNameNS('*', 'p'));
+          if (!pNodes.length) pNodes = Array.from(xmlDoc.getElementsByTagName('a:p'));
+          const paragraphs = [];
+          pNodes.forEach(pn => {
+            let tNodes = Array.from(pn.getElementsByTagNameNS('*', 't'));
+            if (!tNodes.length) tNodes = Array.from(pn.getElementsByTagName('a:t'));
+            const txt = tNodes.map(t => t.textContent || '').join('').trim();
+            if (txt) paragraphs.push(txt);
+          });
+          if (paragraphs.length === 0) {
+            let fallbackT = Array.from(xmlDoc.getElementsByTagNameNS('*', 't'));
+            if (!fallbackT.length) fallbackT = Array.from(xmlDoc.getElementsByTagName('a:t'));
+            paragraphs.push(...fallbackT.map(t => (t.textContent || '').trim()).filter(Boolean));
+          }
+          const title = escapeHtml(paragraphs[0] || `Slide ${i + 1}`);
+          const body = paragraphs.slice(1).map(p => `<p>${escapeHtml(p)}</p>`).join('') || '<p></p>';
+          slides.push({ html: `<h1>${title}</h1>${body}`, isSlide: true, theme: 'clean', drawing: null, boxes: [] });
+        }
+        return slides.length ? slides : [{ html: `<h1>${escapeHtml(file.name)}</h1>`, isSlide: true, theme: 'clean', drawing: null, boxes: [] }];
+      }
+      if (name.endsWith('.ppt')) {
+        throw new Error('Legacy binary .ppt files are not supported in browser. Please save as .pptx.');
+      }
+      if (name.endsWith('.txt') || name.endsWith('.md')) {
+        const text = await file.text();
+        const html = text.split(/\n\n+/).map(p => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('') || '<p></p>';
+        return [{ html, isSlide: false, theme: 'clean', drawing: null, boxes: [] }];
+      }
+      throw new Error(`Unsupported file type: ${file.name}`);
+    }
+
+    async function handleSingleOpen(file, forcedType = null) {
+      if (!file) return;
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith('.zip')) {
+        openStudioTool('zip');
+        setZipMode('browse');
+        await loadZipArchive(file);
+        return;
+      }
+      if (file.type.startsWith('image/')) {
+        if (viewMode === 'editor' && pages.length > 0) {
+          insertImageFile(file);
+        } else {
+          await openImagesAsPDF([file]);
+        }
+        return;
+      }
+
+      const inferredType = forcedType || (lower.endsWith('.pdf') ? 'pdf' : (lower.endsWith('.pptx') || lower.endsWith('.ppt')) ? 'ppt' : 'word');
+      showToast(`Opening ${file.name}...`);
+      try {
+        flushAutosave();
+        const loaded = await extractPagesFromFile(file);
+        if (!loaded || loaded.length === 0) throw new Error('No pages extracted from file.');
+        currentDocId = generateId();
+        docMode = inferredType;
+        pages = loaded;
+        activePageIndex = 0;
+        document.getElementById('docTitle').value = file.name.replace(/\.[^/.]+$/, '');
+        setViewMode('editor');
+        setEditRibbon(true);
+        renderPages();
+        autoFitOnNarrowViewport();
+        resetHistory();
+        scheduleAutosave();
+        showToast(`Loaded ${file.name}`);
+      } catch (err) {
+        console.error(err);
+        showToast(err.message || `Failed to open ${file.name}`);
+      }
+    }
+
+    function insertImageFile(file) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        execCmd('insertHTML', `<img src="${reader.result}" alt="${escapeHtml(file.name)}" style="max-width:340px;border-radius:6px;" />`);
+      };
+      reader.readAsDataURL(file);
+    }
+
+    document.getElementById('openWordInput').addEventListener('change', e => {
+      handleSingleOpen(e.target.files[0], 'word');
+      e.target.value = '';
+    });
+    document.getElementById('openPdfInput').addEventListener('change', e => {
+      handleSingleOpen(e.target.files[0], 'pdf');
+      e.target.value = '';
+    });
+    document.getElementById('openPptInput').addEventListener('change', e => {
+      handleSingleOpen(e.target.files[0], 'ppt');
+      e.target.value = '';
+    });
+    document.getElementById('openZipInput').addEventListener('change', async e => {
+      const file = e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      openStudioTool('zip');
+      setZipMode('browse');
+      await loadZipArchive(file);
+    });
+    document.getElementById('anyFileInput').addEventListener('change', e => {
+      handleSingleOpen(e.target.files[0]);
+      e.target.value = '';
+    });
+    document.getElementById('convertWordInput').addEventListener('change', e => {
+      const files = Array.from(e.target.files || []);
+      e.target.value = '';
+      convertFilesToWord(files);
+    });
+    [
+      ['welcomeWordToPptInput', 'wordToPpt'],
+      ['welcomePptToWordInput', 'pptToWord'],
+      ['welcomePdfToWordInput', 'pdfToWord'],
+      ['welcomeWordToPdfInput', 'wordToPdf'],
+      ['welcomeImagesToPdfInput', 'imagesToPdf'],
+      ['welcomePdfToImagesInput', 'pdfToImages']
+    ].forEach(([inputId, conversionType]) => {
+      document.getElementById(inputId).addEventListener('change', async event => {
+        const files = Array.from(event.target.files || []);
+        event.target.value = '';
+        if (!files.length) return;
+        try {
+          await runWelcomeConversion(conversionType, files);
+        } catch (err) {
+          console.error(`[Kaakitham ${conversionType}]`, err);
+          showToast(err && err.message ? err.message : 'Conversion failed');
+        }
+      });
+    });
+    document.getElementById('insertImgInput').addEventListener('change', e => {
+      const file = e.target.files[0];
+      e.target.value = '';
+      if (file) insertImageFile(file);
+    });
+
+    /* =================== COMBINE DOCUMENTS =================== */
+    let dragQueueIdx = null;
+
+    function addFilesToCombineQueue(fileList) {
+      for (const f of fileList) combineQueue.push(f);
+      renderCombineQueue();
+    }
+
+    function renderCombineQueue() {
+      const list = document.getElementById('combineQueue');
+      const actions = document.getElementById('combineActions');
+      list.innerHTML = '';
+      actions.hidden = combineQueue.length === 0;
+
+      combineQueue.forEach((f, idx) => {
+        const ext = (f.name.split('.').pop() || '').toLowerCase();
+        const pillClass = ext.includes('doc') ? 'pill-word' : ext === 'pdf' ? 'pill-pdf' : 'pill-ppt';
+        const row = document.createElement('div');
+        row.className = 'queue-item';
+        row.draggable = true;
+        row.addEventListener('dragstart', () => { dragQueueIdx = idx; row.classList.add('dragging'); });
+        row.addEventListener('dragend', () => {
+          dragQueueIdx = null;
+          row.classList.remove('dragging');
+          document.querySelectorAll('.queue-item').forEach(el => el.classList.remove('drag-over'));
+        });
+        row.addEventListener('dragover', (e) => { e.preventDefault(); if (dragQueueIdx !== null && dragQueueIdx !== idx) row.classList.add('drag-over'); });
+        row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
+        row.addEventListener('drop', (e) => {
+          e.preventDefault();
+          row.classList.remove('drag-over');
+          if (dragQueueIdx === null || dragQueueIdx === idx) return;
+          const [moved] = combineQueue.splice(dragQueueIdx, 1);
+          combineQueue.splice(idx, 0, moved);
+          renderCombineQueue();
+        });
+
+        row.innerHTML = `
+          <div class="queue-meta">
+            <span style="opacity:0.45;cursor:grab;">⋮⋮</span>
+            <span class="file-pill ${pillClass}">${escapeHtml(ext || 'file')}</span>
+            <span class="queue-name">${escapeHtml(f.name)}</span>
+            <span class="mono" style="font-size:0.7rem;color:var(--text-muted);">${formatBytes(f.size)}</span>
+          </div>
+          <div style="display:flex;gap:4px;flex-shrink:0;">
+            <button class="tool-btn" style="height:26px;" onclick="moveQueueItem(${idx}, -1)" title="Move Up">↑</button>
+            <button class="tool-btn" style="height:26px;" onclick="moveQueueItem(${idx}, 1)" title="Move Down">↓</button>
+            <button class="tool-btn" style="height:26px;color:var(--danger);" onclick="removeQueueItem(${idx})" title="Remove">✕</button>
+          </div>
+        `;
+        list.appendChild(row);
+      });
+    }
+
+    function moveQueueItem(idx, dir) {
+      const target = idx + dir;
+      if (target < 0 || target >= combineQueue.length) return;
+      [combineQueue[idx], combineQueue[target]] = [combineQueue[target], combineQueue[idx]];
+      renderCombineQueue();
+    }
+    function removeQueueItem(idx) { combineQueue.splice(idx, 1); renderCombineQueue(); }
+    function clearCombineQueue() { combineQueue = []; renderCombineQueue(); }
+
+    async function mergeQueuedFiles() {
+      if (combineQueue.length === 0) return;
+      showToast('Merging documents...');
+      try {
+        let merged = [];
+        for (const file of combineQueue) {
+          const extracted = await extractPagesFromFile(file);
+          merged = merged.concat(extracted);
+        }
+        if (merged.length === 0) throw new Error('No pages found in queued files.');
+        flushAutosave();
+        currentDocId = generateId();
+        pages = merged;
+        docMode = 'merged';
+        document.getElementById('docTitle').value = 'Kaakitham_Combined_Document';
+        activePageIndex = 0;
+        setViewMode('editor');
+        setEditRibbon(true);
+        renderPages();
+        autoFitOnNarrowViewport();
+        resetHistory();
+        scheduleAutosave();
+        showToast(`Merged ${combineQueue.length} files (${pages.length} pages)`);
+      } catch (err) {
+        console.error(err);
+        showToast(err.message || 'Failed to merge files');
+      }
+    }
+
+    document.getElementById('combineFilesInput').addEventListener('change', e => {
+      addFilesToCombineQueue(e.target.files);
+      e.target.value = '';
+    });
+
+    /* =================== COMPRESS PDF & IMAGES =================== */
+    function setCompressQuality(q) {
+      const pct = Math.round(q * 100);
+      document.getElementById('compressQualityRange').value = pct;
+      document.getElementById('compressQualityVal').textContent = pct + '%';
+    }
+
+    function addFilesToCompressQueue(fileList) {
+      for (const f of fileList) {
+        if (f.type.startsWith('image/') || f.name.toLowerCase().endsWith('.pdf')) {
+          compressQueue.push({ file: f, status: 'pending', compressedBlob: null, compressedSize: null, error: null });
+        }
+      }
+      renderCompressQueue();
+    }
+
+    function clearCompressQueue() { compressQueue = []; renderCompressQueue(); }
+
+    function renderCompressQueue() {
+      const list = document.getElementById('compressQueue');
+      const actions = document.getElementById('compressActions');
+      list.innerHTML = '';
+      actions.hidden = compressQueue.length === 0;
+
+      compressQueue.forEach((item, idx) => {
+        const isPdf = item.file.name.toLowerCase().endsWith('.pdf');
+        const origSize = item.file.size;
+        let resultHtml = `<span class="mono" style="font-size:0.72rem;color:var(--text-muted);">${formatBytes(origSize)}</span>`;
+        if (item.status === 'working') {
+          resultHtml += `<span class="file-pill pill-img">Compressing...</span>`;
+        } else if (item.status === 'done' && item.compressedBlob) {
+          const pct = origSize > 0 ? Math.round((1 - item.compressedSize / origSize) * 100) : 0;
+          resultHtml += `<span class="mono" style="font-size:0.72rem;">→ ${formatBytes(item.compressedSize)}</span>`;
+          if (item.compressedSize < origSize) {
+            resultHtml += `<span class="file-pill pill-saved">-${pct}%</span>`;
+          } else {
+            resultHtml += `<span class="file-pill pill-warn">+${Math.abs(pct)}%</span>`;
+          }
+        } else if (item.status === 'error') {
+          resultHtml += `<span class="file-pill pill-pdf">Error</span>`;
+        }
+
+        const row = document.createElement('div');
+        row.className = 'queue-item';
+        row.innerHTML = `
+          <div class="queue-meta">
+            <span class="file-pill ${isPdf ? 'pill-pdf' : 'pill-img'}">${isPdf ? 'PDF' : 'IMG'}</span>
+            <span class="queue-name">${escapeHtml(item.file.name)}</span>
+            ${resultHtml}
+          </div>
+          <div style="display:flex;gap:5px;flex-shrink:0;">
+            ${item.compressedBlob ? `<button class="btn btn-sm btn-primary" onclick="downloadCompressedItem(${idx})">Download</button>` : ''}
+            <button class="tool-btn" style="height:26px;color:var(--danger);" onclick="compressQueue.splice(${idx},1);renderCompressQueue()">✕</button>
+          </div>
+        `;
+        list.appendChild(row);
+      });
+    }
+
+    async function compressImageFile(file, quality) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = img.naturalWidth;
+          canvas.height = img.naturalHeight;
+          const ctx = canvas.getContext('2d');
+          if (file.type === 'image/png') {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+          }
+          ctx.drawImage(img, 0, 0);
+          URL.revokeObjectURL(url);
+          const targetMime = file.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
+          canvas.toBlob(blob => {
+            if (blob) resolve(blob);
+            else reject(new Error('Image compression failed'));
+          }, targetMime, quality);
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Invalid image')); };
+        img.src = url;
+      });
+    }
+
+    async function compressPdfFile(file, quality) {
+      const buf = await file.arrayBuffer();
+      const pdfDoc = await pdfjsLib.getDocument({ data: buf }).promise;
+      const { jsPDF } = window.jspdf;
+      let outPdf = null;
+      const renderScale = quality <= 0.4 ? 1.0 : quality <= 0.7 ? 1.25 : 1.5;
+
+      for (let i = 1; i <= pdfDoc.numPages; i++) {
+        const page = await pdfDoc.getPage(i);
+        const vp = page.getViewport({ scale: renderScale });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(vp.width);
+        canvas.height = Math.round(vp.height);
+        const ctx = canvas.getContext('2d');
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        const imgData = canvas.toDataURL('image/jpeg', quality);
+        const orient = vp.width > vp.height ? 'l' : 'p';
+        const ptW = vp.width * 72 / (96 * renderScale);
+        const ptH = vp.height * 72 / (96 * renderScale);
+        if (i === 1) {
+          outPdf = new jsPDF({ orientation: orient, unit: 'pt', format: [ptW, ptH], compress: true });
+        } else {
+          outPdf.addPage([ptW, ptH], orient);
+        }
+        outPdf.addImage(imgData, 'JPEG', 0, 0, ptW, ptH, undefined, 'FAST');
+      }
+      return outPdf.output('blob');
+    }
+
+    async function runCompressionBatch() {
+      const quality = Math.max(0.15, Math.min(0.95, (+document.getElementById('compressQualityRange').value) / 100));
+      for (let i = 0; i < compressQueue.length; i++) {
+        const item = compressQueue[i];
+        item.status = 'working';
+        renderCompressQueue();
+        try {
+          const blob = item.file.name.toLowerCase().endsWith('.pdf')
+            ? await compressPdfFile(item.file, quality)
+            : await compressImageFile(item.file, quality);
+          item.compressedBlob = blob;
+          item.compressedSize = blob.size;
+          item.status = 'done';
+        } catch (err) {
+          console.error(err);
+          item.status = 'error';
+          item.error = err.message;
+        }
+        renderCompressQueue();
+      }
+      showToast('Compression complete');
+    }
+
+    function downloadCompressedItem(idx) {
+      const item = compressQueue[idx];
+      if (!item || !item.compressedBlob) return;
+      const base = item.file.name.replace(/\.[^/.]+$/, '');
+      const isPdf = item.file.name.toLowerCase().endsWith('.pdf');
+      const ext = isPdf ? 'pdf' : (item.compressedBlob.type === 'image/webp' ? 'webp' : 'jpg');
+      triggerBlobDownload(item.compressedBlob, `${base}_compressed.${ext}`);
+    }
+
+    document.getElementById('compressFilesInput').addEventListener('change', e => {
+      addFilesToCompressQueue(e.target.files);
+      e.target.value = '';
+    });
+
+    /* =================== ZIP STUDIO (CREATE & BROWSE) =================== */
+    function setZipMode(mode) {
+      document.getElementById('zipModeCreateBtn').classList.toggle('active', mode === 'create');
+      document.getElementById('zipModeBrowseBtn').classList.toggle('active', mode === 'browse');
+      document.getElementById('zipCreateView').style.display = mode === 'create' ? 'flex' : 'none';
+      document.getElementById('zipBrowseView').style.display = mode === 'browse' ? 'flex' : 'none';
+    }
+
+    function addFilesToZipCreateQueue(fileList) {
+      for (const f of fileList) zipCreateQueue.push(f);
+      renderZipCreateQueue();
+    }
+
+    function clearZipCreateQueue() { zipCreateQueue = []; renderZipCreateQueue(); }
+
+    function renderZipCreateQueue() {
+      const list = document.getElementById('zipCreateQueue');
+      const actions = document.getElementById('zipCreateActions');
+      list.innerHTML = '';
+      actions.hidden = zipCreateQueue.length === 0;
+      zipCreateQueue.forEach((f, idx) => {
+        const row = document.createElement('div');
+        row.className = 'queue-item';
+        row.innerHTML = `
+          <div class="queue-meta">
+            <span class="file-pill pill-zip">FILE</span>
+            <span class="queue-name">${escapeHtml(f.name)}</span>
+            <span class="mono" style="font-size:0.72rem;color:var(--text-muted);">${formatBytes(f.size)}</span>
+          </div>
+          <button class="tool-btn" style="height:26px;color:var(--danger);" onclick="zipCreateQueue.splice(${idx},1);renderZipCreateQueue()">✕</button>
+        `;
+        list.appendChild(row);
+      });
+    }
+
+    async function downloadCreatedZip() {
+      if (zipCreateQueue.length === 0) return;
+      try {
+        showToast('Building ZIP archive...');
+        const zip = new JSZip();
+        for (const f of zipCreateQueue) {
+          zip.file(f.name, await f.arrayBuffer());
+        }
+        const level = Math.max(1, Math.min(9, parseInt(document.getElementById('zipLevelRange').value, 10) || 6));
+        const blob = await zip.generateAsync({
+          type: 'blob',
+          compression: 'DEFLATE',
+          compressionOptions: { level }
+        });
+        let outName = (document.getElementById('zipArchiveName').value || 'kaakitham_archive.zip').trim();
+        if (!outName.toLowerCase().endsWith('.zip')) outName += '.zip';
+        triggerBlobDownload(blob, outName);
+        showToast(`Created ${outName} (${formatBytes(blob.size)})`);
+      } catch (err) {
+        console.error(err);
+        showToast('Failed to build ZIP archive');
+      }
+    }
+
+    async function loadZipArchive(file) {
+      try {
+        showToast(`Reading ${file.name}...`);
+        const buf = await file.arrayBuffer();
+        const zip = await JSZip.loadAsync(buf);
+        activeZipInstance = zip;
+        activeZipEntries = Object.values(zip.files).filter(entry => !entry.dir);
+        selectedZipEntryName = null;
+        document.getElementById('zipLoadedMeta').textContent = `${file.name} · ${activeZipEntries.length} files (${formatBytes(file.size)})`;
+        document.getElementById('zipBrowserGrid').style.display = 'grid';
+        document.getElementById('zipPreviewTitle').textContent = 'Select a file';
+        document.getElementById('zipPreviewBody').innerHTML = `<span style="color:var(--text-muted);">Click any file on the left to preview text, code, or images.</span>`;
+        document.getElementById('zipDownloadEntryBtn').disabled = true;
+        document.getElementById('zipOpenEditorBtn').style.display = 'none';
+        renderZipEntries();
+      } catch (err) {
+        console.error(err);
+        showToast('Failed to open ZIP archive');
+      }
+    }
+
+    function renderZipEntries() {
+      const list = document.getElementById('zipEntryList');
+      const query = (document.getElementById('zipSearchInput').value || '').toLowerCase();
+      list.innerHTML = '';
+      const filtered = activeZipEntries.filter(e => e.name.toLowerCase().includes(query));
+      if (filtered.length === 0) {
+        list.innerHTML = `<div style="font-size:0.75rem;color:var(--text-muted);padding:10px;">No matching entries.</div>`;
+        return;
+      }
+      filtered.forEach(entry => {
+        const uncomp = entry._data && typeof entry._data.uncompressedSize === 'number' ? entry._data.uncompressedSize : null;
+        const row = document.createElement('div');
+        row.className = `zip-entry ${entry.name === selectedZipEntryName ? 'active' : ''}`;
+        row.onclick = () => selectZipEntry(entry.name);
+        row.innerHTML = `
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">${escapeHtml(entry.name)}</span>
+          <span class="mono" style="font-size:0.68rem;color:var(--text-muted);flex-shrink:0;">${uncomp !== null ? formatBytes(uncomp) : ''}</span>
+        `;
+        list.appendChild(row);
+      });
+    }
+
+    async function selectZipEntry(name) {
+      if (!activeZipInstance) return;
+      const entry = activeZipInstance.files[name];
+      if (!entry) return;
+      selectedZipEntryName = name;
+      renderZipEntries();
+
+      document.getElementById('zipPreviewTitle').textContent = name;
+      document.getElementById('zipDownloadEntryBtn').disabled = false;
+      const lower = name.toLowerCase();
+      const canOpenInEditor = ['.docx', '.pdf', '.pptx', '.txt', '.md'].some(ext => lower.endsWith(ext));
+      document.getElementById('zipOpenEditorBtn').style.display = canOpenInEditor ? 'inline-flex' : 'none';
+
+      const previewEl = document.getElementById('zipPreviewBody');
+      if (/\.(png|jpe?g|gif|webp|svg)$/i.test(lower)) {
+        const blob = await entry.async('blob');
+        const url = URL.createObjectURL(blob);
+        previewEl.innerHTML = `<img src="${url}" alt="${escapeHtml(name)}" style="max-width:100%;max-height:220px;border-radius:4px;" />`;
+      } else if (/\.(txt|md|json|xml|html|css|js|csv|ts|py|yml|yaml|log)$/i.test(lower)) {
+        const txt = await entry.async('string');
+        previewEl.innerHTML = `<pre style="white-space:pre-wrap;word-break:break-word;font-family:'JetBrains Mono',monospace;font-size:0.72rem;">${escapeHtml(txt.slice(0, 12000))}</pre>`;
+      } else {
+        previewEl.innerHTML = `<span style="color:var(--text-muted);">Binary file (${escapeHtml(name.split('.').pop() || 'bin')}). Click Download to extract.</span>`;
+      }
+    }
+
+    async function downloadSelectedZipEntry() {
+      if (!activeZipInstance || !selectedZipEntryName) return;
+      const entry = activeZipInstance.files[selectedZipEntryName];
+      if (!entry) return;
+      const blob = await entry.async('blob');
+      const shortName = selectedZipEntryName.split('/').pop() || 'extracted_file';
+      triggerBlobDownload(blob, shortName);
+    }
+
+    async function openSelectedZipEntryInEditor() {
+      if (!activeZipInstance || !selectedZipEntryName) return;
+      const entry = activeZipInstance.files[selectedZipEntryName];
+      if (!entry) return;
+      const blob = await entry.async('blob');
+      const shortName = selectedZipEntryName.split('/').pop() || 'document';
+      const file = new File([blob], shortName, { type: blob.type });
+      await handleSingleOpen(file);
+    }
+
+    document.getElementById('zipCreateFilesInput').addEventListener('change', e => {
+      addFilesToZipCreateQueue(e.target.files);
+      e.target.value = '';
+    });
+
+    /* =================== DRAG & DROP ZONES =================== */
+    function bindDropzone(el, onDropFiles) {
+      if (!el) return;
+      el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add('drag-over'); });
+      el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
+      el.addEventListener('drop', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        el.classList.remove('drag-over');
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+          onDropFiles(e.dataTransfer.files);
+        }
+      });
+    }
+
+    bindDropzone(document.getElementById('heroDropzone'), files => handleSingleOpen(files[0]));
+    bindDropzone(document.getElementById('combineDropzone'), files => addFilesToCombineQueue(files));
+    bindDropzone(document.getElementById('compressDropzone'), files => addFilesToCompressQueue(files));
+    bindDropzone(document.getElementById('zipCreateDropzone'), files => addFilesToZipCreateQueue(files));
+    bindDropzone(document.getElementById('zipBrowseDropzone'), files => { if (files[0]) loadZipArchive(files[0]); });
+
+    // Global drag & drop on middle stage
+    const middleStage = document.getElementById('middleStage');
+    middleStage.addEventListener('dragover', (e) => {
+      if (e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')) {
+        e.preventDefault();
+        middleStage.classList.add('global-drag-active');
+      }
+    });
+    middleStage.addEventListener('dragleave', (e) => {
+      if (e.target === middleStage) middleStage.classList.remove('global-drag-active');
+    });
+    middleStage.addEventListener('drop', (e) => {
+      middleStage.classList.remove('global-drag-active');
+      if (!e.dataTransfer || !e.dataTransfer.files || e.dataTransfer.files.length === 0) return;
+      e.preventDefault();
+      if (viewMode === 'hub') {
+        if (currentHubTab === 'combine') addFilesToCombineQueue(e.dataTransfer.files);
+        else if (currentHubTab === 'compress') addFilesToCompressQueue(e.dataTransfer.files);
+        else if (currentHubTab === 'zip') addFilesToZipCreateQueue(e.dataTransfer.files);
+      } else {
+        handleSingleOpen(e.dataTransfer.files[0]);
+      }
+    });
+
+    /* =================== PDF & IMAGE TOOLS =================== */
+    function setCurrentPageRange() {
+      if (pages.length === 0) return showToast('No active document');
+      document.getElementById('extractRangeInput').value = String(activePageIndex + 1);
+    }
+
+    function parsePageRange(input, maxPages) {
+      const indices = new Set();
+      const parts = (input || '').split(',').map(s => s.trim()).filter(Boolean);
+      for (const part of parts) {
+        if (part.includes('-')) {
+          const [a, b] = part.split('-').map(n => parseInt(n.trim(), 10));
+          if (!isNaN(a) && !isNaN(b)) {
+            const start = Math.max(1, Math.min(a, b));
+            const end = Math.min(maxPages, Math.max(a, b));
+            for (let i = start; i <= end; i++) indices.add(i - 1);
+          }
+        } else {
+          const num = parseInt(part, 10);
+          if (!isNaN(num) && num >= 1 && num <= maxPages) indices.add(num - 1);
+        }
+      }
+      return Array.from(indices).sort((a, b) => a - b);
+    }
+
+    async function extractPagesToPDF() {
+      if (pages.length === 0) return showToast('Open or create a document first');
+      const raw = document.getElementById('extractRangeInput').value.trim() || String(activePageIndex + 1);
+      const selected = parsePageRange(raw, pages.length);
+      if (selected.length === 0) return showToast(`Enter valid pages between 1 and ${pages.length}`);
+      await exportToPDF(selected, `${document.getElementById('docTitle').value || 'Kaakitham'}_pages_${raw.replace(/[^0-9,-]/g, '')}`);
+    }
+
+    async function openImagesAsPDF(fileList) {
+      const files = Array.from(fileList).filter(f => f.type.startsWith('image/'));
+      if (files.length === 0) return;
+      showToast(`Converting ${files.length} image(s)...`);
+      const newPages = [];
+      for (const file of files) {
+        const dataUrl = await new Promise((resolve) => {
+          const r = new FileReader();
+          r.onload = () => resolve(r.result);
+          r.readAsDataURL(file);
+        });
+        newPages.push({
+          html: `<div style="text-align:center;"><img src="${dataUrl}" alt="${escapeHtml(file.name)}" style="max-width:100%;max-height:940px;object-fit:contain;" /></div>`,
+          isSlide: false,
+          theme: 'clean',
+          drawing: null,
+          boxes: []
+        });
+      }
+      flushAutosave();
+      currentDocId = generateId();
+      docMode = 'pdf';
+      pages = newPages;
+      activePageIndex = 0;
+      document.getElementById('docTitle').value = 'Images_PDF';
+      setViewMode('editor');
+      setEditRibbon(true);
+      renderPages();
+      autoFitOnNarrowViewport();
+      resetHistory();
+      scheduleAutosave();
+      showToast(`Loaded ${files.length} image(s) as PDF pages`);
+    }
+
+    async function readImageFileAsDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error(`Could not read image "${file.name}".`));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function convertFilesToWord(fileList) {
+      const files = Array.from(fileList || []);
+      if (!files.length) return;
+
+      const convertedPages = [];
+      showToast(`Converting ${files.length} file(s) to Word...`);
+      try {
+        for (const file of files) {
+          const lower = file.name.toLowerCase();
+          if (lower.endsWith('.pptx') || lower.endsWith('.pdf') || lower.endsWith('.docx') || lower.endsWith('.txt') || lower.endsWith('.md')) {
+            const extracted = await extractPagesFromFile(file);
+            if (!extracted.length) throw new Error(`No content found in "${file.name}".`);
+            convertedPages.push(...extracted.map(p => ({ ...p, isSlide: false, theme: 'clean' })));
+          } else if (file.type.startsWith('image/')) {
+            const dataUrl = await readImageFileAsDataUrl(file);
+            const safeName = escapeHtml(file.name);
+            convertedPages.push({
+              html: `<h1>${safeName}</h1><p style="text-align:center;"><img src="${dataUrl}" alt="${safeName}" style="max-width:100%;max-height:620px;object-fit:contain;" /></p>`,
+              isSlide: false,
+              theme: 'clean',
+              drawing: null,
+              boxes: []
+            });
+          } else {
+            throw new Error(`Unsupported conversion file: ${file.name}`);
+          }
+        }
+
+        const outputTitle = files.length === 1
+          ? `${files[0].name.replace(/\.[^/.]+$/, '')}_Word`
+          : 'Kaakitham_Converted_Word';
+
+        flushAutosave();
+        currentDocId = generateId();
+        docMode = 'word';
+        pages = clonePages(convertedPages);
+        activePageIndex = 0;
+        document.getElementById('docTitle').value = outputTitle;
+        setViewMode('editor');
+        setEditRibbon(true);
+        renderPages();
+        autoFitOnNarrowViewport();
+        resetHistory();
+        scheduleAutosave();
+
+        if (typeof window.exportPagesToDOCX === 'function') {
+          await window.exportPagesToDOCX(convertedPages, outputTitle);
+        } else {
+          showToast(`Converted ${files.length} file(s) to Word`);
+        }
+      } catch (err) {
+        console.error('[Kaakitham Convert to Word]', err);
+        showToast(err && err.message ? err.message : 'Word conversion failed');
+      }
+    }
+
+    async function runWelcomeConversion(type, files) {
+      const file = files[0];
+      const baseName = file.name.replace(/\.[^/.]+$/, '').replace(/[\\/:*?"<>|]/g, '_') || 'Kaakitham';
+      if (type === 'wordToPpt' || type === 'pptToWord' || type === 'pdfToWord') {
+        const pagesToConvert = [];
+        for (const sourceFile of files) {
+          const extracted = await extractPagesFromFile(sourceFile);
+          if (type === 'pdfToWord' && !extracted.some(page => page.hasExtractedText)) {
+            throw new Error('No selectable text found in this PDF. Try a text-based PDF or import page images instead.');
+          }
+          pagesToConvert.push(...extracted);
+        }
+        if (type === 'wordToPpt') {
+          if (typeof window.exportPagesToPPTX !== 'function') throw new Error('PowerPoint export is not available right now');
+          await window.exportPagesToPPTX(pagesToConvert, `${baseName}_PowerPoint`);
+        } else {
+          if (typeof window.exportPagesToDOCX !== 'function') throw new Error('Word export is not available right now');
+          await window.exportPagesToDOCX(pagesToConvert, `${baseName}_Word`);
+        }
+        return;
+      }
+
+      if (type === 'wordToPdf' || type === 'imagesToPdf') {
+        if (typeof window.convertFilesToPdfBlob !== 'function') throw new Error('PDF conversion is not available right now');
+        showToast(`Converting ${files.length} file(s) to PDF...`);
+        const pdfBlob = await window.convertFilesToPdfBlob(files);
+        triggerBlobDownload(pdfBlob, `${type === 'imagesToPdf' ? (files.length === 1 ? baseName : 'Images') : baseName}.pdf`);
+        showToast('PDF conversion complete');
+        return;
+      }
+
+      if (type === 'pdfToImages') {
+        if (typeof window.convertFileToPngZip !== 'function') throw new Error('PDF image export is not available right now');
+        showToast('Rendering PDF pages as PNG...');
+        const zipBlob = await window.convertFileToPngZip(file);
+        triggerBlobDownload(zipBlob, `${baseName}_pages.zip`);
+        showToast('PDF pages exported as PNG images');
+      }
+    }
+
+    document.getElementById('imagesToPdfInput').addEventListener('change', e => {
+      openImagesAsPDF(e.target.files);
+      e.target.value = '';
+    });
+
+    /* =================== EXPORT MULTI-FORMAT =================== */
+    function triggerBlobDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function toggleExportMenu(e) {
+      e.stopPropagation();
+      document.getElementById('exportMenu').classList.toggle('open');
+    }
+    function closeExportMenu() {
+      document.getElementById('exportMenu').classList.remove('open');
+    }
+    document.addEventListener('click', (e) => {
+      if (!document.getElementById('exportDropdownWrap').contains(e.target)) closeExportMenu();
+    });
+
+    async function exportToPDF(subsetIndices = null, customFilename = null) {
+      if (pages.length === 0) return showToast('Create or open a document first');
+      clearFindMarks();
+      if (viewMode !== 'editor') {
+        setViewMode('editor');
+        renderPages();
+      }
+      showToast('Generating PDF...');
+      const viewport = document.getElementById('pagesViewport');
+      const wrap = document.getElementById('pagesWrapper');
+      const prevZoom = zoom;
+      wrap.style.transform = 'scale(1)';
+      wrap.style.width = '';
+      viewport.style.width = '';
+      viewport.style.height = '';
+
+      const domPages = Array.from(document.querySelectorAll('#pagesWrapper .doc-page'));
+      const activeMarked = document.querySelector('#pagesWrapper .doc-page.active-page');
+      if (activeMarked) activeMarked.classList.remove('active-page');
+
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+      try {
+        const { jsPDF } = window.jspdf;
+        const indices = subsetIndices || domPages.map((_, i) => i);
+        let pdf = null;
+
+        for (let k = 0; k < indices.length; k++) {
+          const i = indices[k];
+          const el = domPages[i];
+          if (!el) continue;
+          const pageObj = pages[i] || {};
+          const canvas = await html2canvas(el, { scale: 1.5, useCORS: true, logging: false, scrollX: 0, scrollY: 0 });
+          if (!canvas || canvas.width <= 0 || canvas.height <= 0) continue;
+          const imgData = canvas.toDataURL('image/png');
+          const pdfOptions = typeof window.getKaakithamPdfOptions === 'function'
+            ? window.getKaakithamPdfOptions(pageObj)
+            : { orientation: pageObj.isSlide ? 'l' : 'p', format: pageObj.isSlide ? [960, 540] : 'a4' };
+          const orient = pdfOptions.orientation;
+          const format = pdfOptions.format;
+          if (!pdf) {
+            pdf = new jsPDF({ orientation: orient, unit: 'pt', format });
+          } else {
+            pdf.addPage(format, orient);
+          }
+          const w = pdf.internal.pageSize.getWidth();
+          const h = pdf.internal.pageSize.getHeight();
+          const ratio = Math.min(w / canvas.width, h / canvas.height);
+          const drawW = Math.max(1, +(canvas.width * ratio).toFixed(2));
+          const drawH = Math.max(1, +(canvas.height * ratio).toFixed(2));
+          const x = Math.max(0, +((w - drawW) / 2).toFixed(2));
+          const y = Math.max(0, +((h - drawH) / 2).toFixed(2));
+          pdf.addImage(imgData, 'PNG', x, y, drawW, drawH);
+        }
+
+        if (pdf) {
+          const baseName = customFilename || document.getElementById('docTitle').value || 'Kaakitham';
+          pdf.save(`${baseName}.pdf`);
+          showToast('PDF exported');
+        } else {
+          throw new Error('No printable pages captured');
+        }
+      } catch (err) {
+        console.error(err);
+        showToast('PDF export failed');
+      } finally {
+        applyZoomLayout();
+        if (activeMarked) activeMarked.classList.add('active-page');
+      }
+    }
+
+    function getCleanExportHtml(html) {
+      let clean = stripFindMarks(html || '');
+      if (typeof window.normalizeKaakithamTrackedHtml === 'function') {
+        clean = window.normalizeKaakithamTrackedHtml(clean);
+      }
+      return clean;
+    }
+
+    function exportToDOCX() {
+      if (pages.length === 0) return showToast('Create or open a document first');
+      clearFindMarks();
+      const bodyHtml = pages.map(p => getCleanExportHtml(p.html)).join('<br style="page-break-after:always;"/>');
+      const fullHtml = `<ht` + `ml xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word'><he` + `ad><meta charset='utf-8'></he` + `ad><bo` + `dy>${bodyHtml}</bo` + `dy></ht` + `ml>`;
+      const blob = new Blob(['\ufeff', fullHtml], { type: 'application/msword' });
+      triggerBlobDownload(blob, `${document.getElementById('docTitle').value || 'Kaakitham'}.doc`);
+      showToast('Word (.doc) exported');
+    }
+
+    function nodeToMarkdown(node) {
+      if (node.nodeType === 3) return node.nodeValue;
+      if (node.nodeType !== 1) return '';
+      const tag = node.tagName.toUpperCase();
+      const children = Array.from(node.childNodes).map(nodeToMarkdown).join('');
+      switch (tag) {
+        case 'H1': return `# ${children.trim()}\n\n`;
+        case 'H2': return `## ${children.trim()}\n\n`;
+        case 'H3': return `### ${children.trim()}\n\n`;
+        case 'P': return `${children.trim()}\n\n`;
+        case 'BR': return `\n`;
+        case 'STRONG': case 'B': return `**${children}**`;
+        case 'EM': case 'I': return `*${children}*`;
+        case 'S': case 'STRIKE': case 'DEL': return `~~${children}~~`;
+        case 'CODE': return `\`${children}\``;
+        case 'PRE': return `\`\`\`\n${node.textContent.trim()}\n\`\`\`\n\n`;
+        case 'BLOCKQUOTE': return `> ${children.trim().replace(/\n/g, '\n> ')}\n\n`;
+        case 'LI': return `- ${children.trim()}\n`;
+        case 'UL': case 'OL': return `${children}\n`;
+        case 'TR': {
+          const cells = Array.from(node.children).map(c => c.textContent.trim());
+          return `| ${cells.join(' | ')} |\n`;
+        }
+        case 'TABLE': return `${children}\n`;
+        default: return children;
+      }
+    }
+
+    function exportToMarkdown() {
+      if (pages.length === 0) return showToast('Create or open a document first');
+      clearFindMarks();
+      const md = pages.map((p, idx) => {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = getCleanExportHtml(p.html);
+        const body = nodeToMarkdown(tmp).trim();
+        return pages.length > 1 ? `<!-- ${p.isSlide ? 'Slide' : 'Page'} ${idx + 1} -->\n\n${body}` : body;
+      }).join('\n\n---\n\n');
+      triggerBlobDownload(new Blob([md], { type: 'text/markdown;charset=utf-8' }), `${document.getElementById('docTitle').value || 'Kaakitham'}.md`);
+      showToast('Markdown (.md) exported');
+    }
+
+    function exportToHTML() {
+      if (pages.length === 0) return showToast('Create or open a document first');
+      clearFindMarks();
+      const title = escapeHtml(document.getElementById('docTitle').value || 'Kaakitham');
+      const sections = pages.map(p => `<article class="page">${getCleanExportHtml(p.html)}</article>`).join('\n');
+      const html = `<!DOCTYPE html><ht` + `ml lang="en"><he` + `ad><meta charset="UTF-8"><title>${title}</title><style>body{font-family:system-ui,-apple-system,sans-serif;background:#f3f5f9;margin:0;padding:32px;color:#0f172a;}article.page{max-width:794px;margin:0 auto 24px;background:#fff;padding:48px 56px;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,0.08);line-height:1.6;}table{width:100%;border-collapse:collapse;}td,th{border:1px solid #cbd5e1;padding:8px;}</style></he` + `ad><bo` + `dy>${sections}</bo` + `dy></ht` + `ml>`;
+      triggerBlobDownload(new Blob([html], { type: 'text/html;charset=utf-8' }), `${document.getElementById('docTitle').value || 'Kaakitham'}.html`);
+      showToast('HTML exported');
+    }
+
+    function exportToTXT() {
+      if (pages.length === 0) return showToast('Create or open a document first');
+      clearFindMarks();
+      const txt = pages.map((p, i) => {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = getCleanExportHtml(p.html);
+        const label = pages.length > 1 ? `--- ${p.isSlide ? 'Slide' : 'Page'} ${i + 1} ---\n` : '';
+        return label + (tmp.innerText || '').trim();
+      }).join('\n\n');
+      triggerBlobDownload(new Blob([txt], { type: 'text/plain;charset=utf-8' }), `${document.getElementById('docTitle').value || 'Kaakitham'}.txt`);
+      showToast('Plain text (.txt) exported');
+    }
+
+    /* =================== ZOOM =================== */
+    function getMaxPageWidth() {
+      if (!pages.length) return 794;
+      return Math.max(...pages.map(p => {
+        if (typeof window.getKaakithamPageDimensions === 'function') {
+          return window.getKaakithamPageDimensions(p).width || (p.isSlide ? 960 : 794);
+        }
+        return p.isSlide ? 960 : 794;
+      }));
+    }
+
+    function applyZoomLayout() {
+      const viewport = document.getElementById('pagesViewport');
+      const wrap = document.getElementById('pagesWrapper');
+      if (!viewport || !wrap) return;
+      if (pages.length === 0 || viewMode !== 'editor') {
+        wrap.style.transform = '';
+        wrap.style.width = '';
+        viewport.style.width = '';
+        viewport.style.height = '';
+        return;
+      }
+      const maxPageW = getMaxPageWidth();
+      wrap.style.width = maxPageW + 'px';
+      wrap.style.transform = `scale(${zoom})`;
+      viewport.style.width = Math.ceil(maxPageW * zoom) + 'px';
+      viewport.style.height = Math.ceil(wrap.scrollHeight * zoom) + 'px';
+    }
+
+    function setZoom(val) {
+      zoom = Math.min(1.6, Math.max(0.35, +val.toFixed(2)));
+      document.getElementById('zoomLabel').textContent = `${Math.round(zoom * 100)}%`;
+      applyZoomLayout();
+    }
+
+    function changeZoom(delta) { setZoom(zoom + delta); }
+
+    function fitZoomToStage() {
+      const stage = document.getElementById('middleStage');
+      const targetWidth = getMaxPageWidth();
+      const available = Math.max(240, stage.clientWidth - 48);
+      setZoom(Math.min(1.15, available / targetWidth));
+    }
+
+    function autoFitOnNarrowViewport() {
+      const stage = document.getElementById('middleStage');
+      const targetWidth = getMaxPageWidth();
+      if (stage && stage.clientWidth - 48 < targetWidth) {
+        fitZoomToStage();
+      } else if (zoom < 1) {
+        setZoom(1);
+      }
+    }
+
+    /* =================== FIND & REPLACE =================== */
+    function openFindBar() {
+      if (pages.length === 0) return showToast('Create or open a document first');
+      if (viewMode !== 'editor') setViewMode('editor');
+      document.getElementById('findBar').classList.add('open');
+      const inp = document.getElementById('findInput');
+      inp.focus();
+      inp.select();
+    }
+
+    function closeFindBar() {
+      document.getElementById('findBar').classList.remove('open');
+      clearFindMarks();
+    }
+
+    function clearFindMarks() {
+      lastSelectionRange = null;
+      document.querySelectorAll('#pagesWrapper .page-editable').forEach(ed => {
+        ed.querySelectorAll('mark.find-match').forEach(m => m.replaceWith(document.createTextNode(m.textContent)));
+        ed.normalize();
+      });
+      findMatches = [];
+      findCursor = -1;
+      document.getElementById('findCounter').textContent = '0 / 0';
+    }
+
+    function runFindMatches() {
+      clearFindMarks();
+      const query = document.getElementById('findInput').value;
+      if (!query) return;
+      const lowerQ = query.toLowerCase();
+
+      document.querySelectorAll('#pagesWrapper .page-editable').forEach(ed => {
+        const walker = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT, null);
+        const nodes = [];
+        let n;
+        while ((n = walker.nextNode())) {
+          if (n.nodeValue && n.nodeValue.toLowerCase().includes(lowerQ)) nodes.push(n);
+        }
+        nodes.forEach(textNode => {
+          const text = textNode.nodeValue;
+          const frag = document.createDocumentFragment();
+          let pos = 0;
+          let idx = text.toLowerCase().indexOf(lowerQ, pos);
+          while (idx !== -1) {
+            if (idx > pos) frag.appendChild(document.createTextNode(text.slice(pos, idx)));
+            const mark = document.createElement('mark');
+            mark.className = 'find-match';
+            mark.textContent = text.slice(idx, idx + query.length);
+            frag.appendChild(mark);
+            findMatches.push(mark);
+            pos = idx + query.length;
+            idx = text.toLowerCase().indexOf(lowerQ, pos);
+          }
+          if (pos < text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
+          textNode.parentNode.replaceChild(frag, textNode);
+        });
+      });
+
+      if (findMatches.length > 0) {
+        findCursor = 0;
+        focusCurrentMatch();
+      } else {
+        document.getElementById('findCounter').textContent = '0 / 0';
+      }
+    }
+
+    function focusCurrentMatch() {
+      findMatches.forEach((m, i) => m.classList.toggle('current', i === findCursor));
+      document.getElementById('findCounter').textContent = `${findCursor + 1} / ${findMatches.length}`;
+      const cur = findMatches[findCursor];
+      if (cur) cur.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    function navigateFind(dir) {
+      if (findMatches.length === 0) return;
+      findCursor = (findCursor + dir + findMatches.length) % findMatches.length;
+      focusCurrentMatch();
+    }
+
+    function replaceCurrentMatch() {
+      if (findCursor < 0 || !findMatches[findCursor]) return;
+      const rep = document.getElementById('replaceInput').value;
+      const mark = findMatches[findCursor];
+      mark.replaceWith(document.createTextNode(rep));
+      syncAllEditablesToState();
+      pushHistorySnapshot();
+      scheduleAutosave();
+      runFindMatches();
+    }
+
+    function replaceAllMatches() {
+      if (findMatches.length === 0) return;
+      const rep = document.getElementById('replaceInput').value;
+      const count = findMatches.length;
+      findMatches.forEach(m => m.replaceWith(document.createTextNode(rep)));
+      syncAllEditablesToState();
+      pushHistorySnapshot();
+      scheduleAutosave();
+      runFindMatches();
+      showToast(`Replaced ${count} match(es)`);
+    }
+
+    /* =================== PPT PRESENTATION MODE =================== */
+    function startPresentation() {
+      if (pages.length === 0) return showToast('Open a presentation first');
+      presentIndex = activePageIndex;
+      document.getElementById('presentOverlay').classList.add('open');
+      renderPresentSlide();
+    }
+
+    function stopPresentation() {
+      document.getElementById('presentOverlay').classList.remove('open');
+      document.getElementById('presentSlideWrap').innerHTML = '';
+    }
+
+    function presentStep(dir) {
+      const next = presentIndex + dir;
+      if (next < 0 || next >= pages.length) return;
+      presentIndex = next;
+      renderPresentSlide();
+    }
+
+    function renderPresentSlide() {
+      const p = pages[presentIndex];
+      if (!p) return;
+      const wrap = document.getElementById('presentSlideWrap');
+      const dimensions = typeof window.getKaakithamPageDimensions === 'function'
+        ? window.getKaakithamPageDimensions(p)
+        : (p.isSlide ? { width: 960, height: 540 } : { width: 794, height: 1123 });
+      const w = dimensions.width;
+      const h = dimensions.height;
+      const scale = Math.min((window.innerWidth * 0.9) / w, (window.innerHeight * 0.84) / h);
+      const themeCls = p.isSlide ? `slide-theme-${p.theme || 'clean'}` : '';
+      wrap.style.transform = `scale(${scale})`;
+      const boxesHtml = (Array.isArray(p.boxes) ? p.boxes : []).map(b =>
+        `<div class="floating-box" style="left:${Number(b.left) || 0}px;top:${Number(b.top) || 0}px;"><div class="floating-box-content">${stripFindMarks(b.html || '')}</div></div>`
+      ).join('');
+      wrap.innerHTML = `
+        <div class="doc-page ${p.isSlide ? 'ppt-slide' : ''} ${themeCls}" style="width:${w}px;height:${h}px;min-height:${h}px;box-shadow:none;pointer-events:none;">
+          <div class="page-editable">${stripFindMarks(p.html)}</div>
+          ${boxesHtml}
+          ${p.drawing ? `<img src="${p.drawing}" alt="" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:10;" />` : ''}
+        </div>
+      `;
+      document.getElementById('presentCounter').textContent = `Slide ${presentIndex + 1} / ${pages.length}`;
+    }
+
+    /* =================== COMMAND PALETTE =================== */
+    function buildPaletteCommands() {
+      paletteItems = [
+        { label: 'New Word Document', kbd: '', run: () => createNewDocument('word') },
+        { label: 'New PDF Document', kbd: '', run: () => createNewDocument('pdf') },
+        { label: 'New PowerPoint Presentation', kbd: '', run: () => createNewDocument('ppt') },
+        { label: 'Open Welcome Studio / Home', kbd: '', run: () => goHome() },
+        { label: 'Open Combine Documents Hub', kbd: '', run: () => openStudioTool('combine') },
+        { label: 'Open Compress PDF & Images Tool', kbd: '', run: () => openStudioTool('compress') },
+        { label: 'Open ZIP Studio (Create & Browse)', kbd: '', run: () => openStudioTool('zip') },
+        { label: 'Convert PowerPoint or images to Word', kbd: '', run: () => document.getElementById('convertWordInput').click() },
+        { label: 'Toggle Edit Ribbon', kbd: '', run: () => toggleEditRibbon() },
+        { label: 'Find & Replace', kbd: 'Ctrl+F', run: () => openFindBar() },
+        { label: 'Present Slides', kbd: 'F5', run: () => startPresentation() },
+        { label: 'Export as PDF', kbd: '', run: () => exportToPDF() },
+        { label: 'Export as Word (.doc)', kbd: '', run: () => exportToDOCX() },
+        { label: 'Export as Markdown (.md)', kbd: '', run: () => exportToMarkdown() },
+        { label: 'Export as HTML (.html)', kbd: '', run: () => exportToHTML() },
+        { label: 'Export as Plain Text (.txt)', kbd: '', run: () => exportToTXT() },
+        { label: 'Toggle Dark / Light Theme', kbd: '', run: () => toggleTheme() },
+        { label: 'Zoom Fit to Viewport', kbd: '', run: () => fitZoomToStage() },
+        { label: 'Zoom Reset 100%', kbd: '', run: () => setZoom(1) },
+        { label: 'Undo', kbd: 'Ctrl+Z', run: () => undoAction() },
+        { label: 'Redo', kbd: 'Ctrl+Y', run: () => redoAction() }
+      ];
+    }
+
+    function openCommandPalette() {
+      buildPaletteCommands();
+      document.getElementById('paletteModal').classList.add('open');
+      const inp = document.getElementById('paletteInput');
+      inp.value = '';
+      paletteSelectedIdx = 0;
+      filterPalette();
+      setTimeout(() => inp.focus(), 10);
+    }
+
+    function closeCommandPalette() {
+      document.getElementById('paletteModal').classList.remove('open');
+    }
+
+    function filterPalette() {
+      const q = (document.getElementById('paletteInput').value || '').toLowerCase();
+      paletteFiltered = paletteItems.filter(item => item.label.toLowerCase().includes(q));
+      paletteSelectedIdx = Math.min(paletteSelectedIdx, Math.max(0, paletteFiltered.length - 1));
+      renderPaletteList();
+    }
+
+    function renderPaletteList() {
+      const list = document.getElementById('paletteList');
+      list.innerHTML = '';
+      if (paletteFiltered.length === 0) {
+        list.innerHTML = `<div style="padding:14px;font-size:0.8rem;color:var(--text-muted);text-align:center;">No matching commands</div>`;
+        return;
+      }
+      paletteFiltered.forEach((cmd, idx) => {
+        const btn = document.createElement('button');
+        btn.className = `palette-item ${idx === paletteSelectedIdx ? 'selected' : ''}`;
+        btn.onclick = () => { closeCommandPalette(); cmd.run(); };
+        btn.innerHTML = `<span>${escapeHtml(cmd.label)}</span>${cmd.kbd ? `<span class="kbd-chip">${escapeHtml(cmd.kbd)}</span>` : ''}`;
+        list.appendChild(btn);
+      });
+    }
+
+    /* =================== GLOBAL KEYBOARD SHORTCUTS =================== */
+    document.addEventListener('keydown', (e) => {
+      const presentOpen = document.getElementById('presentOverlay').classList.contains('open');
+      if (presentOpen) {
+        if (e.key === 'Escape') stopPresentation();
+        else if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); presentStep(1); }
+        else if (e.key === 'ArrowLeft') { e.preventDefault(); presentStep(-1); }
+        return;
+      }
+
+      const paletteOpen = document.getElementById('paletteModal').classList.contains('open');
+      if (paletteOpen) {
+        if (e.key === 'Escape') { e.preventDefault(); closeCommandPalette(); }
+        else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          paletteSelectedIdx = (paletteSelectedIdx + 1) % Math.max(1, paletteFiltered.length);
+          renderPaletteList();
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          paletteSelectedIdx = (paletteSelectedIdx - 1 + Math.max(1, paletteFiltered.length)) % Math.max(1, paletteFiltered.length);
+          renderPaletteList();
+        } else if (e.key === 'Enter' && paletteFiltered[paletteSelectedIdx]) {
+          e.preventDefault();
+          const cmd = paletteFiltered[paletteSelectedIdx];
+          closeCommandPalette();
+          cmd.run();
+        }
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openCommandPalette();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        if (viewMode === 'editor') {
+          e.preventDefault();
+          openFindBar();
+        }
+        return;
+      }
+      if (e.key === 'F5' && viewMode === 'editor' && pages.some(p => p.isSlide)) {
+        e.preventDefault();
+        startPresentation();
+        return;
+      }
+      if (e.key === 'Escape') {
+        closeSignatureModal();
+        closeFindBar();
+        closeExportMenu();
+        closeAllDrawers();
+        return;
+      }
+
+      // Undo/Redo in editor
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        const key = e.key.toLowerCase();
+        const tag = (e.target && e.target.tagName) || '';
+        const isPlainInput = tag === 'INPUT' || tag === 'TEXTAREA';
+        if (!isPlainInput && viewMode === 'editor') {
+          if (key === 'z' && !e.shiftKey) {
+            e.preventDefault();
+            undoAction();
+          } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+            e.preventDefault();
+            redoAction();
+          }
+        }
+      }
+    });
+
+    document.getElementById('docTitle').addEventListener('input', () => {
+      scheduleAutosave();
+    });
+
+    document.getElementById('paletteModal').addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) closeCommandPalette();
+    });
+    document.getElementById('sigModal').addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) closeSignatureModal();
+    });
+
+    window.addEventListener('resize', () => {
+      if (document.getElementById('presentOverlay').classList.contains('open')) renderPresentSlide();
+      if (viewMode === 'editor' && pages.length > 0) autoFitOnNarrowViewport();
+    });
+
+    /* =================== INIT =================== */
+    (function init() {
+      let savedTheme = 'light';
+      try { savedTheme = localStorage.getItem(STORAGE_THEME_KEY) || 'light'; } catch (_) {}
+      applyTheme(savedTheme);
+      renderRecentDocs();
+      setViewMode('welcome');
+      updateHistoryButtons();
+      refreshIcons();
+      if ('serviceWorker' in navigator && (location.protocol === 'http:' || location.protocol === 'https:')) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('./sw.js').catch(() => {});
+        });
+      }
+    })();
+  </script>
+  <script src="kaakitham-addon.js"></script>
+  <script src="kaakitham-pdf-pro.js"></script>
+  <script src="kaakitham-pptx-export.js"></script>
+  <script src="kaakitham-docx-export.js"></script>
+  <script src="kaakitham-stamps.js"></script>
+  <script src="kaakitham-forms.js"></script>
+  <script src="kaakitham-annotations.js"></script>
+  <script src="kaakitham-batch.js"></script>
+  <script src="kaakitham-image-tools.js"></script>
+  <script src="kaakitham-word-pro.js"></script>
+  <script src="kaakitham-ppt-pro.js"></script>
+  <script src="kaakitham-pdf-tools.js"></script>
+  <script src="kaakitham-msword.js"></script>
+  <script src="kaakitham-video-compress.js"></script>
+  <script src="kaakitham-msppt.js"></script>
+  <script src="kaakitham-word-ultra.js"></script>
+  <script src="kaakitham-ai-studio.js"></script>
+</body>
+</html>

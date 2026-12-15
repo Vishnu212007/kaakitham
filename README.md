@@ -1,0 +1,89 @@
+# Kaakitham Studio
+
+A local-first, zero-backend browser studio for **Word, PDF, PowerPoint & ZIP** workflows. Everything runs client-side with offline PWA support.
+
+## Key Features
+
+- **Unified Document & Slide Editor**: Create or open `.docx`, `.pdf`, `.pptx`, `.txt`, `.md`, and images. Rich-text ribbon, floating text boxes, tables, freehand ink, digital signatures, hyperlinks, stamps & redaction overlays, adjustable images, and 6 curated PPT slide themes.
+- **Word Pro Layout**: Choose A4, Letter, or Legal page setup in portrait or landscape, set line spacing, paragraph spacing (`Before`/`After`), page borders (`None`, `Classic`, `Double`, `Accent Top`), indent/outdent, clear formatting, and insert a clickable table of contents from document headings.
+- **Word-Inspired Ribbon**: Home, Insert, Layout, Review, View, and **PDF Studio** tabs with point-based font sizing, scripts, case conversion, format painter, quick styles, interactive checklists, callout boxes, drop caps, page breaks, cover pages, date/time insertion, a table grid picker and table tools (header row, shading, borders, sort), symbols, page columns, spellcheck, word count & **Word Goal Tracker**, tracked changes with per-change review, **Document Preflight Check**, **Read Aloud**, **Document Outline** pane, print/web layouts, **Focus / Zen Mode**, ruler, and a synchronized zoom/status bar. Slide mode adapts the ribbon to keep presentation controls available.
+- **PowerPoint Pro**: Apply six slide layouts, choose fade/slide/zoom transitions for Presentation Mode, and save per-slide speaker notes for editing or presenting.
+- **AI Writing Studio**: Create Word drafts or PowerPoint decks, or preview revisions to the active page/slide using OpenAI, Google Gemini, or Claude. Bring your own provider API key; it remains in tab memory and is not saved. Requests go directly to the selected provider, may incur provider charges, and include only the selected page by default. You can opt to include the rest of the document, which uses more tokens. Review generated content before applying it. GitHub Copilot is not connected in the standalone browser app and requires a supported host integration.
+- **Adjustable Images**: Click or insert any image to reveal 8 resize handles (zoom-aware, aspect-preserving corners + edge resize), quick size presets (`25%`/`50%`/`75%`/`100%`), alignment/float wrap modes (Inline, Left, Center, Right, Float/Free Move drag), 90° rotation, opacity slider, rounded/border toggle, horizontal flip, replace, and delete.
+- **Interactive Forms & PDF Auto-Detect**: Insert draggable/resizable form controls (`Text Field`, `Checkbox`, `Radio Group`, `Dropdown`, `Date Field`) onto pages, auto-detect and fill AcroForm widget fields from uploaded PDFs with filled values preserved on PDF export, **Export Form Data (.json)**, and **Clear Form Values**.
+- **Annotations, Shapes & Reader Mode**: Add sticky-note comments with a comments counter, draggable/resizable SVG shapes (`Rectangle`, `Circle`, `Arrow`, `Line`) with stroke/fill colors, 1-click **Show/Hide Annotations** toggle, and a distraction-free **Reader Mode** (Single Page / Two-Page Spread).
+- **Productivity & Views**: Welcome Studio with Popular PDF Tools, Word/PowerPoint/PDF and JPG/PNG conversion shortcuts (opening converted Word docs directly in the editor + `.docx` download), and Recent Docs history; `localStorage` autosave, Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), Find & Replace (`Ctrl+F`), Command Palette (`Ctrl+K`), Presentation Mode (`F5`), and Light/Dark theme persistence.
+- **PDF Studio & Batch Operations**:
+  - **Combine**: Merge multiple `.pdf`, `.docx`, and `.pptx` files with drag-to-reorder queue.
+  - **Compress**: Shrink PDFs, images, and videos locally in your browser with configurable quality presets; **Video Compression** adds max resolution (`Auto`/`Original`/`1080p`–`360p`), FPS (`30`/`24`/`15`), mute audio toggle, bitrate/size estimate, live progress, cancel, and preview modal.
+  - **ZIP Studio**: Create DEFLATE `.zip` archives and browse/preview/extract existing `.zip` files.
+  - **Page & PDF Pro**: Watermarks, custom headers/footers & page numbers, 90° page rotation, subset PDF extraction, Images-to-PDF, reverse pages, split-to-ZIP, print preview, and password-encrypted PDFs.
+  - **Kaakitham PDF Suite**: Reorder, rotate, duplicate, or delete pages in a visual organizer; render password-protected PDFs to unlocked copies; compare `.docx`, `.pdf`, and `.txt` files or compare one with the current document.
+  - **Batch & Print Tools**: Export pages as PNG/ZIP with resolution presets (`Standard 1.5x`, `HD 2.2x`, `Web 1.0x`), batch-convert multiple `.docx`/`.pptx`/`.pdf`/image files to PDF or PNG archives, switch page margin presets (`Normal`, `Narrow`, `Wide`), and toggle **Grayscale Print / PDF**.
+- **Quick Conversion**: Convert `.docx` documents to editable `.pptx` slides, `.pptx` slide text to Word, selectable PDF text & headings to `.docx`, Word documents to PDF, and JPG/PNG/WebP images to a multi-page PDF. PDFs can also be exported as PNG pages in a ZIP. Legacy `.doc` and `.ppt` files must first be saved as `.docx` and `.pptx`.
+- **Multi-Format Export**: Export to `.pdf`, standards-compliant `.docx`, `.pptx`, Page Images (`.png` / `.zip`), Markdown (`.md`), standalone `.html`, and `.txt`.
+
+## AI Writing Studio
+
+Open **AI Studio** from the top toolbar or use **Ctrl+K → Open AI Writing Studio**. Choose a provider and model, enter your own API key, select a Word, PowerPoint, or active-page task, and describe what you want. The app asks the provider for structured content, shows a preview, and only changes the document after you choose **Create**, **Replace active page**, or **Append to active page**.
+
+Keys are held in page memory only and are cleared when the page is reloaded; they are not written to local storage or sent to Kaakitham servers. Prompts and selected document text are sent directly to the provider you choose. Provider API access and charges are your responsibility. For lower token use, edit one page at a time; including every page is optional. Copilot is listed as unavailable because this standalone browser build has no supported Copilot host connection.
+
+## Remote AI Document Connector (MCP)
+
+The optional [`mcp-server/`](./mcp-server/) service exposes Kaakitham document tools to AI clients that support remote MCP. Sign in to the AI service as usual, connect it to your hosted MCP endpoint, and ask it to draft or revise Word or PowerPoint content. The AI generates the content; the connector packages it as a downloadable `.docx` or `.pptx`. Open the downloaded file in Kaakitham to continue editing.
+
+The connector does **not** access or change a document already open in the browser. To revise an existing file, share the relevant content with your AI client first; that content is then handled under that provider's data policy. The connector itself does not call an AI provider, need provider API keys, or persist generated files: download links are held in memory and expire after 20 minutes.
+
+Deploy `mcp-server/` as a Node.js 20+ service with HTTPS, then configure the client with `https://YOUR-SERVICE/mcp`. See [`mcp-server/README.md`](./mcp-server/README.md) for deployment and connection steps. A public endpoint without `MCP_ACCESS_TOKEN` can be called by anyone who knows its URL; use a long random token where the client supports bearer authentication, and configure hosting-level rate limits. Gemini, ChatGPT, Claude, and other clients have different MCP availability and account requirements.
+
+## File Structure
+
+```text
+kaakitham/
+├── index.html                  # Main application shell, styles & core studio engine
+├── kaakitham-addon.js          # Print, Reverse Pages, Split-to-ZIP & Encrypt PDF
+├── kaakitham-pdf-pro.js        # Watermarks, Header/Footer & Page #, 90° Page Rotation
+├── kaakitham-pptx-export.js    # Editable PowerPoint (.pptx) export via PptxGenJS
+├── kaakitham-docx-export.js    # Standards-compliant Word (.docx) export
+├── kaakitham-stamps.js         # Draggable/resizable Stamps & Redaction overlays
+├── kaakitham-forms.js          # Interactive Form Fields, AcroForm fill & Form JSON export
+├── kaakitham-annotations.js    # Sticky Notes, SVG Shapes, Hyperlinks, Toggle & Reader Mode
+├── kaakitham-batch.js          # Page Images export (1x/1.5x/2.2x), Batch Converter, Margins & Grayscale
+├── kaakitham-image-tools.js    # Adjustable images (8 resize handles, drag/wrap, rotate, opacity)
+├── kaakitham-word-pro.js       # Page setup, text formatting, and clickable table of contents
+├── kaakitham-ppt-pro.js        # Slide layouts, transitions, and speaker notes
+├── kaakitham-pdf-tools.js      # Page organizer, PDF unlock, and document comparison
+├── kaakitham-msword.js         # Word & PDF Studio ribbon, Outline, Preflight, Zen Mode & Goal Tracker
+├── kaakitham-video-compress.js # Browser-native Video Compression (resolution, FPS, bitrate, mute, preview)
+├── kaakitham-msppt.js          # PowerPoint Pro ribbon & slide workspace enhancements
+├── kaakitham-word-ultra.js     # Word ruler, overflow, equations, footnotes & comments
+├── kaakitham-ai-studio.js      # Bring-your-own-key AI drafting for Word and PowerPoint
+├── mcp-server/                 # Optional remote MCP service for AI document generation
+├── favicon.svg                 # App SVG icon
+├── manifest.json               # PWA web app manifest
+├── sw.js                       # Service worker (cache-first local, network-first CDN)
+└── README.md                   # Documentation
+```
+
+## Run Locally
+
+Serve the folder over HTTP (required for Service Worker registration and clean module loading):
+
+- **VS Code Live Server**: Right-click `index.html` and select **Open with Live Server**.
+- **Python**:
+  ```bash
+  python -m http.server 8080
+  ```
+  Then open `http://localhost:8080/`.
+- **Node (`serve`)**:
+  ```bash
+  npx serve .
+  ```
+
+## Deploy
+
+Because Kaakitham Studio is 100% static HTML/JS/JSON/SVG with no build step:
+
+- **GitHub Pages**: Push this folder to a GitHub repository, open **Settings → Pages**, choose **Deploy from a branch** (`main` / `/(root)`), and save. Your site will be served directly from `index.html`.
+- **Netlify**: Drag and drop the folder into **Netlify Drop** (`app.netlify.com/drop`) or connect your Git repository with an empty build command and publish directory `.`.

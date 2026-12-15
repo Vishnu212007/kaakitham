@@ -1,0 +1,1734 @@
+/* PowerPoint ribbon and slide-show tools for Kaakitham. */
+(function () {
+  'use strict';
+
+  const $ = id => document.getElementById(id);
+  const LAYOUTS = [
+    ['title', 'Title Slide'],
+    ['content', 'Title & Content'],
+    ['columns', 'Two Columns'],
+    ['comparison', 'Comparison'],
+    ['kpi', 'Big Number / KPI'],
+    ['section', 'Section Header'],
+    ['blank', 'Blank']
+  ];
+  const THEMES = [
+    ['clean', 'Clean', '#ffffff'],
+    ['midnight', 'Midnight', '#0f172a'],
+    ['indigo', 'Indigo', '#4338ca'],
+    ['sunset', 'Sunset', '#fff7ed'],
+    ['emerald', 'Emerald', '#047857'],
+    ['cream', 'Cream', '#fefce8']
+  ];
+  const SHAPES = [
+    ['rectangle', 'Rectangle'],
+    ['rounded-card', 'Rounded Card'],
+    ['circle', 'Circle'],
+    ['arrow-right', 'Arrow Right'],
+    ['callout', 'Callout Bubble'],
+    ['divider', 'Divider Line']
+  ];
+  const PAGE_W = 960;
+  const WIDE_H = 540;
+  const STANDARD_H = 720;
+  const PRESET_GRADIENTS = [
+    ['Indigo to Blue', '#312e81', '#4f46e5'],
+    ['Ocean', '#0f766e', '#38bdf8'],
+    ['Warm', '#9a3412', '#fbbf24']
+  ];
+
+  let activeTab = 'Home';
+  let ribbon;
+  let tabButtons = {};
+  let panels = {};
+  let selectedObject = null;
+  let shapePopover;
+  let chartModal;
+  let sorterModal;
+  let backgroundInput;
+  let noteHistoryTimer = null;
+  let selectedDragBox = null;
+  let animationTargets = [];
+  let animationStep = 0;
+  let presentationSlides = [];
+  let presenterView = false;
+  let presenterNotesVisible = true;
+  let presenterTimer = null;
+  let presenterStartedAt = 0;
+  let presenterElapsed = 0;
+  let presenterPaused = false;
+  let restoreRibbonAfterPresentation = false;
+  let laserEnabled = false;
+  let lastRenderedSlide = null;
+  let draggedSorterIndex = null;
+
+  function notify(message) {
+    if (typeof showToast === 'function') showToast(message);
+  }
+
+  function currentPage() {
+    return Array.isArray(pages) ? pages[activePageIndex] : null;
+  }
+
+  function isSlidePage(page) {
+    return !!(page && page.isSlide === true);
+  }
+
+  function inSlideEditor() {
+    return typeof viewMode === 'undefined'
+      || (viewMode === 'editor' && isSlidePage(currentPage()));
+  }
+
+  function escapeHtml(value) {
+    const element = document.createElement('span');
+    element.textContent = String(value == null ? '' : value);
+    return element.innerHTML;
+  }
+
+  function safeColor(value, fallback) {
+    const color = String(value || '');
+    return /^#[0-9a-f]{6}$/i.test(color) ? color : fallback;
+  }
+
+  function slideDimensions(page) {
+    return {
+      width: PAGE_W,
+      height: page && page.slideSize === 'standard' ? STANDARD_H : WIDE_H
+    };
+  }
+
+  function commitDocument(render) {
+    if (render && typeof renderPages === 'function') renderPages();
+    if (typeof pushHistorySnapshot === 'function') pushHistorySnapshot();
+    if (typeof scheduleAutosave === 'function') scheduleAutosave();
+  }
+
+  function group(parent, label) {
+    const element = document.createElement('div');
+    element.className = 'msppt-group';
+    const title = document.createElement('span');
+    title.className = 'msppt-group-label';
+    title.textContent = label;
+    element.appendChild(title);
+    parent.appendChild(element);
+    return element;
+  }
+
+  function button(parent, label, action, title) {
+    const element = document.createElement('button');
+    element.type = 'button';
+    element.className = 'tool-btn msppt-button';
+    element.textContent = label;
+    if (title) element.title = title;
+    element.addEventListener('click', action);
+    parent.appendChild(element);
+    return element;
+  }
+
+  function select(parent, label, choices, value) {
+    const element = document.createElement('select');
+    element.className = 'ribbon-select input-sm msppt-select';
+    element.setAttribute('aria-label', label);
+    element.title = label;
+    choices.forEach(choice => {
+      const option = document.createElement('option');
+      option.value = choice[0];
+      option.textContent = choice[1];
+      element.appendChild(option);
+    });
+    if (value !== undefined) element.value = value;
+    parent.appendChild(element);
+    return element;
+  }
+
+  function textInput(parent, label, value, type) {
+    const input = document.createElement('input');
+    input.className = 'input-sm msppt-input';
+    input.type = type || 'text';
+    input.value = value;
+    input.setAttribute('aria-label', label);
+    input.title = label;
+    parent.appendChild(input);
+    return input;
+  }
+
+  function makeRibbon() {
+    const editRibbon = $('editRibbon');
+    if (!editRibbon || !editRibbon.parentNode) return;
+
+    ribbon = document.createElement('section');
+    ribbon.id = 'mspptRibbon';
+    ribbon.className = 'msppt-ribbon';
+    ribbon.hidden = true;
+    ribbon.setAttribute('aria-label', 'PowerPoint ribbon');
+
+    const tabs = document.createElement('div');
+    tabs.className = 'msppt-tabs';
+    tabs.setAttribute('role', 'tablist');
+    tabs.setAttribute('aria-label', 'PowerPoint ribbon tabs');
+    ribbon.appendChild(tabs);
+
+    const panelHost = document.createElement('div');
+    panelHost.className = 'msppt-panel-host';
+    ribbon.appendChild(panelHost);
+
+    ['Home', 'Insert', 'Design', 'Transitions', 'Animations', 'Slide Show'].forEach((name, index) => {
+      const key = name.toLowerCase().replace(/\s/g, '-');
+      const tab = document.createElement('button');
+      tab.type = 'button';
+      tab.className = 'msppt-tab';
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', index === 0 ? 'true' : 'false');
+      tab.setAttribute('aria-controls', `msppt-panel-${key}`);
+      tab.textContent = name;
+      tab.addEventListener('click', () => setTab(name));
+      tabs.appendChild(tab);
+      tabButtons[name] = tab;
+
+      const panel = document.createElement('div');
+      panel.id = `msppt-panel-${key}`;
+      panel.className = `msppt-panel${index === 0 ? ' active' : ''}`;
+      panel.setAttribute('role', 'tabpanel');
+      panel.setAttribute('aria-label', `${name} slide tools`);
+      panelHost.appendChild(panel);
+      panels[name] = panel;
+    });
+
+    editRibbon.parentNode.insertBefore(ribbon, editRibbon);
+    buildHomePanel();
+    buildInsertPanel();
+    buildDesignPanel();
+    buildTransitionsPanel();
+    buildAnimationsPanel();
+    buildSlideShowPanel();
+    buildOverlays();
+  }
+
+  function setTab(name) {
+    if (!panels[name]) return;
+    activeTab = name;
+    Object.keys(tabButtons).forEach(key => {
+      const active = key === name;
+      tabButtons[key].classList.toggle('active', active);
+      tabButtons[key].setAttribute('aria-selected', String(active));
+    });
+    Object.keys(panels).forEach(key => panels[key].classList.toggle('active', key === name));
+  }
+
+  function layoutMarkup(layout, title) {
+    const safeTitle = escapeHtml(title || 'Slide Title');
+    switch (layout) {
+      case 'title':
+        return `<div class="msppt-layout msppt-layout-title"><h1>${escapeHtml(title || 'Presentation Title')}</h1><p>Subtitle</p></div>`;
+      case 'columns':
+        return `<div class="msppt-layout msppt-layout-columns"><h1>${safeTitle}</h1><section><h2>First point</h2><p>Add supporting details.</p></section><section><h2>Second point</h2><p>Add supporting details.</p></section></div>`;
+      case 'comparison':
+        return `<div class="msppt-layout msppt-layout-comparison"><h1>${safeTitle}</h1><section><h2>Option A</h2><p>Key details</p></section><section><h2>Option B</h2><p>Key details</p></section></div>`;
+      case 'kpi':
+        return `<div class="msppt-layout msppt-layout-kpi"><h2>${safeTitle}</h2><strong>72%</strong><p>Key performance indicator</p></div>`;
+      case 'section':
+        return `<div class="msppt-layout msppt-layout-section"><h1>${safeTitle}</h1><p>Section subtitle</p></div>`;
+      case 'blank':
+        return '<p><br></p>';
+      case 'content':
+      default:
+        return `<div class="msppt-layout msppt-layout-content"><h1>${safeTitle}</h1><ul><li>Key point</li><li>Supporting detail</li></ul></div>`;
+    }
+  }
+
+  function firstTitle(html) {
+    const holder = document.createElement('div');
+    holder.innerHTML = html || '';
+    const title = holder.querySelector('h1,h2,h3');
+    return title ? title.textContent.trim() : 'Slide Title';
+  }
+
+  function applyLayout(layout, preserveTitle) {
+    const page = currentPage();
+    if (!isSlidePage(page)) return notify('Select a slide first');
+    if (!LAYOUTS.some(item => item[0] === layout)) return;
+    const title = preserveTitle ? firstTitle(page.html) : undefined;
+    page.html = layoutMarkup(layout, title);
+    page.slideLayout = layout;
+    const layoutSelect = $('mspptCurrentLayout');
+    if (layoutSelect) layoutSelect.value = layout;
+    selectedObject = null;
+    commitDocument(true);
+    notify('Slide layout updated');
+  }
+
+  function addSlide(layout) {
+    if (!Array.isArray(pages)) return;
+    const source = currentPage();
+    const page = {
+      html: layoutMarkup(layout),
+      isSlide: true,
+      theme: source && source.theme ? source.theme : 'clean',
+      slideLayout: layout,
+      slideSize: source && source.slideSize === 'standard' ? 'standard' : 'wide',
+      bgStyle: source && source.bgStyle ? { ...source.bgStyle } : undefined,
+      notes: '',
+      drawing: null,
+      boxes: []
+    };
+    pages.splice(activePageIndex + 1, 0, page);
+    activePageIndex += 1;
+    selectedObject = null;
+    commitDocument(true);
+    const card = document.querySelectorAll('#pagesWrapper .doc-page')[activePageIndex];
+    if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    notify('New slide added');
+  }
+
+  function buildHomePanel() {
+    const panel = panels.Home;
+    const slideGroup = group(panel, 'Slides');
+    const newSlideLayout = select(slideGroup, 'New slide layout', LAYOUTS, 'content');
+    button(slideGroup, 'New Slide', () => addSlide(newSlideLayout.value), 'Add a slide after the active slide');
+
+    const layoutGroup = group(panel, 'Layout');
+    const currentLayout = select(layoutGroup, 'Current slide layout', LAYOUTS, 'content');
+    currentLayout.id = 'mspptCurrentLayout';
+    currentLayout.addEventListener('change', () => applyLayout(currentLayout.value, true));
+    button(layoutGroup, 'Reset Slide', () => applyLayout(currentLayout.value, false), 'Restore this slide layout');
+
+    const format = group(panel, 'Text');
+    [
+      ['Bold', 'bold'],
+      ['Italic', 'italic'],
+      ['Underline', 'underline']
+    ].forEach(([label, command]) => {
+      button(format, label, () => {
+        if (typeof restoreSavedSelection === 'function') restoreSavedSelection();
+        document.execCommand(command, false);
+        if (typeof saveCurrentSelection === 'function') saveCurrentSelection();
+      }, `${label} selected slide text`);
+    });
+    const size = textInput(format, 'Font size in points', '24', 'number');
+    size.min = '8';
+    size.max = '72';
+    size.step = '1';
+    size.addEventListener('change', () => {
+      const value = Math.max(8, Math.min(72, Number(size.value) || 24));
+      if (typeof restoreSavedSelection === 'function') restoreSavedSelection();
+      document.execCommand('fontSize', false, '7');
+      const editor = document.querySelectorAll('#pagesWrapper .page-editable')[activePageIndex];
+      if (editor) {
+        editor.querySelectorAll('font[size="7"]').forEach(node => {
+          node.removeAttribute('size');
+          node.style.fontSize = `${value}pt`;
+        });
+        editor.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    });
+    const color = textInput(format, 'Text color', '#0f172a', 'color');
+    color.addEventListener('input', () => {
+      if (typeof restoreSavedSelection === 'function') restoreSavedSelection();
+      document.execCommand('foreColor', false, color.value);
+    });
+  }
+
+  function createShapePopover() {
+    const popover = document.createElement('div');
+    popover.className = 'msppt-popover msppt-shape-popover';
+    popover.hidden = true;
+    const colors = group(popover, 'Appearance');
+    const fill = textInput(colors, 'Shape fill color', '#eef2ff', 'color');
+    const border = textInput(colors, 'Shape border color', '#4f46e5', 'color');
+    const text = textInput(colors, 'Shape text', 'Text');
+    const list = document.createElement('div');
+    list.className = 'msppt-shape-grid';
+    SHAPES.forEach(([type, label]) => {
+      const choice = document.createElement('button');
+      choice.type = 'button';
+      choice.className = 'tool-btn msppt-shape-choice';
+      choice.textContent = label;
+      choice.addEventListener('click', () => insertShape(type, fill.value, border.value, text.value));
+      list.appendChild(choice);
+    });
+    popover.appendChild(list);
+    return popover;
+  }
+
+  function buildInsertPanel() {
+    const panel = panels.Insert;
+    const objectGroup = group(panel, 'Objects');
+    const shapesButton = button(objectGroup, 'Shapes', () => {
+      shapePopover.hidden = !shapePopover.hidden;
+    }, 'Insert a draggable slide shape');
+    shapesButton.setAttribute('aria-expanded', 'false');
+    shapesButton.addEventListener('click', () => {
+      shapesButton.setAttribute('aria-expanded', String(!shapePopover.hidden));
+    });
+    shapePopover = createShapePopover();
+    objectGroup.appendChild(shapePopover);
+    button(objectGroup, 'Chart', openChartModal, 'Create a bar, line, or pie chart');
+
+    const arrange = group(panel, 'Arrange');
+    button(arrange, 'Bring Forward', () => changeZOrder(1));
+    button(arrange, 'Send Backward', () => changeZOrder(-1));
+    button(arrange, 'Center Horizontally', () => alignSelected('horizontal'));
+    button(arrange, 'Center Vertically', () => alignSelected('vertical'));
+  }
+
+  function buildDesignPanel() {
+    const panel = panels.Design;
+    const themeGroup = group(panel, 'Themes');
+    const gallery = document.createElement('div');
+    gallery.className = 'msppt-theme-gallery';
+    THEMES.forEach(([key, name, color]) => {
+      const choice = document.createElement('button');
+      choice.type = 'button';
+      choice.className = 'msppt-theme-choice';
+      choice.dataset.theme = key;
+      choice.title = `Apply ${name} theme`;
+      choice.innerHTML = `<span class="msppt-theme-swatch" style="background:${color}"></span><span>${name}</span>`;
+      choice.addEventListener('click', () => applyTheme(key, false));
+      gallery.appendChild(choice);
+    });
+    themeGroup.appendChild(gallery);
+    button(themeGroup, 'Apply to All Slides', () => applyTheme(currentPage() && currentPage().theme || 'clean', true));
+
+    const backgroundGroup = group(panel, 'Background');
+    const color = textInput(backgroundGroup, 'Slide background color', '#ffffff', 'color');
+    color.id = 'mspptBackgroundColor';
+    color.addEventListener('change', () => setBackground({ type: 'solid', color: color.value }));
+    const gradient = select(backgroundGroup, 'Gradient background', [
+      ['none', 'Solid color'],
+      ...PRESET_GRADIENTS.map((item, index) => [String(index), item[0]])
+    ], 'none');
+    gradient.addEventListener('change', () => {
+      if (gradient.value === 'none') {
+        setBackground({ type: 'solid', color: color.value });
+        return;
+      }
+      const preset = PRESET_GRADIENTS[Number(gradient.value)];
+      if (preset) setBackground({ type: 'gradient', from: preset[1], to: preset[2], angle: 135 });
+    });
+    const upload = button(backgroundGroup, 'Upload Image', () => backgroundInput.click(), 'Set a slide background image');
+    upload.id = 'mspptUploadBackground';
+    backgroundInput = document.createElement('input');
+    backgroundInput.type = 'file';
+    backgroundInput.accept = 'image/*';
+    backgroundInput.hidden = true;
+    backgroundInput.addEventListener('change', () => {
+      const file = backgroundInput.files && backgroundInput.files[0];
+      backgroundInput.value = '';
+      if (file) readBackgroundFile(file);
+    });
+    panel.appendChild(backgroundInput);
+
+    const sizeGroup = group(panel, 'Slide Size');
+    const sizeButton = button(sizeGroup, '16:9 Widescreen', toggleSlideSize);
+    sizeButton.id = 'mspptSlideSize';
+  }
+
+  function buildTransitionsPanel() {
+    const panel = panels.Transitions;
+    const transitionGroup = group(panel, 'Transition');
+    const transition = select(transitionGroup, 'Slide transition', [
+      ['none', 'None'],
+      ['fade', 'Fade'],
+      ['slide-left', 'Slide Left'],
+      ['zoom', 'Zoom'],
+      ['flip', 'Flip']
+    ], 'none');
+    transition.id = 'mspptTransition';
+    transition.addEventListener('change', () => setTransition(transition.value));
+    const duration = textInput(transitionGroup, 'Transition duration in seconds', '0.5', 'range');
+    duration.id = 'mspptTransitionDuration';
+    duration.min = '0.2';
+    duration.max = '1.2';
+    duration.step = '0.1';
+    duration.addEventListener('input', () => setTransitionDuration(duration.value, false));
+    duration.addEventListener('change', () => setTransitionDuration(duration.value, true));
+    const durationLabel = document.createElement('output');
+    durationLabel.id = 'mspptTransitionDurationValue';
+    durationLabel.textContent = '0.5s';
+    transitionGroup.appendChild(durationLabel);
+    button(transitionGroup, 'Apply to All Slides', () => {
+      const value = transition.value;
+      const seconds = Number(duration.value) || 0.5;
+      pages.filter(isSlidePage).forEach(page => {
+        page.transition = value;
+        page.transitionDuration = seconds;
+      });
+      commitDocument(false);
+      notify('Transition applied to all slides');
+    });
+  }
+
+  function buildAnimationsPanel() {
+    const panel = panels.Animations;
+    const groupElement = group(panel, 'Entrance');
+    const animation = select(groupElement, 'Entrance animation', [
+      ['none', 'None'],
+      ['appear', 'Appear'],
+      ['fade', 'Fade In'],
+      ['fly-up', 'Fly Up'],
+      ['zoom', 'Zoom In']
+    ], 'fade');
+    animation.id = 'mspptAnimation';
+    const order = select(groupElement, 'Animation step order', [
+      ['1', 'Step 1'],
+      ['2', 'Step 2'],
+      ['3', 'Step 3']
+    ], '1');
+    order.id = 'mspptAnimationOrder';
+    button(groupElement, 'Apply to Selection', () => setAnimation(animation.value, Number(order.value)));
+  }
+
+  function buildSlideShowPanel() {
+    const panel = panels['Slide Show'];
+    const play = group(panel, 'Play');
+    button(play, 'Play from Start (F5)', startFromStart);
+    button(play, 'Play from Current (Shift+F5)', startFromCurrent);
+    const view = group(panel, 'View');
+    const presenter = button(view, 'Presenter View', togglePresenterView);
+    presenter.id = 'mspptPresenterRibbonToggle';
+    button(view, 'Slide Sorter', openSorter);
+  }
+
+  function applyTheme(theme, allSlides) {
+    const target = currentPage();
+    if (!isSlidePage(target)) return notify('Select a slide first');
+    const slides = allSlides ? pages.filter(isSlidePage) : [target];
+    slides.forEach(page => { page.theme = theme; });
+    commitDocument(true);
+    notify(allSlides ? 'Theme applied to all slides' : 'Slide theme updated');
+  }
+
+  function setBackground(background) {
+    const page = currentPage();
+    if (!isSlidePage(page)) return notify('Select a slide first');
+    page.bgStyle = { ...background };
+    commitDocument(true);
+  }
+
+  function readBackgroundFile(file) {
+    if (!file.type || !file.type.startsWith('image/')) return notify('Choose an image file for the slide background');
+    const reader = new FileReader();
+    reader.onerror = () => notify('Could not read that background image');
+    reader.onload = () => {
+      const image = new Image();
+      image.onerror = () => notify('That image could not be decoded');
+      image.onload = () => {
+        const maxWidth = 1920;
+        const maxHeight = 1440;
+        const scale = Math.min(1, maxWidth / image.width, maxHeight / image.height);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(image.width * scale));
+        canvas.height = Math.max(1, Math.round(image.height * scale));
+        const context = canvas.getContext('2d');
+        if (!context) return notify('Your browser could not process that background image');
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        setBackground({ type: 'image', dataUrl: canvas.toDataURL('image/jpeg', 0.84) });
+      };
+      image.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function toggleSlideSize() {
+    if (!Array.isArray(pages)) return;
+    const standard = !(currentPage() && currentPage().slideSize === 'standard');
+    pages.filter(isSlidePage).forEach(page => { page.slideSize = standard ? 'standard' : 'wide'; });
+    commitDocument(true);
+    updateRibbonState();
+    notify(standard ? 'All slides set to 4:3 Standard' : 'All slides set to 16:9 Widescreen');
+  }
+
+  function setTransition(value) {
+    const page = currentPage();
+    if (!isSlidePage(page)) return notify('Select a slide first');
+    page.transition = value;
+    commitDocument(false);
+  }
+
+  function setTransitionDuration(value, push) {
+    const page = currentPage();
+    if (!isSlidePage(page)) return;
+    page.transitionDuration = Math.max(0.2, Math.min(1.2, Number(value) || 0.5));
+    const output = $('mspptTransitionDurationValue');
+    if (output) output.textContent = `${page.transitionDuration.toFixed(1)}s`;
+    if (push) commitDocument(false);
+    else if (typeof scheduleAutosave === 'function') scheduleAutosave();
+  }
+
+  function updateRibbonState() {
+    if (!ribbon) return;
+    const page = currentPage();
+    const layout = $('mspptCurrentLayout');
+    const transition = $('mspptTransition');
+    const duration = $('mspptTransitionDuration');
+    const size = $('mspptSlideSize');
+    if (layout) layout.value = page && page.slideLayout || 'content';
+    if (transition) transition.value = page && page.transition || 'none';
+    if (duration) {
+      duration.value = String(page && page.transitionDuration || 0.5);
+      const output = $('mspptTransitionDurationValue');
+      if (output) output.textContent = `${Number(duration.value).toFixed(1)}s`;
+    }
+    if (size) size.textContent = page && page.slideSize === 'standard' ? '4:3 Standard' : '16:9 Widescreen';
+    document.querySelectorAll('.msppt-theme-choice').forEach(choice => {
+      choice.classList.toggle('active', !!page && choice.dataset.theme === page.theme);
+    });
+    const bg = $('mspptBackgroundColor');
+    if (bg && page && page.bgStyle && page.bgStyle.type === 'solid') bg.value = safeColor(page.bgStyle.color, '#ffffff');
+  }
+
+  function updateRibbonVisibility() {
+    if (!ribbon) return;
+    const page = currentPage();
+    const editingSlide = typeof viewMode !== 'undefined' && viewMode === 'editor' && isSlidePage(page);
+    const ribbonOpen = !!($('editRibbon') && $('editRibbon').classList.contains('open'));
+    document.body.classList.toggle('msppt-active', editingSlide);
+    ribbon.hidden = !(editingSlide && ribbonOpen);
+    if (editingSlide) updateRibbonState();
+  }
+
+  function applyBackground(element, page) {
+    if (!element || !page || !page.bgStyle) return;
+    const background = page.bgStyle;
+    if (background.type === 'solid') {
+      element.style.background = safeColor(background.color, '#ffffff');
+    } else if (background.type === 'gradient') {
+      const from = safeColor(background.from, '#312e81');
+      const to = safeColor(background.to, '#4f46e5');
+      const angle = Math.max(0, Math.min(360, Number(background.angle) || 135));
+      element.style.background = `linear-gradient(${angle}deg, ${from}, ${to})`;
+    } else if (background.type === 'image' && /^data:image\//i.test(background.dataUrl || '')) {
+      element.style.background = `center / cover no-repeat url("${background.dataUrl}")`;
+    }
+  }
+
+  function applySlideStyles() {
+    if (!Array.isArray(pages)) return;
+    const allCards = Array.from(document.querySelectorAll('#pagesWrapper .doc-page'));
+    document.querySelectorAll('#pagesWrapper .doc-page.ppt-slide').forEach(card => {
+      const pageIndex = allCards.indexOf(card);
+      const page = pages[pageIndex];
+      if (!page || !page.isSlide) return;
+      applyBackground(card, page);
+      card.dataset.slideSize = page.slideSize === 'standard' ? 'standard' : 'wide';
+      if (!card.querySelector('.msppt-guide-x')) {
+        const vertical = document.createElement('div');
+        vertical.className = 'msppt-guide-x';
+        const horizontal = document.createElement('div');
+        horizontal.className = 'msppt-guide-y';
+        card.append(vertical, horizontal);
+      }
+      const boxElements = Array.from(card.querySelectorAll('.floating-box'));
+      const boxes = Array.isArray(page.boxes) ? page.boxes : [];
+      boxElements.forEach((element, boxIndex) => {
+        const boxData = boxes[boxIndex];
+        if (boxData) decorateBox(element, boxData, pageIndex);
+      });
+      card.querySelectorAll('[data-msppt-animation]:not([data-msppt-animation="none"])').forEach(element => {
+        element.classList.add('msppt-animation-target');
+      });
+    });
+  }
+
+  function decorateBox(element, boxData, pageIndex) {
+    if (!element || !boxData || !isSlidePage(pages[pageIndex])) return;
+    element.dataset.mspptId = boxData.id || '';
+    element.classList.add('msppt-object');
+    if (Number.isFinite(Number(boxData.width))) element.style.width = `${Math.max(48, Number(boxData.width))}px`;
+    if (Number.isFinite(Number(boxData.height))) element.style.height = `${Math.max(32, Number(boxData.height))}px`;
+    if (boxData.zIndex !== undefined) element.style.zIndex = String(Number(boxData.zIndex) || 15);
+
+    const content = element.querySelector('.floating-box-content');
+    if (content && boxData.kind === 'chart' && boxData.chart) {
+      content.innerHTML = renderChartSvg(boxData.chart);
+      content.contentEditable = 'false';
+      content.classList.add('msppt-chart-content');
+    }
+    if (boxData.kind === 'shape') {
+      element.classList.add('msppt-shape', `msppt-shape-${boxData.shapeType || 'rectangle'}`);
+      const fill = safeColor(boxData.fill, '#eef2ff');
+      const border = safeColor(boxData.border, '#4f46e5');
+      element.style.background = boxData.shapeType === 'divider' ? 'transparent' : fill;
+      element.style.border = boxData.shapeType === 'divider' ? '0' : `1.5px solid ${border}`;
+      element.style.borderRadius = boxData.shapeType === 'circle' ? '50%' : (boxData.shapeType === 'rounded-card' || boxData.shapeType === 'callout' ? '16px' : '3px');
+      if (boxData.shapeType === 'arrow-right') element.style.clipPath = 'polygon(0 18%, 70% 18%, 70% 0, 100% 50%, 70% 100%, 70% 82%, 0 82%)';
+      if (content) {
+        content.style.display = 'grid';
+        content.style.placeItems = 'center';
+        content.style.width = '100%';
+        content.style.height = 'calc(100% - 14px)';
+        content.style.minWidth = '0';
+        content.style.textAlign = 'center';
+        content.style.color = safeColor(boxData.textColor, '#0f172a');
+        content.contentEditable = boxData.shapeType === 'divider' ? 'false' : 'true';
+        if (boxData.shapeType === 'divider') content.innerHTML = '';
+      }
+    }
+    if (boxData.animation && boxData.animation !== 'none') {
+      element.dataset.mspptAnimation = boxData.animation;
+      element.dataset.mspptOrder = String(boxData.animationOrder || 1);
+      element.classList.add('msppt-animation-target');
+    }
+    if (!element.querySelector('.msppt-resize-handle')) {
+      const resize = document.createElement('button');
+      resize.type = 'button';
+      resize.className = 'msppt-resize-handle';
+      resize.setAttribute('aria-label', 'Resize slide object');
+      resize.title = 'Drag to resize';
+      resize.addEventListener('pointerdown', event => beginResize(event, element, boxData));
+      element.appendChild(resize);
+    }
+  }
+
+  function beginResize(event, element, boxData) {
+    event.preventDefault();
+    event.stopPropagation();
+    const scale = typeof zoom === 'number' && zoom > 0 ? zoom : 1;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const startWidth = element.offsetWidth;
+    const startHeight = element.offsetHeight;
+    const onMove = moveEvent => {
+      boxData.width = Math.max(48, Math.round(startWidth + (moveEvent.clientX - startX) / scale));
+      boxData.height = Math.max(32, Math.round(startHeight + (moveEvent.clientY - startY) / scale));
+      element.style.width = `${boxData.width}px`;
+      element.style.height = `${boxData.height}px`;
+      if (boxData.shapeType === 'circle') element.style.height = element.style.width;
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      pushHistorySnapshot();
+      if (typeof scheduleAutosave === 'function') scheduleAutosave();
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp, { once: true });
+  }
+
+  function insertShape(type, fill, border, text) {
+    const page = currentPage();
+    if (!isSlidePage(page)) return notify('Select a slide first');
+    if (!Array.isArray(page.boxes)) page.boxes = [];
+    const dimensions = slideDimensions(page);
+    const count = page.boxes.length;
+    const size = type === 'circle' ? { width: 124, height: 124 } : (type === 'divider' ? { width: 300, height: 12 } : { width: 220, height: 116 });
+    const boxData = {
+      id: `msppt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      kind: 'shape',
+      shapeType: type,
+      left: Math.max(24, Math.round((dimensions.width - size.width) / 2 + (count % 4) * 18)),
+      top: Math.max(24, Math.round((dimensions.height - size.height) / 2 + (count % 4) * 18)),
+      width: size.width,
+      height: size.height,
+      fill: safeColor(fill, '#eef2ff'),
+      border: safeColor(border, '#4f46e5'),
+      textColor: '#0f172a',
+      html: type === 'divider' ? '' : `<p>${escapeHtml(text || 'Text')}</p>`,
+      zIndex: 16 + count
+    };
+    page.boxes.push(boxData);
+    shapePopover.hidden = true;
+    commitDocument(true);
+    selectBoxById(boxData.id);
+    notify(`${SHAPES.find(item => item[0] === type)?.[1] || 'Shape'} inserted`);
+  }
+
+  function selectBoxById(id) {
+    const element = document.querySelector(`.msppt-object[data-msppt-id="${id}"]`);
+    if (!element) return;
+    selectObject(element);
+  }
+
+  function selectObject(element) {
+    document.querySelectorAll('.msppt-object-selected').forEach(item => item.classList.remove('msppt-object-selected'));
+    selectedObject = null;
+    if (!element) return;
+    const box = element.closest('.floating-box');
+    const target = box || element;
+    target.classList.add('msppt-object-selected');
+    const id = target.dataset.mspptId;
+    const data = id && currentPage() && Array.isArray(currentPage().boxes)
+      ? currentPage().boxes.find(item => item.id === id)
+      : null;
+    selectedObject = { element: target, boxData: data || null };
+    const animation = $('mspptAnimation');
+    const order = $('mspptAnimationOrder');
+    if (animation) animation.value = data && data.animation || target.dataset.mspptAnimation || 'fade';
+    if (order) order.value = String(data && data.animationOrder || target.dataset.mspptOrder || 1);
+  }
+
+  function bindSelection() {
+    const wrapper = $('pagesWrapper');
+    if (!wrapper) return;
+    wrapper.addEventListener('click', event => {
+      if (!document.body.classList.contains('msppt-active')) return;
+      const card = event.target.closest('.doc-page.ppt-slide');
+      if (!card) return;
+      const object = event.target.closest('.floating-box') || event.target.closest('.page-editable h1,.page-editable h2,.page-editable h3,.page-editable p,.page-editable li,.page-editable img,.page-editable table');
+      if (object) selectObject(object);
+    });
+    wrapper.addEventListener('mousedown', event => {
+      const handle = event.target.closest('.floating-box-handle');
+      if (!handle || !document.body.classList.contains('msppt-active')) return;
+      selectedDragBox = handle.closest('.floating-box');
+    });
+    window.addEventListener('mousemove', updateAlignmentGuides);
+    window.addEventListener('mouseup', finishBoxDrag);
+    wrapper.addEventListener('input', event => {
+      if (!document.body.classList.contains('msppt-active')) return;
+      const target = event.target.closest('.page-editable');
+      if (target) target.querySelectorAll('[data-msppt-animation]').forEach(item => item.classList.add('msppt-animation-target'));
+    });
+  }
+
+  function updateAlignmentGuides() {
+    if (!selectedDragBox || !selectedDragBox.isConnected) return;
+    const card = selectedDragBox.closest('.doc-page');
+    if (!card) return;
+    const rect = card.getBoundingClientRect();
+    const boxRect = selectedDragBox.getBoundingClientRect();
+    const nearX = Math.abs((boxRect.left + boxRect.width / 2) - (rect.left + rect.width / 2)) < 12;
+    const nearY = Math.abs((boxRect.top + boxRect.height / 2) - (rect.top + rect.height / 2)) < 12;
+    card.classList.toggle('msppt-guide-center-x', nearX);
+    card.classList.toggle('msppt-guide-center-y', nearY);
+  }
+
+  function finishBoxDrag() {
+    if (!selectedDragBox) return;
+    const box = selectedDragBox;
+    const pageIndex = Number(box.closest('.doc-page') && Array.from(document.querySelectorAll('#pagesWrapper .doc-page')).indexOf(box.closest('.doc-page')));
+    const id = box.dataset.mspptId;
+    const page = pages[pageIndex];
+    const data = page && Array.isArray(page.boxes) ? page.boxes.find(item => item.id === id) : null;
+    if (data) {
+      data.left = box.offsetLeft;
+      data.top = box.offsetTop;
+      pushHistorySnapshot();
+      if (typeof scheduleAutosave === 'function') scheduleAutosave();
+    }
+    const card = box.closest('.doc-page');
+    if (card) card.classList.remove('msppt-guide-center-x', 'msppt-guide-center-y');
+    selectedDragBox = null;
+  }
+
+  function changeZOrder(direction) {
+    if (!selectedObject || !selectedObject.element || !selectedObject.element.isConnected) return notify('Select a slide object first');
+    const element = selectedObject.element;
+    const current = Number(element.style.zIndex || (selectedObject.boxData && selectedObject.boxData.zIndex) || 15);
+    const next = Math.max(1, current + direction);
+    element.style.zIndex = String(next);
+    if (selectedObject.boxData) selectedObject.boxData.zIndex = next;
+    else {
+      element.style.position = 'relative';
+      element.dataset.mspptZ = String(next);
+      element.style.zIndex = String(next);
+      const editor = element.closest('.page-editable');
+      if (editor) editor.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    if (typeof scheduleAutosave === 'function') scheduleAutosave();
+  }
+
+  function alignSelected(axis) {
+    if (!selectedObject || !selectedObject.element || !selectedObject.element.isConnected) return notify('Select a slide object first');
+    const element = selectedObject.element;
+    const card = element.closest('.doc-page');
+    if (!card) return;
+    if (selectedObject.boxData) {
+      const dimensions = slideDimensions(currentPage());
+      const size = axis === 'horizontal' ? element.offsetWidth : element.offsetHeight;
+      if (axis === 'horizontal') {
+        selectedObject.boxData.left = Math.round((dimensions.width - size) / 2);
+        element.style.left = `${selectedObject.boxData.left}px`;
+      } else {
+        selectedObject.boxData.top = Math.round((dimensions.height - size) / 2);
+        element.style.top = `${selectedObject.boxData.top}px`;
+      }
+      pushHistorySnapshot();
+      if (typeof scheduleAutosave === 'function') scheduleAutosave();
+      return;
+    }
+    element.style.position = 'relative';
+    element.style.display = 'block';
+    if (axis === 'horizontal') {
+      element.style.marginLeft = 'auto';
+      element.style.marginRight = 'auto';
+    } else {
+      element.style.transform = 'translateY(50%)';
+    }
+    const editor = element.closest('.page-editable');
+    if (editor) editor.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  function setAnimation(value, order) {
+    if (!selectedObject || !selectedObject.element || !selectedObject.element.isConnected) return notify('Select text, a shape, or an image first');
+    const element = selectedObject.element;
+    const animation = ['none', 'appear', 'fade', 'fly-up', 'zoom'].includes(value) ? value : 'none';
+    if (selectedObject.boxData) {
+      selectedObject.boxData.animation = animation;
+      selectedObject.boxData.animationOrder = Math.max(1, Math.min(3, order || 1));
+      decorateBox(element, selectedObject.boxData, activePageIndex);
+    } else {
+      if (animation === 'none') {
+        delete element.dataset.mspptAnimation;
+        delete element.dataset.mspptOrder;
+        element.classList.remove('msppt-animation-target');
+      } else {
+        element.dataset.mspptAnimation = animation;
+        element.dataset.mspptOrder = String(Math.max(1, Math.min(3, order || 1)));
+        element.classList.add('msppt-animation-target');
+        element.style.position = 'relative';
+      }
+      const editor = element.closest('.page-editable');
+      if (editor) editor.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    pushHistorySnapshot();
+    if (typeof scheduleAutosave === 'function') scheduleAutosave();
+    notify(animation === 'none' ? 'Entrance animation removed' : `Animation set to step ${order}`);
+  }
+
+  function chartDataToSvg(spec) {
+    const type = ['bar', 'line', 'pie'].includes(spec.type) ? spec.type : 'bar';
+    const rows = Array.isArray(spec.data) ? spec.data.slice(0, 8) : [];
+    const values = rows.map(row => Math.max(0, Number(row.value) || 0));
+    const maxValue = Math.max(1, ...values);
+    const width = 720;
+    const height = 420;
+    const accent = '#4f46e5';
+    const secondary = '#0ea5e9';
+    const label = (value, x, y, anchor) => `<text x="${x}" y="${y}" text-anchor="${anchor || 'middle'}" fill="#334155" font-size="16" font-family="Inter,Arial,sans-serif">${escapeHtml(value)}</text>`;
+    const common = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" rx="18" fill="#ffffff"/><g stroke="#e2e8f0" stroke-width="1"><path d="M66 48V344H690"/><path d="M66 270H690M66 196H690M66 122H690"/></g>`;
+    let markup = common;
+
+    if (type === 'bar') {
+      const slot = rows.length ? 600 / rows.length : 600;
+      rows.forEach((row, index) => {
+        const barHeight = values[index] / maxValue * 250;
+        const x = 82 + index * slot + slot * 0.2;
+        const y = 344 - barHeight;
+        markup += `<rect x="${x}" y="${y}" width="${slot * 0.58}" height="${barHeight}" rx="7" fill="${index % 2 ? secondary : accent}"/>`;
+        markup += label(row.label, x + slot * 0.29, 374, 'middle');
+        markup += label(String(values[index]), x + slot * 0.29, Math.max(64, y - 10), 'middle');
+      });
+    } else if (type === 'line') {
+      const points = rows.map((row, index) => {
+        const x = rows.length <= 1 ? 366 : 76 + index * (604 / (rows.length - 1));
+        const y = 344 - values[index] / maxValue * 250;
+        markup += `<circle cx="${x}" cy="${y}" r="8" fill="${accent}" stroke="#fff" stroke-width="3"/>`;
+        markup += label(row.label, x, 374, 'middle');
+        return `${x},${y}`;
+      }).join(' ');
+      if (points) markup += `<polyline points="${points}" fill="none" stroke="${secondary}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>`;
+      rows.forEach((row, index) => {
+        const x = rows.length <= 1 ? 366 : 76 + index * (604 / (rows.length - 1));
+        const y = 344 - values[index] / maxValue * 250;
+        markup += `<circle cx="${x}" cy="${y}" r="8" fill="${accent}" stroke="#fff" stroke-width="3"/>`;
+      });
+    } else {
+      const total = values.reduce((sum, item) => sum + item, 0) || 1;
+      const colors = [accent, '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#14b8a6', '#64748b'];
+      let angle = -Math.PI / 2;
+      rows.forEach((row, index) => {
+        const sweep = values[index] / total * Math.PI * 2;
+        const end = angle + sweep;
+        const x1 = 360 + Math.cos(angle) * 142;
+        const y1 = 210 + Math.sin(angle) * 142;
+        const x2 = 360 + Math.cos(end) * 142;
+        const y2 = 210 + Math.sin(end) * 142;
+        const large = sweep > Math.PI ? 1 : 0;
+        markup += `<path d="M360 210 L${x1} ${y1} A142 142 0 ${large} 1 ${x2} ${y2} Z" fill="${colors[index % colors.length]}" stroke="#fff" stroke-width="3"/>`;
+        const lx = 540 + (index % 2) * 80;
+        const ly = 100 + Math.floor(index / 2) * 36;
+        markup += `<rect x="${lx - 18}" y="${ly - 14}" width="12" height="12" rx="3" fill="${colors[index % colors.length]}"/>`;
+        markup += label(`${row.label} ${values[index]}`, lx + 34, ly - 2, 'start');
+        angle = end;
+      });
+    }
+    return `${markup}</svg>`;
+  }
+
+  function renderChartSvg(spec) {
+    return chartDataToSvg(spec || {});
+  }
+
+  function openChartModal() {
+    if (!isSlidePage(currentPage())) return notify('Select a slide first');
+    if (!chartModal) return;
+    chartModal.classList.add('open');
+    chartModal.querySelector('[aria-label="Chart type"]').focus();
+  }
+
+  function buildChartModal() {
+    chartModal = document.createElement('div');
+    chartModal.id = 'mspptChartModal';
+    chartModal.className = 'msppt-modal-backdrop';
+    chartModal.setAttribute('role', 'dialog');
+    chartModal.setAttribute('aria-modal', 'true');
+    chartModal.setAttribute('aria-label', 'Insert chart');
+    const card = document.createElement('div');
+    card.className = 'msppt-modal-card';
+    const header = document.createElement('div');
+    header.className = 'msppt-modal-header';
+    const title = document.createElement('h2');
+    title.textContent = 'Insert Chart';
+    const close = button(header, 'Close', () => chartModal.classList.remove('open'), 'Close chart editor');
+    close.classList.add('msppt-close');
+    header.append(title, close);
+    const type = select(card, 'Chart type', [['bar', 'Bar chart'], ['line', 'Line chart'], ['pie', 'Pie chart']], 'bar');
+    type.classList.add('msppt-modal-select');
+    const table = document.createElement('div');
+    table.className = 'msppt-data-editor';
+    const rows = [];
+    function addRow(labelValue, dataValue) {
+      const row = document.createElement('div');
+      row.className = 'msppt-data-row';
+      const labelInput = textInput(row, 'Chart label', labelValue, 'text');
+      const valueInput = textInput(row, 'Chart value', dataValue, 'number');
+      valueInput.min = '0';
+      valueInput.step = 'any';
+      const remove = button(row, 'Remove', () => {
+        if (rows.length <= 2) return notify('A chart needs at least two data points');
+        row.remove();
+        rows.splice(rows.indexOf(row), 1);
+      }, 'Remove data row');
+      remove.classList.add('msppt-remove-row');
+      table.appendChild(row);
+      rows.push(row);
+    }
+    addRow('North', '24');
+    addRow('South', '38');
+    addRow('West', '31');
+    const rowActions = document.createElement('div');
+    rowActions.className = 'msppt-modal-actions';
+    button(rowActions, 'Add Data Row', () => addRow(`Label ${rows.length + 1}`, '10'));
+    const insert = button(rowActions, 'Insert Chart', () => {
+      const data = rows.map(row => ({
+        label: row.querySelector('input[type="text"]').value.trim() || 'Item',
+        value: Math.max(0, Number(row.querySelector('input[type="number"]').value) || 0)
+      }));
+      insertChart(type.value, data);
+      chartModal.classList.remove('open');
+    });
+    insert.classList.add('msppt-primary');
+    card.append(header, table, rowActions);
+    chartModal.appendChild(card);
+    document.body.appendChild(chartModal);
+    chartModal.addEventListener('click', event => {
+      if (event.target === chartModal) chartModal.classList.remove('open');
+    });
+    chartModal.addEventListener('keydown', event => {
+      if (event.key === 'Escape') chartModal.classList.remove('open');
+    });
+  }
+
+  function insertChart(type, data) {
+    const page = currentPage();
+    if (!isSlidePage(page)) return notify('Select a slide first');
+    if (!Array.isArray(page.boxes)) page.boxes = [];
+    const dimensions = slideDimensions(page);
+    const chart = { type, data };
+    const boxData = {
+      id: `msppt-chart-${Date.now().toString(36)}`,
+      kind: 'chart',
+      chart,
+      html: chartDataToSvg(chart),
+      left: Math.round((dimensions.width - 440) / 2),
+      top: Math.round((dimensions.height - 260) / 2),
+      width: 440,
+      height: 260,
+      zIndex: 30 + page.boxes.length
+    };
+    page.boxes.push(boxData);
+    commitDocument(true);
+    selectBoxById(boxData.id);
+    notify('Chart inserted');
+  }
+
+  function buildOverlays() {
+    buildChartModal();
+    buildSorterModal();
+    buildPresenterView();
+  }
+
+  function buildSorterModal() {
+    sorterModal = document.createElement('div');
+    sorterModal.id = 'mspptSorterModal';
+    sorterModal.className = 'msppt-modal-backdrop msppt-sorter-backdrop';
+    sorterModal.setAttribute('role', 'dialog');
+    sorterModal.setAttribute('aria-modal', 'true');
+    sorterModal.setAttribute('aria-label', 'Slide sorter');
+    const card = document.createElement('div');
+    card.className = 'msppt-modal-card msppt-sorter-card';
+    const head = document.createElement('div');
+    head.className = 'msppt-modal-header';
+    const heading = document.createElement('h2');
+    heading.textContent = 'Slide Sorter';
+    const close = button(head, 'Done', () => sorterModal.classList.remove('open'));
+    close.classList.add('msppt-primary');
+    head.append(heading, close);
+    const grid = document.createElement('div');
+    grid.id = 'mspptSorterGrid';
+    grid.className = 'msppt-sorter-grid';
+    card.append(head, grid);
+    sorterModal.appendChild(card);
+    document.body.appendChild(sorterModal);
+    sorterModal.addEventListener('click', event => {
+      if (event.target === sorterModal) sorterModal.classList.remove('open');
+    });
+    sorterModal.addEventListener('keydown', event => {
+      if (event.key === 'Escape') sorterModal.classList.remove('open');
+    });
+  }
+
+  function openSorter() {
+    if (!Array.isArray(pages) || !pages.some(isSlidePage)) return notify('Open a presentation first');
+    renderSorter();
+    sorterModal.classList.add('open');
+  }
+
+  function renderSorter() {
+    const grid = $('mspptSorterGrid');
+    if (!grid) return;
+    grid.replaceChildren();
+    pages.forEach((page, index) => {
+      if (!isSlidePage(page)) return;
+      const tile = document.createElement('article');
+      tile.className = `msppt-sorter-item${page.hiddenSlide ? ' is-hidden' : ''}${index === activePageIndex ? ' is-active' : ''}`;
+      tile.draggable = true;
+      tile.dataset.pageIndex = String(index);
+      const preview = document.createElement('div');
+      preview.className = `msppt-sorter-preview slide-theme-${page.theme || 'clean'}`;
+      preview.innerHTML = page.html || '<p>Blank slide</p>';
+      applyBackground(preview, page);
+      const number = document.createElement('span');
+      number.className = 'msppt-sorter-number';
+      number.textContent = `${index + 1}`;
+      const title = document.createElement('span');
+      title.className = 'msppt-sorter-title';
+      title.textContent = firstTitle(page.html);
+      const actions = document.createElement('div');
+      actions.className = 'msppt-sorter-actions';
+      button(actions, 'Move Earlier', () => moveSlide(index, -1), 'Move this slide earlier');
+      button(actions, 'Move Later', () => moveSlide(index, 1), 'Move this slide later');
+      const activate = button(actions, 'Edit', () => {
+        activePageIndex = index;
+        renderPages();
+        sorterModal.classList.remove('open');
+      }, 'Edit this slide');
+      const duplicate = button(actions, 'Duplicate', () => {
+        if (typeof duplicatePage === 'function') duplicatePage(index);
+        renderSorter();
+      }, 'Duplicate this slide');
+      const hide = button(actions, page.hiddenSlide ? 'Show' : 'Hide', () => {
+        page.hiddenSlide = !page.hiddenSlide;
+        commitDocument(true);
+        renderSorter();
+      }, page.hiddenSlide ? 'Show slide during presentation' : 'Hide slide during presentation');
+      const remove = button(actions, 'Delete', () => {
+        if (pages.filter(isSlidePage).length <= 1) return notify('A presentation must keep at least one slide');
+        if (typeof deletePage === 'function') deletePage(index);
+        renderSorter();
+      }, 'Delete this slide');
+      remove.classList.add('msppt-danger');
+      tile.append(number, preview, title, actions);
+      tile.addEventListener('dragstart', () => {
+        draggedSorterIndex = index;
+        tile.classList.add('dragging');
+      });
+      tile.addEventListener('dragend', () => {
+        draggedSorterIndex = null;
+        tile.classList.remove('dragging');
+        grid.querySelectorAll('.drag-over').forEach(item => item.classList.remove('drag-over'));
+      });
+      tile.addEventListener('dragover', event => {
+        event.preventDefault();
+        tile.classList.add('drag-over');
+      });
+      tile.addEventListener('dragleave', () => tile.classList.remove('drag-over'));
+      tile.addEventListener('drop', event => {
+        event.preventDefault();
+        tile.classList.remove('drag-over');
+        const target = Number(tile.dataset.pageIndex);
+        if (draggedSorterIndex === null || draggedSorterIndex === target) return;
+        const active = pages[activePageIndex];
+        const targetPage = pages[target];
+        const [moved] = pages.splice(draggedSorterIndex, 1);
+        const targetIndex = pages.indexOf(targetPage);
+        pages.splice(targetIndex + (draggedSorterIndex < target ? 1 : 0), 0, moved);
+        activePageIndex = Math.max(0, pages.indexOf(active));
+        commitDocument(true);
+        renderSorter();
+      });
+      grid.appendChild(tile);
+    });
+  }
+
+  function moveSlide(pageIndex, direction) {
+    const slideIndexes = pages.map((page, index) => isSlidePage(page) ? index : -1).filter(index => index >= 0);
+    const position = slideIndexes.indexOf(pageIndex);
+    const targetIndex = slideIndexes[position + direction];
+    if (position < 0 || targetIndex === undefined) return;
+    const active = pages[activePageIndex];
+    const targetPage = pages[targetIndex];
+    const [moved] = pages.splice(pageIndex, 1);
+    const insertAt = pages.indexOf(targetPage);
+    pages.splice(insertAt + (direction > 0 ? 1 : 0), 0, moved);
+    activePageIndex = Math.max(0, pages.indexOf(active));
+    commitDocument(true);
+    renderSorter();
+  }
+
+  function buildSpeakerNotes() {
+    document.querySelectorAll('.ppt-pro-notes').forEach(panel => panel.remove());
+    document.querySelectorAll('.ppt-pro-present-notes-toggle,.ppt-pro-present-notes').forEach(node => node.remove());
+    document.querySelectorAll('.msppt-notes-drawer').forEach(node => node.remove());
+    const page = currentPage();
+    if (!inSlideEditor() || !isSlidePage(page)) return;
+    const frame = document.querySelectorAll('#pagesWrapper .page-frame')[activePageIndex];
+    if (!frame) return;
+    const drawer = document.createElement('section');
+    drawer.id = 'mspptSpeakerNotes';
+    drawer.className = 'msppt-notes-drawer';
+    const head = document.createElement('div');
+    head.className = 'msppt-notes-head';
+    const title = document.createElement('strong');
+    title.textContent = 'Speaker Notes';
+    const toggle = button(head, 'Collapse', () => {
+      const area = drawer.querySelector('textarea');
+      area.hidden = !area.hidden;
+      toggle.textContent = area.hidden ? 'Expand' : 'Collapse';
+      toggle.setAttribute('aria-expanded', String(!area.hidden));
+    }, 'Collapse or expand speaker notes');
+    toggle.setAttribute('aria-expanded', 'true');
+    const textarea = document.createElement('textarea');
+    textarea.value = typeof page.notes === 'string' ? page.notes : '';
+    textarea.placeholder = 'Add private presenter notes for this slide…';
+    textarea.setAttribute('aria-label', 'Speaker notes for active slide');
+    textarea.addEventListener('input', () => {
+      page.notes = textarea.value;
+      if (typeof scheduleAutosave === 'function') scheduleAutosave();
+      clearTimeout(noteHistoryTimer);
+      noteHistoryTimer = setTimeout(() => {
+        if (typeof pushHistorySnapshot === 'function') pushHistorySnapshot();
+      }, 450);
+    });
+    head.appendChild(title);
+    drawer.append(head, textarea);
+    frame.appendChild(drawer);
+  }
+
+  function togglePresenterView() {
+    presenterView = !presenterView;
+    const overlay = $('presentOverlay');
+    if (overlay) overlay.classList.toggle('msppt-presenter-view', presenterView);
+    document.querySelectorAll('#mspptPresenterRibbonToggle,#mspptPresenterOverlayToggle').forEach(buttonElement => {
+      buttonElement.classList.toggle('active', presenterView);
+      buttonElement.setAttribute('aria-pressed', String(presenterView));
+    });
+    renderPresenterPanel();
+    if (overlay && overlay.classList.contains('open')) fitPresenterSlide();
+  }
+
+  function startPresenterView() {
+    if (!presenterView) togglePresenterView();
+    startFromCurrent();
+  }
+
+  function openShapePopover() {
+    if (!isSlidePage(currentPage())) return notify('Select a slide first');
+    setTab('Insert');
+    shapePopover.hidden = false;
+  }
+
+  function buildPresenterView() {
+    const overlay = $('presentOverlay');
+    if (!overlay) return;
+    const controls = overlay.querySelector('.present-controls');
+    const exit = controls && controls.querySelector('button:last-child');
+    const notesButton = document.createElement('button');
+    notesButton.type = 'button';
+    notesButton.id = 'mspptPresenterNotesToggle';
+    notesButton.className = 'btn btn-sm';
+    notesButton.textContent = 'Notes';
+    notesButton.setAttribute('aria-pressed', 'true');
+    notesButton.addEventListener('click', () => {
+      presenterNotesVisible = !presenterNotesVisible;
+      notesButton.setAttribute('aria-pressed', String(presenterNotesVisible));
+      const panel = $('mspptPresenterNotes');
+      if (panel) panel.hidden = !presenterNotesVisible;
+    });
+    const presenterToggle = document.createElement('button');
+    presenterToggle.type = 'button';
+    presenterToggle.id = 'mspptPresenterOverlayToggle';
+    presenterToggle.className = 'btn btn-sm';
+    presenterToggle.textContent = 'Presenter View';
+    presenterToggle.setAttribute('aria-pressed', 'false');
+    presenterToggle.addEventListener('click', togglePresenterView);
+    if (controls) {
+      controls.insertBefore(notesButton, exit || null);
+      controls.insertBefore(presenterToggle, exit || null);
+    }
+
+    const side = document.createElement('aside');
+    side.id = 'mspptPresenterPanel';
+    side.className = 'msppt-presenter-panel';
+    side.innerHTML = [
+      '<section class="msppt-presenter-next"><h2>Next Slide</h2><div id="mspptNextPreview"></div></section>',
+      '<section class="msppt-presenter-notes-section"><h2>Speaker Notes</h2><div id="mspptPresenterNotes" class="msppt-presenter-notes"></div></section>',
+      '<section class="msppt-presenter-timer-section"><h2>Elapsed</h2><output id="mspptTimer">00:00</output><div class="msppt-presenter-actions"><button type="button" class="btn btn-sm" id="mspptTimerPause">Pause</button><button type="button" class="btn btn-sm" id="mspptTimerReset">Reset</button><button type="button" class="btn btn-sm" id="mspptLaserToggle" aria-pressed="false">Laser Pointer</button></div></section>'
+    ].join('');
+    overlay.appendChild(side);
+    $('mspptTimerPause').addEventListener('click', toggleTimerPause);
+    $('mspptTimerReset').addEventListener('click', resetTimer);
+    $('mspptLaserToggle').addEventListener('click', toggleLaser);
+    const laser = document.createElement('div');
+    laser.id = 'mspptLaserDot';
+    laser.className = 'msppt-laser-dot';
+    laser.hidden = true;
+    overlay.appendChild(laser);
+    $('presentStage').addEventListener('mousemove', moveLaser);
+    $('presentStage').addEventListener('click', event => {
+      if (event.target.closest('.present-controls') || event.target.closest('#mspptPresenterPanel')) return;
+      window.presentStep(1);
+    });
+    renderPresenterPanel();
+  }
+
+  function slideShowIndices() {
+    return pages.map((page, index) => ({ page, index }))
+      .filter(item => isSlidePage(item.page) && !item.page.hiddenSlide)
+      .map(item => item.index);
+  }
+
+  function startFromStart() {
+    const indices = slideShowIndices();
+    if (!indices.length) return notify('Open a presentation with visible slides first');
+    presentationSlides = indices;
+    startShowAt(indices[0]);
+  }
+
+  function startFromCurrent() {
+    const indices = slideShowIndices();
+    if (!indices.length) return notify('Open a presentation with visible slides first');
+    presentationSlides = indices;
+    const start = indices.find(index => index >= activePageIndex);
+    startShowAt(start === undefined ? indices[0] : start);
+  }
+
+  function startShowAt(index) {
+    const editRibbon = $('editRibbon');
+    restoreRibbonAfterPresentation = !!(editRibbon && editRibbon.classList.contains('open'));
+    if (typeof setEditRibbon === 'function') setEditRibbon(false);
+    presentIndex = index;
+    animationStep = 0;
+    animationTargets = [];
+    lastRenderedSlide = null;
+    const overlay = $('presentOverlay');
+    if (!overlay) return;
+    overlay.classList.add('open');
+    presenterStartedAt = performance.now();
+    presenterElapsed = 0;
+    presenterPaused = false;
+    clearInterval(presenterTimer);
+    presenterTimer = setInterval(updatePresenterTimer, 250);
+    const pause = $('mspptTimerPause');
+    if (pause) pause.textContent = 'Pause';
+    window.renderPresentSlide();
+  }
+
+  function stopShow() {
+    clearInterval(presenterTimer);
+    presenterTimer = null;
+    presenterPaused = false;
+    const overlay = $('presentOverlay');
+    if (overlay) overlay.classList.remove('msppt-presenter-view');
+    presenterView = false;
+    document.querySelectorAll('#mspptPresenterRibbonToggle,#mspptPresenterOverlayToggle').forEach(toggle => {
+      toggle.classList.remove('active');
+      toggle.setAttribute('aria-pressed', 'false');
+    });
+    const restoreRibbon = restoreRibbonAfterPresentation;
+    restoreRibbonAfterPresentation = false;
+    if (typeof originalStopPresentation === 'function') originalStopPresentation();
+    if (restoreRibbon && typeof viewMode !== 'undefined' && viewMode === 'editor' && typeof setEditRibbon === 'function') {
+      setEditRibbon(true);
+    }
+    const laser = $('mspptLaserDot');
+    if (laser) laser.hidden = true;
+  }
+
+  function stepPresentation(direction) {
+    if (!presentationSlides.length) presentationSlides = slideShowIndices();
+    if (direction > 0 && animationStep < animationTargets.length) {
+      revealNextAnimation();
+      return;
+    }
+    const position = presentationSlides.indexOf(presentIndex);
+    const nextPosition = position + (direction < 0 ? -1 : 1);
+    if (nextPosition < 0 || nextPosition >= presentationSlides.length) return;
+    presentIndex = presentationSlides[nextPosition];
+    animationStep = 0;
+    window.renderPresentSlide();
+  }
+
+  function prepareAnimations(card) {
+    animationTargets = card ? Array.from(card.querySelectorAll('[data-msppt-animation]:not([data-msppt-animation="none"])')) : [];
+    animationTargets.sort((a, b) => Number(a.dataset.mspptOrder || 1) - Number(b.dataset.mspptOrder || 1));
+    animationStep = 0;
+    animationTargets.forEach(target => target.classList.add('msppt-awaiting-animation'));
+  }
+
+  function revealNextAnimation() {
+    const target = animationTargets[animationStep];
+    if (!target) return;
+    animationStep += 1;
+    target.classList.remove('msppt-awaiting-animation');
+    const type = target.dataset.mspptAnimation;
+    const duration = 420;
+    const frames = {
+      appear: [{ opacity: 0 }, { opacity: 1 }],
+      fade: [{ opacity: 0 }, { opacity: 1 }],
+      'fly-up': [{ opacity: 0, transform: 'translateY(28px)' }, { opacity: 1, transform: 'translateY(0)' }],
+      zoom: [{ opacity: 0, transform: 'scale(.82)' }, { opacity: 1, transform: 'scale(1)' }]
+    }[type] || [{ opacity: 0 }, { opacity: 1 }];
+    if (typeof target.animate === 'function') target.animate(frames, { duration, easing: 'cubic-bezier(.16,1,.3,1)' });
+    renderPresenterPanel();
+  }
+
+  function transitionSlide(card, page) {
+    if (!card || lastRenderedSlide === presentIndex || typeof card.animate !== 'function') return;
+    lastRenderedSlide = presentIndex;
+    const duration = Math.max(200, Math.min(1200, Number(page.transitionDuration || 0.5) * 1000));
+    const frames = {
+      fade: [{ opacity: 0 }, { opacity: 1 }],
+      'slide-left': [{ opacity: 0, transform: 'translateX(64px)' }, { opacity: 1, transform: 'translateX(0)' }],
+      zoom: [{ opacity: 0, transform: 'scale(.92)' }, { opacity: 1, transform: 'scale(1)' }],
+      flip: [{ opacity: 0, transform: 'perspective(900px) rotateY(-70deg)' }, { opacity: 1, transform: 'perspective(900px) rotateY(0)' }]
+    }[page.transition];
+    if (frames) card.animate(frames, { duration, easing: 'cubic-bezier(.16,1,.3,1)' });
+  }
+
+  function renderPresenterPanel() {
+    const panel = $('mspptPresenterPanel');
+    if (!panel) return;
+    const currentPosition = presentationSlides.indexOf(presentIndex);
+    const nextIndex = currentPosition >= 0 ? presentationSlides[currentPosition + 1] : undefined;
+    const nextPreview = $('mspptNextPreview');
+    const notes = $('mspptPresenterNotes');
+    if (nextPreview) {
+      nextPreview.replaceChildren();
+      if (nextIndex !== undefined) {
+        const nextPage = pages[nextIndex];
+        const preview = document.createElement('div');
+        preview.className = `msppt-next-slide slide-theme-${nextPage.theme || 'clean'}`;
+        preview.innerHTML = nextPage.html || '';
+        applyBackground(preview, nextPage);
+        nextPreview.appendChild(preview);
+      } else {
+        const end = document.createElement('div');
+        end.className = 'msppt-next-empty';
+        end.textContent = 'End of presentation';
+        nextPreview.appendChild(end);
+      }
+    }
+    if (notes) {
+      const page = pages[presentIndex];
+      notes.textContent = page && page.notes ? page.notes : 'No speaker notes for this slide.';
+      notes.hidden = !presenterNotesVisible;
+    }
+    const counter = $('presentCounter');
+    if (counter && currentPosition >= 0) counter.textContent = `Slide ${currentPosition + 1} / ${presentationSlides.length}`;
+    if (presenterView) fitPresenterSlide();
+  }
+
+  function fitPresenterSlide() {
+    const page = pages[presentIndex];
+    const wrap = $('presentSlideWrap');
+    const stage = $('presentStage');
+    if (!page || !wrap || !stage) return;
+    const dimensions = slideDimensions(page);
+    const scale = Math.min((stage.clientWidth * 0.94) / dimensions.width, (stage.clientHeight * 0.9) / dimensions.height);
+    wrap.style.transform = `scale(${scale})`;
+  }
+
+  function toggleTimerPause() {
+    const buttonElement = $('mspptTimerPause');
+    if (!presenterPaused) {
+      presenterElapsed += performance.now() - presenterStartedAt;
+      presenterPaused = true;
+      if (buttonElement) buttonElement.textContent = 'Resume';
+    } else {
+      presenterStartedAt = performance.now();
+      presenterPaused = false;
+      if (buttonElement) buttonElement.textContent = 'Pause';
+    }
+    updatePresenterTimer();
+  }
+
+  function resetTimer() {
+    presenterElapsed = 0;
+    presenterStartedAt = performance.now();
+    presenterPaused = false;
+    const buttonElement = $('mspptTimerPause');
+    if (buttonElement) buttonElement.textContent = 'Pause';
+    updatePresenterTimer();
+  }
+
+  function updatePresenterTimer() {
+    const output = $('mspptTimer');
+    if (!output) return;
+    const elapsed = presenterElapsed + (presenterPaused ? 0 : performance.now() - presenterStartedAt);
+    const seconds = Math.floor(elapsed / 1000);
+    const minutes = Math.floor(seconds / 60);
+    output.textContent = `${String(minutes).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+  }
+
+  function toggleLaser() {
+    laserEnabled = !laserEnabled;
+    const buttonElement = $('mspptLaserToggle');
+    const dot = $('mspptLaserDot');
+    if (buttonElement) {
+      buttonElement.classList.toggle('active', laserEnabled);
+      buttonElement.setAttribute('aria-pressed', String(laserEnabled));
+    }
+    if (dot) dot.hidden = !laserEnabled;
+  }
+
+  function moveLaser(event) {
+    if (!laserEnabled) return;
+    const dot = $('mspptLaserDot');
+    if (!dot) return;
+    dot.style.left = `${event.clientX}px`;
+    dot.style.top = `${event.clientY}px`;
+  }
+
+  function decoratePresentation() {
+    const page = pages[presentIndex];
+    const card = $('presentSlideWrap') && $('presentSlideWrap').querySelector('.doc-page');
+    if (!page || !card) return;
+    applyBackground(card, page);
+    const boxes = Array.isArray(page.boxes) ? page.boxes : [];
+    Array.from(card.querySelectorAll('.floating-box')).forEach((element, index) => {
+      const box = boxes[index];
+      if (!box) return;
+      element.dataset.mspptId = box.id || '';
+      element.style.width = `${Number(box.width) || 190}px`;
+      element.style.height = `${Number(box.height) || 80}px`;
+      element.style.zIndex = String(Number(box.zIndex) || 16);
+      const content = element.querySelector('.floating-box-content');
+      if (box.kind === 'chart' && box.chart && content) {
+        content.innerHTML = chartDataToSvg(box.chart);
+        content.classList.add('msppt-chart-content');
+      }
+      if (box.kind === 'shape') {
+        element.classList.add('msppt-shape', `msppt-shape-${box.shapeType || 'rectangle'}`);
+        element.style.background = box.shapeType === 'divider' ? 'transparent' : safeColor(box.fill, '#eef2ff');
+        element.style.border = box.shapeType === 'divider' ? '0' : `1.5px solid ${safeColor(box.border, '#4f46e5')}`;
+        element.style.borderRadius = box.shapeType === 'circle' ? '50%' : (box.shapeType === 'rounded-card' || box.shapeType === 'callout' ? '16px' : '3px');
+        if (box.shapeType === 'arrow-right') element.style.clipPath = 'polygon(0 18%, 70% 18%, 70% 0, 100% 50%, 70% 100%, 70% 82%, 0 82%)';
+        if (content) {
+          content.style.display = 'grid';
+          content.style.placeItems = 'center';
+          content.style.textAlign = 'center';
+          content.style.color = safeColor(box.textColor, '#0f172a');
+        }
+      }
+      if (box.animation && box.animation !== 'none') {
+        element.dataset.mspptAnimation = box.animation;
+        element.dataset.mspptOrder = String(box.animationOrder || 1);
+      }
+    });
+    card.querySelectorAll('.msppt-animation-target').forEach(element => {
+      element.classList.remove('msppt-animation-target');
+    });
+    card.querySelectorAll('[data-msppt-animation]:not([data-msppt-animation="none"])').forEach(element => {
+      element.classList.add('msppt-animation-target');
+    });
+    prepareAnimations(card);
+    transitionSlide(card, page);
+    renderPresenterPanel();
+  }
+
+  function wrapRenderers() {
+    if (typeof window.renderPages === 'function') {
+      const renderPages = window.renderPages;
+      window.renderPages = function () {
+        const result = renderPages.apply(this, arguments);
+        updateRibbonVisibility();
+        applySlideStyles();
+        buildSpeakerNotes();
+        return result;
+      };
+    }
+    if (typeof window.updateModeUI === 'function') {
+      const updateModeUI = window.updateModeUI;
+      window.updateModeUI = function () {
+        const result = updateModeUI.apply(this, arguments);
+        updateRibbonVisibility();
+        buildSpeakerNotes();
+        return result;
+      };
+    }
+    if (typeof window.setEditRibbon === 'function') {
+      const setEditRibbon = window.setEditRibbon;
+      window.setEditRibbon = function () {
+        const result = setEditRibbon.apply(this, arguments);
+        updateRibbonVisibility();
+        return result;
+      };
+    }
+  }
+
+  function installGlobalHooks() {
+    const previousDimensions = window.getKaakithamPageDimensions;
+    window.getKaakithamPageDimensions = function (page) {
+      if (isSlidePage(page)) return slideDimensions(page);
+      return typeof previousDimensions === 'function' ? previousDimensions(page) : { width: 794, height: 1123 };
+    };
+    const previousPdfOptions = window.getKaakithamPdfOptions;
+    if (typeof previousPdfOptions === 'function') {
+      window.getKaakithamPdfOptions = function (page, rotation) {
+        if (isSlidePage(page) && page.slideSize === 'standard') return { orientation: 'l', format: [720, 540] };
+        return previousPdfOptions(page, rotation);
+      };
+    }
+
+  }
+
+  function installStyles() {
+    const style = document.createElement('style');
+    style.textContent = [
+      '.msppt-ribbon{display:flex;flex-direction:column;flex:0 0 auto;background:var(--bg-surface);border-bottom:1px solid var(--border);z-index:36;}',
+      '.msppt-ribbon[hidden]{display:none!important;}',
+      '.msppt-tabs{display:flex;align-items:center;gap:4px;min-height:36px;padding:0 14px;border-bottom:1px solid var(--border);overflow-x:auto;scrollbar-width:thin;}',
+      '.msppt-tab{height:34px;padding:0 14px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--text-secondary);font:600 .78rem Inter,system-ui,sans-serif;white-space:nowrap;cursor:pointer;}',
+      '.msppt-tab:hover{background:var(--bg-hover);color:var(--text-main);}.msppt-tab.active{color:var(--ppt);border-bottom-color:var(--ppt);}',
+      '.msppt-panel-host{min-height:64px;}.msppt-panel{display:none;align-items:stretch;gap:10px;overflow-x:auto;padding:7px 12px;scrollbar-width:thin;}',
+      '.msppt-panel.active{display:flex;}.msppt-group{position:relative;display:flex;align-items:center;gap:5px;min-height:44px;padding:0 9px;border-right:1px solid var(--border);flex-shrink:0;}',
+      '.msppt-group:last-child{border-right:0;}.msppt-group-label{position:absolute;left:8px;bottom:0;color:var(--text-muted);font-size:.59rem;line-height:1;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap;}',
+      '.msppt-button{height:30px;white-space:nowrap;font-size:.73rem;}.msppt-button.active{background:var(--ppt-soft);color:var(--ppt);}',
+      '.msppt-select{max-width:175px;min-width:105px;height:30px;}.msppt-input{width:76px;height:30px;padding:4px 6px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--bg-subtle);color:var(--text-main);font:500 .75rem Inter,system-ui,sans-serif;}',
+      '.msppt-input[type=color]{width:34px;padding:2px;}.msppt-input[type=range]{width:110px;padding:0;}.msppt-theme-gallery{display:flex;gap:5px;align-items:center;}',
+      '.msppt-theme-choice{display:flex;align-items:center;gap:4px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--bg-subtle);color:var(--text-secondary);font:500 .68rem Inter,system-ui,sans-serif;cursor:pointer;}',
+      '.msppt-theme-choice.active{border-color:var(--ppt);background:var(--ppt-soft);color:var(--text-main);}.msppt-theme-swatch{display:block;width:28px;height:18px;border:1px solid var(--border-strong);border-radius:3px;}',
+      '.msppt-popover{position:absolute;z-index:80;top:100%;left:0;display:grid;gap:9px;min-width:270px;padding:12px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--bg-surface);box-shadow:var(--shadow-md);}',
+      '.msppt-popover[hidden]{display:none!important;}.msppt-shape-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;}.msppt-shape-choice{height:32px;font-size:.72rem;}',
+      '.msppt-notes-drawer{width:min(960px,100%);margin:10px auto 24px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-surface);color:var(--text-main);}',
+      '.msppt-notes-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:7px;font-size:.8rem;color:var(--text-secondary);}.msppt-notes-head .msppt-button{height:26px;}',
+      '.msppt-notes-drawer textarea{width:100%;min-height:82px;resize:vertical;padding:9px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-subtle);color:var(--text-main);font:400 .82rem/1.5 Inter,system-ui,sans-serif;}',
+      '.msppt-object{box-sizing:border-box;min-width:48px;min-height:32px;overflow:visible;}.msppt-object-selected{outline:2px solid #f97316!important;outline-offset:3px;}',
+      '.msppt-shape{display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow-sm);}.msppt-shape .floating-box-content{padding:10px;overflow:hidden;word-break:break-word;}',
+      '.msppt-shape-arrow-right .floating-box-content{padding-right:28px;}.msppt-shape-divider{border-top:3px solid var(--ppt)!important;box-shadow:none;}.msppt-shape-divider .floating-box-content{height:0!important;}',
+      '.msppt-chart-content{display:block!important;width:100%;height:100%;min-width:0!important;padding:0!important;overflow:hidden;}.msppt-chart-content svg{display:block;width:100%;height:100%;}',
+      '.msppt-resize-handle{position:absolute;right:-5px;bottom:-5px;width:12px;height:12px;padding:0;border:1px solid var(--bg-surface);border-radius:2px;background:var(--ppt);cursor:nwse-resize;z-index:20;}',
+      '.msppt-guide-x,.msppt-guide-y{position:absolute;z-index:50;display:none;pointer-events:none;background:rgba(234,88,12,.78);}.msppt-guide-x{top:0;bottom:0;left:50%;width:1px;}.msppt-guide-y{left:0;right:0;top:50%;height:1px;}',
+      '.doc-page.msppt-guide-center-x .msppt-guide-x,.doc-page.msppt-guide-center-y .msppt-guide-y{display:block;}',
+      '.msppt-animation-target{position:relative;}.msppt-animation-target::after{content:attr(data-msppt-order);position:absolute;top:-8px;right:-10px;display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#4f46e5;color:#fff;font:700 10px Inter,system-ui,sans-serif;box-shadow:0 1px 3px rgba(15,23,42,.25);}',
+      '.msppt-awaiting-animation{visibility:hidden!important;}.msppt-modal-backdrop{position:fixed;inset:0;z-index:2400;display:none;place-items:center;padding:18px;background:rgba(15,23,42,.54);}',
+      '.msppt-modal-backdrop.open{display:grid;}.msppt-modal-card{width:min(620px,96vw);max-height:min(86vh,760px);overflow:auto;padding:18px;background:var(--bg-surface);color:var(--text-main);border:1px solid var(--border-strong);border-radius:var(--radius-lg);box-shadow:var(--shadow-md);}',
+      '.msppt-modal-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;}.msppt-modal-header h2{font-size:1.04rem;}.msppt-close{height:28px;}',
+      '.msppt-modal-select{margin-bottom:10px;}.msppt-data-editor{display:grid;gap:6px;}.msppt-data-row{display:grid;grid-template-columns:minmax(0,1fr) 120px auto;gap:7px;align-items:center;}.msppt-data-row .msppt-input{width:100%;}.msppt-remove-row{height:28px;color:var(--danger);}',
+      '.msppt-modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px;}.msppt-primary{background:var(--ppt-soft)!important;color:var(--ppt)!important;border-color:rgba(234,88,12,.3)!important;}.msppt-danger{color:var(--danger)!important;}',
+      '.msppt-sorter-card{width:min(1120px,96vw);height:min(88vh,820px);display:flex;flex-direction:column;}.msppt-sorter-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px;overflow:auto;padding:4px 2px 10px;}',
+      '.msppt-sorter-item{position:relative;display:flex;flex-direction:column;gap:7px;padding:9px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-subtle);cursor:grab;}.msppt-sorter-item.is-active{border-color:var(--ppt);box-shadow:0 0 0 2px var(--ppt-soft);}.msppt-sorter-item.is-hidden{opacity:.62;}',
+      '.msppt-sorter-item.dragging{opacity:.4;}.msppt-sorter-item.drag-over{outline:2px dashed var(--ppt);}.msppt-sorter-preview{position:relative;display:block;aspect-ratio:16/9;overflow:hidden;padding:7%;border:1px solid var(--border);border-radius:4px;background:#fff;color:#0f172a;font-size:7px;}',
+      '.msppt-sorter-preview h1,.msppt-sorter-preview h2{font-size:1.7em;margin:0 0 5px;}.msppt-sorter-preview p,.msppt-sorter-preview li{font-size:1em;}.msppt-sorter-number{position:absolute;top:12px;left:12px;z-index:2;padding:2px 6px;border-radius:9px;background:var(--bg-surface);color:var(--text-main);font:600 .65rem Inter,system-ui,sans-serif;}',
+      '.msppt-sorter-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.78rem;font-weight:600;}.msppt-sorter-actions{display:flex;flex-wrap:wrap;gap:4px;}.msppt-sorter-actions .msppt-button{height:26px;padding:0 7px;font-size:.66rem;}',
+      '.msppt-layout-columns{display:grid;grid-template-columns:1fr 1fr;gap:10px 28px;}.msppt-layout-columns h1{grid-column:1/-1;}.msppt-layout-comparison{display:grid;grid-template-columns:1fr 1fr;gap:16px;}.msppt-layout-comparison h1{grid-column:1/-1;}.msppt-layout-comparison section{padding:18px;border:1px solid currentColor;border-radius:10px;}',
+      '.msppt-layout-kpi{display:grid;place-content:center;text-align:center;min-height:360px;}.msppt-layout-kpi strong{font-size:6rem;line-height:1.1;color:var(--ppt);}.msppt-layout-section{display:flex;min-height:360px;flex-direction:column;justify-content:center;}',
+      '.msppt-presenter-panel{display:none;position:absolute;top:18px;right:18px;bottom:74px;width:min(330px,30vw);overflow:auto;flex-direction:column;gap:12px;padding:14px;border:1px solid rgba(255,255,255,.2);border-radius:12px;background:#111827;color:#f8fafc;}',
+      '.msppt-presenter-panel h2{margin-bottom:7px;font-size:.74rem;letter-spacing:.04em;text-transform:uppercase;color:#cbd5e1;}.msppt-presenter-next,.msppt-presenter-notes-section,.msppt-presenter-timer-section{padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,.12);}',
+      '.msppt-next-slide{aspect-ratio:16/9;overflow:hidden;padding:7%;border:1px solid rgba(255,255,255,.18);border-radius:5px;background:#fff;color:#0f172a;font-size:8px;}.msppt-next-slide h1,.msppt-next-slide h2{font-size:1.7em;margin:0 0 5px;}.msppt-next-empty{display:grid;place-items:center;aspect-ratio:16/9;border:1px dashed rgba(255,255,255,.24);color:#cbd5e1;font-size:.75rem;}',
+      '.msppt-presenter-notes{min-height:56px;max-height:24vh;overflow:auto;white-space:pre-wrap;color:#e2e8f0;font-size:.78rem;line-height:1.5;}.msppt-presenter-notes[hidden]{display:none;}',
+      '.msppt-presenter-timer-section output{display:block;margin:4px 0 8px;font:600 1.65rem "JetBrains Mono",monospace;font-variant-numeric:tabular-nums;}.msppt-presenter-actions{display:flex;flex-wrap:wrap;gap:5px;}.msppt-presenter-actions .btn{font-size:.66rem;}',
+      '.present-overlay.msppt-presenter-view{display:grid!important;grid-template-columns:minmax(0,1fr) min(330px,30vw);grid-template-rows:minmax(0,1fr) auto;gap:12px;padding:16px;}',
+      '.present-overlay.msppt-presenter-view .present-stage{position:relative;grid-column:1;grid-row:1;min-width:0;width:100%;height:100%;display:grid;place-items:center;}',
+      '.present-overlay.msppt-presenter-view .present-controls{grid-column:1/-1;grid-row:2;position:relative;left:auto;bottom:auto;transform:none;justify-content:center;}',
+      '.present-overlay.msppt-presenter-view .msppt-presenter-panel{display:flex;position:relative;inset:auto;grid-column:2;grid-row:1;width:100%;max-height:100%;}',
+      '.msppt-laser-dot{position:fixed;z-index:2500;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#ef4444;box-shadow:0 0 0 3px rgba(239,68,68,.22),0 0 14px rgba(239,68,68,.8);pointer-events:none;}',
+      '.msppt-laser-dot[hidden]{display:none!important;}',
+      'body.msppt-active #mswTabs,body.msppt-active #editRibbon{display:none!important;}body.msppt-active .msppt-ribbon{display:flex;}',
+      '@media(max-width:900px){.msppt-panel{gap:4px;padding:6px 8px;}.msppt-group{gap:4px;padding:0 6px;}.msppt-theme-choice{padding:3px;}.msppt-theme-choice>span:last-child{display:none;}}',
+      '@media(max-width:700px){.msppt-tabs{padding:0 7px;}.msppt-tab{padding:0 10px;font-size:.7rem;}.msppt-panel{max-height:100px;}.msppt-group{max-width:100%;}.msppt-popover{position:fixed;top:130px;left:8px;right:8px;max-width:calc(100vw - 16px);}.msppt-notes-drawer{width:100%;margin:8px auto 16px;}',
+      '.msppt-sorter-grid{grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:8px;}.msppt-sorter-actions{gap:3px;}.msppt-sorter-actions .msppt-button{padding:0 5px;font-size:.6rem;}.msppt-data-row{grid-template-columns:minmax(0,1fr) 80px auto;}',
+      '.present-overlay.msppt-presenter-view{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(100px,28vh) auto;padding:8px;gap:6px;}.present-overlay.msppt-presenter-view .present-stage{grid-column:1;grid-row:1;}.present-overlay.msppt-presenter-view .msppt-presenter-panel{grid-column:1;grid-row:2;width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px;}.msppt-presenter-timer-section{grid-column:1/-1;}.msppt-presenter-panel h2{font-size:.62rem;}.msppt-presenter-notes{max-height:12vh;font-size:.68rem;}.present-overlay.msppt-presenter-view .present-controls{grid-column:1;grid-row:3;gap:4px;}.present-overlay.msppt-presenter-view .present-controls .btn{padding:5px 7px;font-size:.68rem;}}'
+    ].join('');
+    document.head.appendChild(style);
+  }
+
+  function installCommands() {
+    const previous = window.buildPaletteCommands;
+    window.buildPaletteCommands = function () {
+      if (typeof previous === 'function') previous.apply(this, arguments);
+      if (typeof paletteItems === 'undefined' || !Array.isArray(paletteItems)) return;
+      [
+        { label: 'Slide Sorter', run: openSorter },
+        { label: 'Presenter View', run: startPresenterView },
+        { label: 'Insert Shape', run: openShapePopover },
+        { label: 'Insert Chart', run: openChartModal },
+        { label: 'Toggle Speaker Notes', run: () => {
+          const notes = $('mspptSpeakerNotes');
+          if (!notes) return notify('Select a slide first');
+          const area = notes.querySelector('textarea');
+          area.hidden = !area.hidden;
+        } }
+      ].forEach(command => {
+        if (!paletteItems.some(item => item && item.label === command.label)) paletteItems.push({ kbd: '', ...command });
+      });
+    };
+  }
+
+  function installPresentations() {
+    const previousStop = window.stopPresentation;
+    window.startPresentation = startFromStart;
+    window.startPresentationFromCurrent = startFromCurrent;
+    window.stopPresentation = stopShow;
+    window.presentStep = stepPresentation;
+    window.KaakithamMsPpt = {
+      renderChartSvg,
+      getVisibleSlideIndexes: slideShowIndices,
+      applyLayout
+    };
+    if (typeof window.renderPresentSlide === 'function') {
+      const render = window.renderPresentSlide;
+      window.renderPresentSlide = function () {
+        const result = render.apply(this, arguments);
+        decoratePresentation();
+        return result;
+      };
+    }
+    if (typeof previousStop === 'function') originalStopPresentation = previousStop;
+  }
+
+  let originalStopPresentation = null;
+
+  function installKeyboard() {
+    document.addEventListener('keydown', event => {
+      if (event.key === 'F5' && typeof viewMode !== 'undefined' && viewMode === 'editor' && pages.some(isSlidePage)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (event.shiftKey) startFromCurrent();
+        else startFromStart();
+      }
+    }, true);
+  }
+
+  function init() {
+    installStyles();
+    makeRibbon();
+    bindSelection();
+    wrapRenderers();
+    installGlobalHooks();
+    installCommands();
+    installPresentations();
+    installKeyboard();
+    updateRibbonVisibility();
+    applySlideStyles();
+    buildSpeakerNotes();
+    if ($('editRibbon') && typeof MutationObserver === 'function') {
+      const observer = new MutationObserver(updateRibbonVisibility);
+      observer.observe($('editRibbon'), { attributes: true, attributeFilter: ['class'] });
+    }
+  }
+
+  init();
+})();
