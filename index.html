@@ -1170,9 +1170,19 @@
     .page-editable ul, .page-editable ol { margin: 8px 0 12px 24px; }
     .page-editable blockquote { border-left: 3px solid var(--brand); padding: 6px 14px; margin: 10px 0; background: rgba(79,70,229,0.06); border-radius: 0 6px 6px 0; }
     .page-editable pre { font-family: 'JetBrains Mono', monospace; background: rgba(15,23,42,0.06); padding: 10px 12px; border-radius: 6px; font-size: 13px; overflow-x: auto; margin: 10px 0; }
-    .page-editable table { width: 100%; border-collapse: collapse; margin: 12px 0; }
+    .page-editable table { width: 100%; border-collapse: collapse; margin: 12px 0; table-layout: fixed; word-break: break-word; }
     .page-editable td, .page-editable th { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
     .page-editable th { background: rgba(15, 23, 42, 0.05); font-weight: 600; }
+    .page-editable img {
+      max-width: 100%;
+      height: auto;
+      object-fit: contain;
+      box-sizing: border-box;
+      vertical-align: middle;
+    }
+    .doc-page:not(.ppt-slide) .page-editable img {
+      max-height: 940px;
+    }
 
     mark.find-match { background: #fde047; color: #0f172a; border-radius: 2px; padding: 0 1px; }
     mark.find-match.current { background: #f97316; color: #ffffff; }
@@ -3411,13 +3421,147 @@
     }
 
     /* =================== FILE PARSERS (WORD, PDF, PPT) =================== */
-    function paginateDocxHtml(rawHtml, fallbackName) {
-      const html = (rawHtml || '').trim();
-      if (!html) return [{ html: `<p>${escapeHtml(fallbackName)}</p>`, isSlide: false, theme: 'clean', drawing: null, boxes: [] }];
+    function xmlAttr(el, name) {
+      if (!el) return '';
+      return el.getAttribute('w:' + name) || el.getAttribute(name) || '';
+    }
 
-      // Measure block heights in an offscreen A4 container matching .doc-page
+    async function extractDocxLayoutMeta(buf) {
+      const meta = {
+        pageSetup: { size: 'A4', orientation: 'portrait' },
+        marginsPreset: null,
+        imageSpecs: []
+      };
+      if (typeof JSZip === 'undefined' || !buf) return meta;
+      try {
+        const zip = await JSZip.loadAsync(buf);
+        const docFile = zip.file('word/document.xml');
+        if (!docFile) return meta;
+        const xmlStr = await docFile.async('string');
+        const doc = new DOMParser().parseFromString(xmlStr, 'application/xml');
+        const all = Array.from(doc.getElementsByTagName('*'));
+
+        // Extract MS Word page size & margins from sectPr
+        const sectPrs = all.filter(n => (n.localName || n.nodeName.split(':').pop()) === 'sectPr');
+        const sect = sectPrs[sectPrs.length - 1];
+        if (sect) {
+          const sectChildren = Array.from(sect.getElementsByTagName('*'));
+          const pgSz = sectChildren.find(n => (n.localName || n.nodeName.split(':').pop()) === 'pgSz');
+          if (pgSz) {
+            const wTwip = Number(xmlAttr(pgSz, 'w')) || 11906;
+            const hTwip = Number(xmlAttr(pgSz, 'h')) || 16838;
+            const orient = String(xmlAttr(pgSz, 'orient')).toLowerCase();
+            const isLandscape = orient === 'landscape' || wTwip > hTwip;
+            const minS = Math.min(wTwip, hTwip);
+            const maxS = Math.max(wTwip, hTwip);
+            let size = 'A4';
+            if (minS < 9500) size = 'A5';
+            else if (maxS > 18000) size = 'Legal';
+            else if (Math.abs(minS - 12240) < 250 && Math.abs(maxS - 15840) < 300) size = 'Letter';
+            meta.pageSetup = { size, orientation: isLandscape ? 'landscape' : 'portrait' };
+          }
+          const pgMar = sectChildren.find(n => (n.localName || n.nodeName.split(':').pop()) === 'pgMar');
+          if (pgMar) {
+            const leftTwip = Number(xmlAttr(pgMar, 'left')) || 1440;
+            meta.marginsPreset = leftTwip <= 960 ? 'narrow' : (leftTwip >= 1650 ? 'wide' : 'normal');
+          }
+        }
+
+        // Extract exact image extents (cx/cy EMUs -> CSS px) & paragraph alignment in document order
+        const inMcFallback = (n) => {
+          let cur = n && n.parentNode;
+          while (cur) {
+            if ((cur.localName || cur.nodeName?.split(':').pop()) === 'Fallback') return true;
+            cur = cur.parentNode;
+          }
+          return false;
+        };
+        for (const node of all) {
+          const ln = node.localName || node.nodeName.split(':').pop();
+          if (ln !== 'drawing' && ln !== 'pict') continue;
+          if (inMcFallback(node)) continue;
+
+          let wPx = 0;
+          let hPx = 0;
+          if (ln === 'drawing') {
+            const ext = Array.from(node.getElementsByTagName('*')).find(c => (c.localName || c.nodeName.split(':').pop()) === 'extent');
+            if (ext) {
+              const cx = Number(ext.getAttribute('cx')) || 0;
+              const cy = Number(ext.getAttribute('cy')) || 0;
+              if (cx > 0) wPx = cx / 9525;
+              if (cy > 0) hPx = cy / 9525;
+            }
+          } else {
+            const shape = Array.from(node.getElementsByTagName('*')).find(c => (c.localName || c.nodeName.split(':').pop()) === 'shape');
+            const st = shape ? (shape.getAttribute('style') || '') : '';
+            const wm = st.match(/width\s*:\s*([\d.]+)\s*(pt|in|px|cm)/i);
+            const hm = st.match(/height\s*:\s*([\d.]+)\s*(pt|in|px|cm)/i);
+            const toPx = (m) => {
+              if (!m) return 0;
+              const v = Number(m[1]);
+              const u = m[2].toLowerCase();
+              if (u === 'pt') return v * (96 / 72);
+              if (u === 'in') return v * 96;
+              if (u === 'cm') return v * (96 / 2.54);
+              return v;
+            };
+            wPx = toPx(wm);
+            hPx = toPx(hm);
+          }
+
+          let align = '';
+          let p = node.parentNode;
+          while (p && (p.localName || p.nodeName?.split(':').pop()) !== 'p') p = p.parentNode;
+          if (p) {
+            const jc = Array.from(p.getElementsByTagName('*')).find(c => (c.localName || c.nodeName.split(':').pop()) === 'jc');
+            if (jc) align = String(xmlAttr(jc, 'val')).toLowerCase();
+          }
+          meta.imageSpecs.push({ wPx, hPx, align });
+        }
+      } catch (_) {}
+      return meta;
+    }
+
+    async function waitForDocImages(root) {
+      const imgs = Array.from(root.querySelectorAll('img'));
+      await Promise.all(imgs.map(img => new Promise(resolve => {
+        if (img.complete && img.naturalWidth > 0) return resolve();
+        const done = () => {
+          img.removeEventListener('load', done);
+          img.removeEventListener('error', done);
+          resolve();
+        };
+        img.addEventListener('load', done, { once: true });
+        img.addEventListener('error', done, { once: true });
+        if (typeof img.decode === 'function') {
+          img.decode().then(done).catch(() => {});
+        }
+        setTimeout(done, 1500);
+      })));
+    }
+
+    async function paginateDocxHtml(rawHtml, fallbackName, docxMeta) {
+      const meta = docxMeta || {};
+      const pageSetup = meta.pageSetup || { size: 'A4', orientation: 'portrait' };
+      const marginsPreset = meta.marginsPreset || (document.body.getAttribute('data-page-margins') || 'normal');
+      if (meta.marginsPreset && typeof window.syncKaakithamPageMargins === 'function') {
+        window.syncKaakithamPageMargins(meta.marginsPreset);
+      }
+
+      const sizeDims = typeof window.getKaakithamPageDimensions === 'function'
+        ? window.getKaakithamPageDimensions({ isSlide: false, pageSetup })
+        : { width: 794, height: 1123 };
+      const padMap = { narrow: { x: 32, y: 28 }, normal: { x: 64, y: 56 }, wide: { x: 96, y: 84 } };
+      const pads = padMap[marginsPreset] || padMap.normal;
+      const printableW = Math.max(240, sizeDims.width - pads.x * 2);
+      const printableH = Math.max(300, sizeDims.height - pads.y * 2 - 20);
+
+      const html = (rawHtml || '').trim();
+      if (!html) return [{ html: `<p>${escapeHtml(fallbackName)}</p>`, isSlide: false, theme: 'clean', drawing: null, boxes: [], pageSetup }];
+
+      // Measure block heights in an offscreen container matching actual Word page size & margins
       const measurer = document.createElement('div');
-      measurer.style.cssText = 'position:fixed;left:-99999px;top:0;width:794px;padding:56px 64px;visibility:hidden;pointer-events:none;box-sizing:border-box;';
+      measurer.style.cssText = `position:fixed;left:-99999px;top:0;width:${sizeDims.width}px;padding:${pads.y}px ${pads.x}px;visibility:hidden;pointer-events:none;box-sizing:border-box;`;
       const inner = document.createElement('div');
       inner.className = 'page-editable';
       inner.innerHTML = html;
@@ -3425,13 +3569,13 @@
       document.body.appendChild(measurer);
 
       const resultPages = [];
-      const MAX_HEIGHT = 990;
+      const MAX_HEIGHT = printableH;
       let bucket = [];
       let currentHeight = 0;
 
       const flushBucket = () => {
         if (!bucket.length) return;
-        resultPages.push({ html: bucket.join(''), isSlide: false, theme: 'clean', drawing: null, boxes: [] });
+        resultPages.push({ html: bucket.join(''), isSlide: false, theme: 'clean', drawing: null, boxes: [], pageSetup: { ...pageSetup } });
         bucket = [];
         currentHeight = 0;
       };
@@ -3446,6 +3590,41 @@
       };
 
       try {
+        await waitForDocImages(inner);
+
+        // Scale and align imported DOCX images identically to MS Word page boundaries
+        const specs = Array.isArray(meta.imageSpecs) ? meta.imageSpecs : [];
+        const imgs = Array.from(inner.querySelectorAll('img'));
+        const maxImgH = Math.max(200, printableH - 36);
+        imgs.forEach((img, idx) => {
+          const spec = specs[idx] || {};
+          const rawW = (spec.wPx && spec.wPx > 8) ? spec.wPx : (img.naturalWidth || 480);
+          const rawH = (spec.hPx && spec.hPx > 8) ? spec.hPx : (img.naturalHeight || 320);
+          const scale = Math.min(1, printableW / rawW, maxImgH / rawH);
+          const fitW = Math.max(24, Math.round(rawW * scale));
+          img.style.width = `${fitW}px`;
+          img.style.maxWidth = '100%';
+          img.style.height = 'auto';
+          img.style.maxHeight = `${maxImgH}px`;
+          if (spec.align === 'center') {
+            img.style.display = 'block';
+            img.style.margin = '8px auto';
+          } else if (spec.align === 'right') {
+            img.style.display = 'block';
+            img.style.margin = '8px 0 8px auto';
+          }
+        });
+
+        // Strip fixed oversized pixel widths on imported Word tables so they never overflow
+        Array.from(inner.querySelectorAll('table, td, th')).forEach(el => {
+          const wAttr = Number(el.getAttribute('width'));
+          if (Number.isFinite(wAttr) && wAttr > printableW) el.removeAttribute('width');
+          if (el.tagName === 'TABLE') {
+            el.style.width = '100%';
+            el.style.maxWidth = '100%';
+          }
+        });
+
         const nodes = Array.from(inner.childNodes);
         for (const node of nodes) {
           if (node.nodeType === 3) {
@@ -3458,7 +3637,7 @@
         }
         const blocks = Array.from(inner.children);
         if (blocks.length === 0) {
-          return [{ html, isSlide: false, theme: 'clean', drawing: null, boxes: [] }];
+          return [{ html: inner.innerHTML || html, isSlide: false, theme: 'clean', drawing: null, boxes: [], pageSetup: { ...pageSetup } }];
         }
         for (const block of blocks) {
           if (isExplicitBreak(block)) {
@@ -3479,15 +3658,16 @@
         measurer.remove();
       }
 
-      return resultPages.length ? resultPages : [{ html, isSlide: false, theme: 'clean', drawing: null, boxes: [] }];
+      return resultPages.length ? resultPages : [{ html, isSlide: false, theme: 'clean', drawing: null, boxes: [], pageSetup: { ...pageSetup } }];
     }
 
     async function extractPagesFromFile(file) {
       const name = file.name.toLowerCase();
       if (name.endsWith('.docx')) {
         const buf = await file.arrayBuffer();
+        const docxMeta = await extractDocxLayoutMeta(buf);
         const res = await mammoth.convertToHtml({ arrayBuffer: buf });
-        return paginateDocxHtml(res.value, file.name);
+        return paginateDocxHtml(res.value, file.name, docxMeta);
       }
       if (name.endsWith('.doc')) {
         throw new Error('Legacy binary .doc files are not supported in browser. Please save as .docx.');

@@ -421,6 +421,15 @@
     host.appendChild(card);
     document.body.appendChild(host);
 
+    await Promise.all(Array.from(ed.querySelectorAll('img')).map(img => new Promise(resolve => {
+      img.style.maxWidth = '100%';
+      img.style.height = 'auto';
+      if (img.complete && img.naturalWidth > 0) return resolve();
+      const done = () => resolve();
+      img.addEventListener('load', done, { once: true });
+      img.addEventListener('error', done, { once: true });
+      setTimeout(done, 1200);
+    })));
     await raf2();
 
     try {
