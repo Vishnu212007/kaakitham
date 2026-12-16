@@ -1,13 +1,24 @@
 # Kaakitham Remote MCP
 
-This optional service exposes two remote MCP tools for AI clients:
+This optional service exposes eight remote MCP tools for AI clients to generate, inspect, edit, export Kaakitham documents and presentations, and browse/search public web pages:
 
-- `create_or_revise_word_document` creates a `.docx` from ordered headings, paragraphs, and bullets.
-- `create_or_revise_powerpoint` creates a `.pptx` from slide titles, bullet points, and optional speaker notes.
+- `create_or_revise_word_document` creates a `.docx` from Markdown headings (`#`–`###`), paragraphs, bullet lists, callout blocks (`> [!NOTE]` / `> ...` / `:::callout`), and Markdown pipe tables (with automatic Tamil & Hindi Unicode font support), returning a download link (`DOWNLOAD_TTL_MINUTES`, default `60` minutes), a `documentId` for targeted revisions, and optional base64 payload. Revisions can replace the full Markdown body or apply targeted heading-section operations (`update`/`replace`, `insert`/`append`, `delete`/`remove`).
+- `create_or_revise_powerpoint` creates or revises a `.pptx` supporting curated themes, optional `accentColor` (and custom `themeColors`), rich layouts (including `title-and-bullets`, `key-takeaway`, and `callout`), two-column content, images, native charts, tables, slide transitions, speaker notes, and Tamil/Hindi fonts, while storing a `deckId` for follow-up edits (`slideOperations` / `slideEdits` allow revising, inserting, or deleting individual slides without resending the full `slides` array).
+- `read_presentation` reads a stored deck by `deckId` or parses an uploaded `pptxBase64` into structured JSON slides so an AI assistant can inspect and revise individual slides.
+- `edit_presentation_slide` replaces (`replace`/`update`), inserts (`insert_after`/`insert_at`/`insert`), deletes (`delete`), or updates notes (`update_notes`) on one slide in a stored presentation (`deckId`), without resending the full deck (with optional `accentColor`).
+- `regenerate_download_link` refreshes or extends the download link expiry for a `fileId`, `deckId`, or `documentId`.
+- `export_presentation_pdf` exports a stored presentation (`deckId`) or inline slides to a 16:9 PDF via `pdfkit`, preserving themes, layouts, tables, vector charts, images, and speaker notes.
+- `browse_web_page` fetches and cleans a public `http:`/`https:` web page (with strict SSRF & redirect protection, `8s` timeout, and `2 MB` size cap), returning title, headings, markdown, plain text, links, and images.
+- `search_web_online` queries Wikipedia OpenSearch and DuckDuckGo Instant Answer APIs (`8s` timeout) and returns structured search results.
 
-The AI client creates or revises the content and passes it to the tool for packaging. This service does not connect to an AI provider, need an OpenAI/Anthropic/Gemini API key, read the Kaakitham browser app, or change an open document. To revise a file, provide its relevant content to your AI client, ask for a complete revised version, then let the client export that result. Open the temporary download in Kaakitham to continue editing.
+## Presentation Capabilities
 
-Files are kept in process memory only and download links expire after 20 minutes. Service restarts clear outstanding links.
+- **Themes (`theme`)**: `kaakitham-indigo` (default), `midnight-slate`, `emerald-paper`, `warm-sunset`, `clean-light`, `corporate-navy`, plus top-level `accentColor` hex overrides, per-call `themeColors` overrides (`primary`, `background`, `surface`, `text`, `muted`, `accent`), and per-slide `background` hex overrides.
+- **Layouts (`layout`)**: `title`, `title-bullets`, `title-and-bullets`, `two-column` (`leftContent` / `rightContent`), `image-plus-text`, `table`, `chart`, `key-takeaway`, `callout`, `blank`.
+- **Transitions (`transition`)**: `none`, `fade`, `push`, `wipe`, `zoom`.
+- **Charts, Tables & Images**: Native bar, line, and pie charts; themed tables with headers and custom column widths; and images from `dataUrl`, `base64`, or SSRF-checked `http`/`https` URLs (5s timeout, 5 MB limit).
+- **Multilingual Scripts**: Detects Tamil (`\u0B80–\u0BFF`) and Hindi/Devanagari (`\u0900–\u097F`) text and applies `Noto Sans Tamil` / `Noto Sans Devanagari` font selections (or local TTF fonts when exporting PDF).
+- **Link Lifetime & Limits**: Generated files and stored documents/decks are held in process memory with a **60-minute default TTL** (configurable via `DOWNLOAD_TTL_MINUTES=1..10080`, default `60`). Per-call `ttlMinutes` overrides the default; legacy `ttlHours` (1–72) remains supported, and the old `FILE_TTL_HOURS` environment variable is honored when `DOWNLOAD_TTL_MINUTES` is unset. Responses include `downloadTtlMinutes` and the absolute `expiresAt`. Download links use the configured `PUBLIC_BASE_URL`; set `ALLOWED_HOSTS` when the service receives requests through another host. The server also enforces an `8 MB` MCP request limit and a `20 MB` maximum file size. Service restarts clear in-memory files.
 
 ## Run locally
 
@@ -17,34 +28,162 @@ Requires Node.js 20 or later.
 cd mcp-server
 npm install
 $env:PUBLIC_BASE_URL = "http://localhost:8787"
+$env:DOWNLOAD_TTL_MINUTES = "60"
 npm start
 ```
 
-The Streamable HTTP endpoint is `http://localhost:8787/mcp`; the health check is `http://localhost:8787/health`. Test the document builders with `npm test`.
+The Streamable HTTP endpoint is `http://localhost:8787/mcp`; the health check is `http://localhost:8787/health`. HTTP web proxy endpoints `GET/POST /api/browse` and `GET /api/search` (enforcing allowed hosts/origins, optional `MCP_ACCESS_TOKEN`, and rate limits) allow Kaakitham Studio's Online Browser to fetch and search web pages through the local MCP server. Test the document builders with `npm test`.
 
 ## Deploy
 
 Deploy this folder as a container or Node.js service on a host that provides public HTTPS. The included `Dockerfile` listens on the platform-provided `PORT` (default `8787`). Configure:
 
 - `PUBLIC_BASE_URL` to the service's public HTTPS origin, for example `https://kaakitham-mcp.example.com`.
+- `DOWNLOAD_TTL_MINUTES` to control default download link expiration (`1`–`10080`, default `60`). The legacy `FILE_TTL_HOURS` setting is used only when the new variable is unset.
 - `ALLOWED_HOSTS` to the exact public hostname if the host's forwarded `Host` header differs; comma-separated hostnames are supported.
 - Optionally, `MCP_ACCESS_TOKEN` to a long random bearer token. Clients that support static bearer authentication can send it as `Authorization: Bearer <token>`.
 
-The service does not implement OAuth. If a client requires OAuth, use a client configuration that permits no-auth for this low-risk document-generation service, or deploy behind an OAuth-capable gateway. Without `MCP_ACCESS_TOKEN`, anyone who can reach the endpoint can generate files. The service applies per-IP request limits, content limits, and temporary in-memory storage, but those are not a substitute for provider-level abuse controls.
+The service does not implement OAuth. If a client requires OAuth, use a client configuration that permits no-auth for this document-generation service, or deploy behind an OAuth-capable gateway. Without `MCP_ACCESS_TOKEN`, anyone who can reach the endpoint can generate files.
 
 ## Connect an AI client
 
-Configure a remote MCP connector with the deployed Streamable HTTP URL:
+Configure a remote MCP connector with the deployed Streamable HTTP URL (for example, `https://kaakitham.onrender.com/mcp` or your own `https://YOUR-SERVICE/mcp`):
 
-```text
-https://YOUR-SERVICE/mcp
+### Gemini
+1. Open **Connectors** and click **+ (Connect to an MCP server)**.
+2. Enter `https://kaakitham.onrender.com/mcp` and complete the connection.
+3. Prompt Gemini to use **Kaakitham Documents** to generate or revise a `.docx` or `.pptx` file.
+
+### Claude
+1. Go to **Settings → Plugins → Add custom connector**.
+2. Set the URL to `https://kaakitham.onrender.com/mcp`, name it `Kaakitham MCP` (no sign-in required), and click **Add**.
+3. Enable **Kaakitham MCP** in a new chat and prompt Claude to call `create_or_revise_word_document` or `create_or_revise_powerpoint`.
+
+### VS Code Copilot
+Add the HTTP server entry to `~/.copilot/mcp-config.json`:
+
+```json
+{
+  "mcpServers": {
+    "kaakitham": {
+      "type": "http",
+      "url": "https://kaakitham.onrender.com/mcp"
+    }
+  }
+}
 ```
-
-In Gemini, open **Settings → Gemini Apps Developer Mode**, create a custom app, and enter the HTTPS MCP URL. Gemini's current help lists a personal US Google account, age 18+, and History enabled as requirements; feature availability may change by account or region. This server is unauthenticated by default, so select a no-auth option if prompted. In ChatGPT, add the endpoint as a custom MCP server/plugin using its web settings, then enable the connector in a chat. In Claude, add it as a remote MCP connector where available. Follow each product's current connector and authentication requirements; availability can depend on plan, workspace policy, and client version. The user signs in to the AI product itself; the MCP endpoint is a separate tool service.
 
 Example requests:
 
-- “Use Kaakitham to create a Word report with a title, section headings, paragraphs, and a short bullet list.”
-- “Revise this presentation for executives, keep the same core points, add speaker notes, and export the complete updated PowerPoint.”
+- “Use Kaakitham to create a 4-slide `midnight-slate` presentation with a quarterly revenue bar chart and speaker notes.”
+- “Read deck `<deckId>`, update slide 2 with a two-column comparison table, and export both PPTX and PDF.”
+- “Update the speaker notes on slide 2 in deck `<deckId>` to `<notes>`.”
+- “Refresh the download link for deck `<deckId>` for 120 minutes.”
+- “Create a Word document with `documentId`, then append a paragraph to the `Overview` heading section.”
 
-The tools only receive the arguments the AI client sends. Review the content and the connected server's permissions before approving tool calls.
+## Example Tool Payloads
+
+### Word (`create_or_revise_word_document`) with tables, callouts, and targeted section edits
+
+Create a `.docx` containing headings, callouts, and a Markdown pipe table:
+
+```json
+{
+  "title": "Q3 Launch Readiness",
+  "content": "# Overview\n\nLaunch readiness checks passed across all core services.\n\n> [!NOTE] Regional rollout begins Monday at 09:00 UTC.\n\n## Service Status\n\n| Service | Owner | Status |\n| --- | --- | --- |\n| API Gateway | Platform | Ready |\n| PDF Exporter | Docs Team | Ready |"
+}
+```
+
+Revise an existing Word document (`documentId`) using `sectionOperations`:
+
+```json
+{
+  "documentId": "<documentId>",
+  "sectionOperations": [
+    {
+      "action": "insert",
+      "heading": "Overview",
+      "content": ":::callout\nMonitoring dashboards and alert routes are verified.\n:::"
+    },
+    {
+      "action": "update",
+      "heading": "Service Status",
+      "content": "| Service | Owner | Status |\n| --- | --- | --- |\n| API Gateway | Platform | Live |\n| PDF Exporter | Docs Team | Ready |"
+    }
+  ]
+}
+```
+
+### PowerPoint (`create_or_revise_powerpoint`) with layout hints, `accentColor`, and per-slide edits
+
+Create a `.pptx` with curated theme, custom `accentColor`, and structured layout hints:
+
+```json
+{
+  "title": "Kaakitham Roadmap",
+  "theme": "midnight-slate",
+  "accentColor": "#F97316",
+  "slides": [
+    {
+      "layout": "title",
+      "title": "Kaakitham Q4 Roadmap",
+      "subtitle": "Multilingual Docs & Remote MCP"
+    },
+    {
+      "layout": "title-and-bullets",
+      "title": "Core Priorities",
+      "bullets": [
+        "Rich Word tables and callout blocks",
+        "Deterministic per-slide revisions",
+        "16:9 PDF export fidelity"
+      ]
+    },
+    {
+      "layout": "key-takeaway",
+      "title": "Key Takeaway",
+      "takeaway": "AI clients can revise single slides or sections without regenerating whole files.",
+      "bullets": [
+        "Preserves existing slides and theme settings",
+        "Supports action aliases: update, insert, delete"
+      ]
+    },
+    {
+      "layout": "callout",
+      "title": "Rollout Note",
+      "callout": "Download links stay active for 60 minutes by default (DOWNLOAD_TTL_MINUTES=60)."
+    }
+  ]
+}
+```
+
+Revise individual slides in a stored deck (`deckId`) without resending all `slides`:
+
+```json
+{
+  "deckId": "<deckId>",
+  "accentColor": "#0EA5E9",
+  "slideOperations": [
+    {
+      "action": "update",
+      "slideNumber": 2,
+      "slide": {
+        "layout": "title-and-bullets",
+        "title": "Updated Priorities",
+        "bullets": [
+          "Markdown tables and callouts in Word",
+          "Partial slideOperations in PowerPoint"
+        ]
+      }
+    },
+    {
+      "action": "insert",
+      "slideNumber": 3,
+      "slide": {
+        "layout": "callout",
+        "title": "Security Reminder",
+        "callout": "Public HTTP URLs are SSRF-checked before media embedding."
+      }
+    }
+  ]
+}
+```

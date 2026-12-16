@@ -9,6 +9,7 @@ A local-first, zero-backend browser studio for **Word, PDF, PowerPoint & ZIP** w
 - **Word-Inspired Ribbon**: Home, Insert, Layout, Review, View, and **PDF Studio** tabs with point-based font sizing, scripts, case conversion, format painter, quick styles, interactive checklists, callout boxes, drop caps, page breaks, cover pages, date/time insertion, a table grid picker and table tools (header row, shading, borders, sort), symbols, page columns, spellcheck, word count & **Word Goal Tracker**, tracked changes with per-change review, **Document Preflight Check**, **Read Aloud**, **Document Outline** pane, print/web layouts, **Focus / Zen Mode**, ruler, and a synchronized zoom/status bar. Slide mode adapts the ribbon to keep presentation controls available.
 - **PowerPoint Pro**: Apply six slide layouts, choose fade/slide/zoom transitions for Presentation Mode, and save per-slide speaker notes for editing or presenting.
 - **AI Writing Studio**: Create Word drafts or PowerPoint decks, or preview revisions to the active page/slide using OpenAI, Google Gemini, or Claude. Bring your own provider API key; it remains in tab memory and is not saved. Requests go directly to the selected provider, may incur provider charges, and include only the selected page by default. You can opt to include the rest of the document, which uses more tokens. Review generated content before applying it. GitHub Copilot is not connected in the standalone browser app and requires a supported host integration.
+- **Online Browser & Web Clipper**: Search the web (Wikipedia & DuckDuckGo), read/clean public web pages, preview sites in a sandboxed frame, open remote `.pdf`/`.docx`/`.pptx`/`.txt`/`.md`/image URLs directly, and clip web content into Word documents, PowerPoint slides, or active-page excerpts (with optional local MCP `/api/browse` & `/api/search` proxy support).
 - **Adjustable Images**: Click or insert any image to reveal 8 resize handles (zoom-aware, aspect-preserving corners + edge resize), quick size presets (`25%`/`50%`/`75%`/`100%`), alignment/float wrap modes (Inline, Left, Center, Right, Float/Free Move drag), 90° rotation, opacity slider, rounded/border toggle, horizontal flip, replace, and delete.
 - **Interactive Forms & PDF Auto-Detect**: Insert draggable/resizable form controls (`Text Field`, `Checkbox`, `Radio Group`, `Dropdown`, `Date Field`) onto pages, auto-detect and fill AcroForm widget fields from uploaded PDFs with filled values preserved on PDF export, **Export Form Data (.json)**, and **Clear Form Values**.
 - **Annotations, Shapes & Reader Mode**: Add sticky-note comments with a comments counter, draggable/resizable SVG shapes (`Rectangle`, `Circle`, `Arrow`, `Line`) with stroke/fill colors, 1-click **Show/Hide Annotations** toggle, and a distraction-free **Reader Mode** (Single Page / Two-Page Spread).
@@ -29,13 +30,42 @@ Open **AI Studio** from the top toolbar or use **Ctrl+K → Open AI Writing Stud
 
 Keys are held in page memory only and are cleared when the page is reloaded; they are not written to local storage or sent to Kaakitham servers. Prompts and selected document text are sent directly to the provider you choose. Provider API access and charges are your responsibility. For lower token use, edit one page at a time; including every page is optional. Copilot is listed as unavailable because this standalone browser build has no supported Copilot host connection.
 
-## Remote AI Document Connector (MCP)
+## Remote MCP Server (AI Document Generation)
 
-The optional [`mcp-server/`](./mcp-server/) service exposes Kaakitham document tools to AI clients that support remote MCP. Sign in to the AI service as usual, connect it to your hosted MCP endpoint, and ask it to draft or revise Word or PowerPoint content. The AI generates the content; the connector packages it as a downloadable `.docx` or `.pptx`. Open the downloaded file in Kaakitham to continue editing.
+Kaakitham exposes an optional remote Model Context Protocol (MCP) service in [`mcp-server/`](./mcp-server/) (example hosted URL: `https://kaakitham.onrender.com/mcp`) with eight tools:
+- `create_or_revise_word_document` — creates `.docx` files (headings, bullets, callouts, tables) or revises individual sections by `documentId`, returning a temporary download link.
+- `create_or_revise_powerpoint` — creates `.pptx` decks (themes, `accentColor`, layouts, images, charts, tables, speaker notes) or updates individual slides by `deckId`, returning a temporary download link.
+- `read_presentation` & `edit_presentation_slide` — inspects an existing deck (`deckId` or `pptxBase64`) and updates, inserts, or deletes a single slide.
+- `export_presentation_pdf` & `regenerate_download_link` — exports a presentation to `.pdf` or refreshes a download link.
+- `browse_web_page` & `search_web_online` — fetches readable public web pages and searches online knowledge sources.
 
-The connector does **not** access or change a document already open in the browser. To revise an existing file, share the relevant content with your AI client first; that content is then handled under that provider's data policy. The connector itself does not call an AI provider, need provider API keys, or persist generated files: download links are held in memory and expire after 20 minutes.
+The connector does **not** access or change a document already open in the browser. To revise an existing file, share the relevant content or pass `documentId`/`deckId`/`pptxBase64` with your AI client first; that content is then handled under that provider's data policy. The connector itself does not call an AI provider, need provider API keys, or persist generated files permanently: download links are held in memory and expire after 60 minutes by default (configurable via `DOWNLOAD_TTL_MINUTES`).
 
-Deploy `mcp-server/` as a Node.js 20+ service with HTTPS, then configure the client with `https://YOUR-SERVICE/mcp`. See [`mcp-server/README.md`](./mcp-server/README.md) for deployment and connection steps. A public endpoint without `MCP_ACCESS_TOKEN` can be called by anyone who knows its URL; use a long random token where the client supports bearer authentication, and configure hosting-level rate limits. Gemini, ChatGPT, Claude, and other clients have different MCP availability and account requirements.
+### Gemini
+1. Open **Connectors** and click **+ (Connect to an MCP server)**.
+2. Enter `https://kaakitham.onrender.com/mcp` (or your own deployed `https://YOUR-SERVICE/mcp`) and complete the connection.
+3. Prompt Gemini to use **Kaakitham Documents** to generate or revise a `.docx` or `.pptx` file.
+
+### Claude
+1. Go to **Settings → Plugins → Add custom connector**.
+2. Set the URL to `https://kaakitham.onrender.com/mcp`, name it `Kaakitham MCP` (no sign-in required), and click **Add**.
+3. Enable **Kaakitham MCP** in a new chat and prompt Claude to call `create_or_revise_word_document` or `create_or_revise_powerpoint`.
+
+### VS Code Copilot
+Add the HTTP server entry to `~/.copilot/mcp-config.json`:
+
+```json
+{
+  "mcpServers": {
+    "kaakitham": {
+      "type": "http",
+      "url": "https://kaakitham.onrender.com/mcp"
+    }
+  }
+}
+```
+
+Deploy `mcp-server/` as a Node.js 20+ service with HTTPS, then configure the client with your endpoint. See [`mcp-server/README.md`](./mcp-server/README.md) for deployment, bearer auth (`MCP_ACCESS_TOKEN`), and payload examples. A public endpoint without `MCP_ACCESS_TOKEN` can be called by anyone who knows its URL; configure hosting-level rate limits as well. Gemini, ChatGPT, Claude, and VS Code Copilot have different MCP availability and account requirements.
 
 ## File Structure
 
@@ -59,7 +89,8 @@ kaakitham/
 ├── kaakitham-msppt.js          # PowerPoint Pro ribbon & slide workspace enhancements
 ├── kaakitham-word-ultra.js     # Word ruler, overflow, equations, footnotes & comments
 ├── kaakitham-ai-studio.js      # Bring-your-own-key AI drafting for Word and PowerPoint
-├── mcp-server/                 # Optional remote MCP service for AI document generation
+├── kaakitham-web-browser.js    # Online Browser, Web Search & Page Reader / Clipper
+├── mcp-server/                 # Optional remote MCP service for AI document generation & web browsing
 ├── favicon.svg                 # App SVG icon
 ├── manifest.json               # PWA web app manifest
 ├── sw.js                       # Service worker (cache-first local, network-first CDN)
