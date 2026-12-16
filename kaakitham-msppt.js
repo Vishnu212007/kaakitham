@@ -89,6 +89,13 @@
   let presenterPaused = false;
   let restoreRibbonAfterPresentation = false;
   let laserEnabled = false;
+  let penEnabled = false;
+  let penDrawing = false;
+  let blankMode = null;
+  let rehearseMode = false;
+  let rehearseSlideEnteredAt = 0;
+  let showGridlines = false;
+  let slidePictureInput = null;
   let lastRenderedSlide = null;
   let draggedSorterIndex = null;
 
@@ -365,6 +372,9 @@
     const slideGroup = group(panel, 'Slides');
     const newSlideLayout = select(slideGroup, 'New slide layout', LAYOUTS, 'content');
     button(slideGroup, 'New Slide', () => addSlide(newSlideLayout.value), 'Add a slide after the active slide');
+    button(slideGroup, 'Duplicate', duplicateActiveSlide, 'Duplicate the current slide');
+    const delSlideBtn = button(slideGroup, 'Delete', deleteActiveSlide, 'Delete the current slide');
+    delSlideBtn.classList.add('msppt-danger');
 
     const layoutGroup = group(panel, 'Layout');
     const currentLayout = select(layoutGroup, 'Current slide layout', LAYOUTS, 'content');
@@ -372,17 +382,35 @@
     currentLayout.addEventListener('change', () => applyLayout(currentLayout.value, true));
     button(layoutGroup, 'Reset Slide', () => applyLayout(currentLayout.value, false), 'Restore this slide layout');
 
-    const format = group(panel, 'Text');
+    const format = group(panel, 'Font');
+    const fontFamily = select(format, 'Font family', [
+      ['Inter,system-ui,sans-serif', 'Aptos / Inter'],
+      ['Calibri,sans-serif', 'Calibri'],
+      ['Georgia,serif', 'Georgia'],
+      ['"Courier New",monospace', 'Courier New'],
+      ['"Noto Sans Tamil",Inter,sans-serif', 'Noto Sans Tamil']
+    ], 'Inter,system-ui,sans-serif');
+    fontFamily.addEventListener('change', () => {
+      if (typeof restoreSavedSelection === 'function') restoreSavedSelection();
+      document.execCommand('fontName', false, fontFamily.value);
+      if (typeof saveCurrentSelection === 'function') saveCurrentSelection();
+    });
     [
-      ['Bold', 'bold'],
-      ['Italic', 'italic'],
-      ['Underline', 'underline']
-    ].forEach(([label, command]) => {
-      button(format, label, () => {
+      ['B', 'bold', 'Bold'],
+      ['I', 'italic', 'Italic'],
+      ['U', 'underline', 'Underline'],
+      ['S', 'strikeThrough', 'Strikethrough']
+    ].forEach(([label, command, desc]) => {
+      const btn = button(format, label, () => {
         if (typeof restoreSavedSelection === 'function') restoreSavedSelection();
         document.execCommand(command, false);
         if (typeof saveCurrentSelection === 'function') saveCurrentSelection();
-      }, `${label} selected slide text`);
+      }, `${desc} selected slide text`);
+      btn.style.minWidth = '28px';
+      btn.style.fontWeight = command === 'bold' ? '700' : '600';
+      if (command === 'italic') btn.style.fontStyle = 'italic';
+      if (command === 'underline') btn.style.textDecoration = 'underline';
+      if (command === 'strikeThrough') btn.style.textDecoration = 'line-through';
     });
     const size = textInput(format, 'Font size in points', '24', 'number');
     size.min = '8';
@@ -405,6 +433,28 @@
     color.addEventListener('input', () => {
       if (typeof restoreSavedSelection === 'function') restoreSavedSelection();
       document.execCommand('foreColor', false, color.value);
+    });
+    const hilite = textInput(format, 'Highlight color', '#fef08a', 'color');
+    hilite.addEventListener('input', () => {
+      if (typeof restoreSavedSelection === 'function') restoreSavedSelection();
+      if (!document.execCommand('hiliteColor', false, hilite.value)) {
+        document.execCommand('backColor', false, hilite.value);
+      }
+    });
+
+    const paraGroup = group(panel, 'Paragraph');
+    [
+      ['• Bullets', 'insertUnorderedList', 'Toggle bulleted list'],
+      ['1. List', 'insertOrderedList', 'Toggle numbered list'],
+      ['Left', 'justifyLeft', 'Align Left'],
+      ['Center', 'justifyCenter', 'Align Center'],
+      ['Right', 'justifyRight', 'Align Right']
+    ].forEach(([label, command, desc]) => {
+      button(paraGroup, label, () => {
+        if (typeof restoreSavedSelection === 'function') restoreSavedSelection();
+        document.execCommand(command, false);
+        if (typeof saveCurrentSelection === 'function') saveCurrentSelection();
+      }, desc);
     });
   }
 
@@ -442,15 +492,34 @@
     });
     shapePopover = createShapePopover();
     objectGroup.appendChild(shapePopover);
+    button(objectGroup, 'Text Box', insertFloatingTextBox, 'Insert a draggable text box onto this slide');
+    button(objectGroup, 'Picture', () => slidePictureInput && slidePictureInput.click(), 'Insert an image file onto this slide');
+    slidePictureInput = document.createElement('input');
+    slidePictureInput.type = 'file';
+    slidePictureInput.accept = 'image/*';
+    slidePictureInput.hidden = true;
+    slidePictureInput.addEventListener('change', () => {
+      const file = slidePictureInput.files && slidePictureInput.files[0];
+      slidePictureInput.value = '';
+      if (file) readSlidePictureFile(file);
+    });
+    panel.appendChild(slidePictureInput);
     button(objectGroup, 'Chart', openChartModal, 'Create a bar, line, or pie chart');
     button(objectGroup, 'SmartArt', openSmartArtModal, 'Insert a Process or Timeline SmartArt graphic');
     button(objectGroup, 'Table', insertStyledSlideTable, 'Insert a styled data table');
 
     const arrange = group(panel, 'Arrange');
-    button(arrange, 'Bring Forward', () => changeZOrder(1));
-    button(arrange, 'Send Backward', () => changeZOrder(-1));
-    button(arrange, 'Center Horizontally', () => alignSelected('horizontal'));
-    button(arrange, 'Center Vertically', () => alignSelected('vertical'));
+    button(arrange, 'Forward', () => changeZOrder(1), 'Bring selected object forward');
+    button(arrange, 'Backward', () => changeZOrder(-1), 'Send selected object backward');
+    button(arrange, 'Align L', () => alignSelected('left'), 'Align object left');
+    button(arrange, 'Center H', () => alignSelected('horizontal'), 'Center horizontally on slide');
+    button(arrange, 'Align R', () => alignSelected('right'), 'Align object right');
+    button(arrange, 'Align T', () => alignSelected('top'), 'Align object top');
+    button(arrange, 'Center V', () => alignSelected('vertical'), 'Center vertically on slide');
+    button(arrange, 'Align B', () => alignSelected('bottom'), 'Align object bottom');
+    button(arrange, 'Duplicate', duplicateSelectedObject, 'Duplicate selected floating object');
+    const delObj = button(arrange, 'Delete', deleteSelectedObject, 'Delete selected floating object');
+    delObj.classList.add('msppt-danger');
   }
 
   function buildDesignPanel() {
@@ -504,9 +573,11 @@
     const sizeButton = button(sizeGroup, '16:9 Widescreen', toggleSlideSize);
     sizeButton.id = 'mspptSlideSize';
 
-    const masterGroup = group(panel, 'Master');
+    const masterGroup = group(panel, 'Master & Guides');
     const masterBtn = button(masterGroup, 'Slide Master', openMasterModal, 'Configure global theme, accent, footer, and slide numbers');
     masterBtn.id = 'mspptSlideMaster';
+    const gridBtn = button(masterGroup, 'Gridlines', toggleSlideGridlines, 'Show/hide alignment gridlines on slides');
+    gridBtn.id = 'mspptGridToggle';
   }
 
   function buildTransitionsPanel() {
@@ -659,12 +730,16 @@
 
   function buildSlideShowPanel() {
     const panel = panels['Slide Show'];
-    const play = group(panel, 'Play');
-    button(play, 'Play from Start (F5)', startFromStart);
-    button(play, 'Play from Current (Shift+F5)', startFromCurrent);
-    const view = group(panel, 'View');
+    const play = group(panel, 'Start Slide Show');
+    button(play, 'From Beginning (F5)', startFromStart);
+    button(play, 'From Current (Shift+F5)', startFromCurrent);
+    const rehearse = button(play, 'Rehearse Timings', startRehearseTimings, 'Practice presentation and record auto-advance seconds per slide');
+    rehearse.id = 'mspptRehearseBtn';
+    const view = group(panel, 'Setup & Monitors');
     const presenter = button(view, 'Presenter View', togglePresenterView);
     presenter.id = 'mspptPresenterRibbonToggle';
+    const hideBtn = button(view, 'Hide Slide', toggleHideCurrentSlide, 'Skip/include current slide in Slide Show');
+    hideBtn.id = 'mspptHideSlideBtn';
     button(view, 'Slide Sorter', openSorter);
   }
 
@@ -822,6 +897,14 @@
     }
     if (advToggle) advToggle.checked = advVal > 0;
     if (advSecs && advVal > 0) advSecs.value = String(advVal);
+    const hideBtn = $('mspptHideSlideBtn');
+    if (hideBtn) {
+      const isHidden = !!(page && page.hiddenSlide);
+      hideBtn.classList.toggle('active', isHidden);
+      hideBtn.textContent = isHidden ? 'Unhide Slide' : 'Hide Slide';
+    }
+    const gridBtn = $('mspptGridToggle');
+    if (gridBtn) gridBtn.classList.toggle('active', showGridlines);
     if (size) size.textContent = page && page.slideSize === 'standard' ? '4:3 Standard' : '16:9 Widescreen';
     document.querySelectorAll('.msppt-theme-choice').forEach(choice => {
       choice.classList.toggle('active', !!page && choice.dataset.theme === page.theme);
@@ -1117,14 +1200,18 @@
     if (!card) return;
     if (selectedObject.boxData) {
       const dimensions = slideDimensions(currentPage());
-      const size = axis === 'horizontal' ? element.offsetWidth : element.offsetHeight;
-      if (axis === 'horizontal') {
-        selectedObject.boxData.left = Math.round((dimensions.width - size) / 2);
-        element.style.left = `${selectedObject.boxData.left}px`;
-      } else {
-        selectedObject.boxData.top = Math.round((dimensions.height - size) / 2);
-        element.style.top = `${selectedObject.boxData.top}px`;
-      }
+      const box = selectedObject.boxData;
+      const w = element.offsetWidth || box.width || 160;
+      const h = element.offsetHeight || box.height || 80;
+      const margin = 24;
+      if (axis === 'left') box.left = margin;
+      else if (axis === 'right') box.left = Math.max(margin, dimensions.width - w - margin);
+      else if (axis === 'horizontal') box.left = Math.round((dimensions.width - w) / 2);
+      else if (axis === 'top') box.top = margin;
+      else if (axis === 'bottom') box.top = Math.max(margin, dimensions.height - h - margin);
+      else if (axis === 'vertical') box.top = Math.round((dimensions.height - h) / 2);
+      element.style.left = `${box.left}px`;
+      element.style.top = `${box.top}px`;
       pushHistorySnapshot();
       if (typeof scheduleAutosave === 'function') scheduleAutosave();
       return;
@@ -1134,11 +1221,155 @@
     if (axis === 'horizontal') {
       element.style.marginLeft = 'auto';
       element.style.marginRight = 'auto';
-    } else {
+    } else if (axis === 'left' || axis === 'right') {
+      element.style.textAlign = axis;
+    } else if (axis === 'vertical') {
       element.style.transform = 'translateY(50%)';
     }
     const editor = element.closest('.page-editable');
     if (editor) editor.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  function duplicateActiveSlide() {
+    if (!Array.isArray(pages) || !isSlidePage(currentPage())) return notify('Select a slide first');
+    if (typeof duplicatePage === 'function') {
+      duplicatePage(activePageIndex);
+      notify('Slide duplicated');
+    }
+  }
+
+  function deleteActiveSlide() {
+    if (!Array.isArray(pages) || !isSlidePage(currentPage())) return notify('Select a slide first');
+    if (pages.filter(isSlidePage).length <= 1) return notify('Presentation must keep at least 1 slide');
+    if (typeof deletePage === 'function') {
+      deletePage(activePageIndex);
+      notify('Slide deleted');
+    }
+  }
+
+  function insertFloatingTextBox() {
+    const page = currentPage();
+    if (!isSlidePage(page)) return notify('Select a slide first');
+    if (!Array.isArray(page.boxes)) page.boxes = [];
+    const dimensions = slideDimensions(page);
+    const offset = (page.boxes.length % 5) * 18;
+    const boxData = {
+      id: `msppt-box-${Date.now().toString(36)}`,
+      kind: 'textbox',
+      left: Math.round((dimensions.width - 280) / 2) + offset,
+      top: Math.round((dimensions.height - 96) / 2) + offset,
+      width: 280,
+      height: 96,
+      html: '<p>Double-click or edit text</p>',
+      zIndex: 25 + page.boxes.length
+    };
+    page.boxes.push(boxData);
+    commitDocument(true);
+    selectBoxById(boxData.id);
+    notify('Text box inserted');
+  }
+
+  function readSlidePictureFile(file) {
+    if (!file || !file.type || !file.type.startsWith('image/')) return notify('Select an image file');
+    const reader = new FileReader();
+    reader.onload = () => {
+      const page = currentPage();
+      if (!isSlidePage(page)) return;
+      const editor = document.querySelectorAll('#pagesWrapper .page-editable')[activePageIndex];
+      if (!editor) return notify('Open slide in Editor view first');
+      const img = document.createElement('img');
+      img.src = String(reader.result || '');
+      img.alt = file.name || 'Slide picture';
+      img.style.maxWidth = '420px';
+      img.style.maxHeight = '280px';
+      img.style.borderRadius = '8px';
+      img.style.margin = '8px auto';
+      img.style.display = 'block';
+      editor.appendChild(img);
+      page.html = editor.innerHTML;
+      commitDocument(false);
+      notify('Picture inserted onto slide');
+    };
+    reader.onerror = () => notify('Could not read image file');
+    reader.readAsDataURL(file);
+  }
+
+  function duplicateSelectedObject() {
+    const page = currentPage();
+    if (!isSlidePage(page) || !selectedObject || !selectedObject.boxData) {
+      return notify('Select a floating shape, chart, SmartArt, or text box first');
+    }
+    const copy = {
+      ...selectedObject.boxData,
+      id: `msppt-copy-${Date.now().toString(36)}`,
+      left: (Number(selectedObject.boxData.left) || 40) + 22,
+      top: (Number(selectedObject.boxData.top) || 40) + 22,
+      zIndex: (Number(selectedObject.boxData.zIndex) || 20) + 1
+    };
+    if (copy.chart) copy.chart = JSON.parse(JSON.stringify(copy.chart));
+    if (copy.smartart) copy.smartart = JSON.parse(JSON.stringify(copy.smartart));
+    page.boxes.push(copy);
+    commitDocument(true);
+    selectBoxById(copy.id);
+    notify('Slide object duplicated');
+  }
+
+  function deleteSelectedObject() {
+    const page = currentPage();
+    if (!isSlidePage(page) || !selectedObject) return notify('Select a slide object first');
+    if (selectedObject.boxData && Array.isArray(page.boxes)) {
+      const idx = page.boxes.indexOf(selectedObject.boxData);
+      if (idx >= 0) {
+        page.boxes.splice(idx, 1);
+        selectedObject = null;
+        commitDocument(true);
+        notify('Slide object deleted');
+        return;
+      }
+    }
+    if (selectedObject.element && selectedObject.element.isConnected) {
+      const editor = selectedObject.element.closest('.page-editable');
+      selectedObject.element.remove();
+      selectedObject = null;
+      if (editor && pages[activePageIndex]) {
+        pages[activePageIndex].html = editor.innerHTML;
+        commitDocument(false);
+      }
+      notify('Element removed');
+    }
+  }
+
+  function toggleSlideGridlines() {
+    showGridlines = !showGridlines;
+    document.body.classList.toggle('msppt-show-grid', showGridlines);
+    updateRibbonState();
+    notify(showGridlines ? 'Slide gridlines shown' : 'Slide gridlines hidden');
+  }
+
+  function toggleHideCurrentSlide() {
+    const page = currentPage();
+    if (!isSlidePage(page)) return notify('Select a slide first');
+    page.hiddenSlide = !page.hiddenSlide;
+    commitDocument(true);
+    notify(page.hiddenSlide ? 'Slide hidden from Slide Show' : 'Slide included in Slide Show');
+  }
+
+  function startRehearseTimings() {
+    const indices = slideShowIndices();
+    if (!indices.length) return notify('Open a presentation with visible slides first');
+    rehearseMode = true;
+    rehearseSlideEnteredAt = performance.now();
+    presentationSlides = indices;
+    if (!presenterView) togglePresenterView();
+    startShowAt(indices[0]);
+    notify('Rehearse Timings started — advance slides to record timing');
+  }
+
+  function recordRehearseDurationForCurrentSlide() {
+    if (!rehearseMode || !pages[presentIndex]) return;
+    const elapsedSec = Math.max(1, Math.round((performance.now() - rehearseSlideEnteredAt) / 1000));
+    pages[presentIndex].advanceAfter = elapsedSec;
+    rehearseSlideEnteredAt = performance.now();
   }
 
   function setSlideAnimation(value) {
@@ -1855,19 +2086,39 @@
     side.innerHTML = [
       '<section class="msppt-presenter-next"><h2>Next Slide</h2><div id="mspptNextPreview"></div></section>',
       '<section class="msppt-presenter-notes-section"><h2>Speaker Notes</h2><div id="mspptPresenterNotes" class="msppt-presenter-notes"></div></section>',
-      '<section class="msppt-presenter-timer-section"><h2>Elapsed</h2><output id="mspptTimer">00:00</output><div class="msppt-presenter-actions"><button type="button" class="btn btn-sm" id="mspptTimerPause">Pause</button><button type="button" class="btn btn-sm" id="mspptTimerReset">Reset</button><button type="button" class="btn btn-sm" id="mspptLaserToggle" aria-pressed="false">Laser Pointer</button></div></section>'
+      '<section class="msppt-presenter-timer-section"><h2>Elapsed</h2><output id="mspptTimer">00:00</output><div class="msppt-presenter-actions"><button type="button" class="btn btn-sm" id="mspptTimerPause">Pause</button><button type="button" class="btn btn-sm" id="mspptTimerReset">Reset</button><button type="button" class="btn btn-sm" id="mspptLaserToggle" aria-pressed="false">Laser</button><button type="button" class="btn btn-sm" id="mspptPenToggle" aria-pressed="false">Pen</button><button type="button" class="btn btn-sm" id="mspptPenClear">Clear Ink</button><button type="button" class="btn btn-sm" id="mspptBlackScreenBtn" aria-pressed="false">Black (B)</button><button type="button" class="btn btn-sm" id="mspptWhiteScreenBtn" aria-pressed="false">White (W)</button></div></section>'
     ].join('');
     overlay.appendChild(side);
     $('mspptTimerPause').addEventListener('click', toggleTimerPause);
     $('mspptTimerReset').addEventListener('click', resetTimer);
     $('mspptLaserToggle').addEventListener('click', toggleLaser);
+    $('mspptPenToggle').addEventListener('click', toggleShowPen);
+    $('mspptPenClear').addEventListener('click', clearShowInk);
+    $('mspptBlackScreenBtn').addEventListener('click', () => toggleScreenBlank('black'));
+    $('mspptWhiteScreenBtn').addEventListener('click', () => toggleScreenBlank('white'));
     const laser = document.createElement('div');
     laser.id = 'mspptLaserDot';
     laser.className = 'msppt-laser-dot';
     laser.hidden = true;
     overlay.appendChild(laser);
+
+    const blankCurtain = document.createElement('div');
+    blankCurtain.id = 'mspptBlankCurtain';
+    blankCurtain.className = 'msppt-blank-curtain';
+    blankCurtain.hidden = true;
+    blankCurtain.addEventListener('click', () => toggleScreenBlank(null));
+    overlay.appendChild(blankCurtain);
+
+    const penCanvas = document.createElement('canvas');
+    penCanvas.id = 'mspptShowInkCanvas';
+    penCanvas.className = 'msppt-show-ink-canvas';
+    penCanvas.hidden = true;
+    $('presentStage').appendChild(penCanvas);
+    bindShowInkCanvas(penCanvas);
+
     $('presentStage').addEventListener('mousemove', moveLaser);
     $('presentStage').addEventListener('click', event => {
+      if (penEnabled) return;
       if (event.target.closest('.present-controls') || event.target.closest('#mspptPresenterPanel')) return;
       window.presentStep(1);
     });
@@ -1917,11 +2168,23 @@
   }
 
   function stopShow() {
+    if (rehearseMode) {
+      recordRehearseDurationForCurrentSlide();
+      rehearseMode = false;
+      commitDocument(false);
+      notify('Rehearsed slide timings saved');
+    }
     clearInterval(presenterTimer);
     clearTimeout(autoAdvanceTimer);
     autoAdvanceTimer = null;
     presenterTimer = null;
     presenterPaused = false;
+    penEnabled = false;
+    blankMode = null;
+    const curtain = $('mspptBlankCurtain');
+    if (curtain) curtain.hidden = true;
+    const ink = $('mspptShowInkCanvas');
+    if (ink) ink.hidden = true;
     const overlay = $('presentOverlay');
     if (overlay) overlay.classList.remove('msppt-presenter-view');
     presenterView = false;
@@ -1957,9 +2220,14 @@
     }
     const position = presentationSlides.indexOf(presentIndex);
     const nextPosition = position + (direction < 0 ? -1 : 1);
-    if (nextPosition < 0 || nextPosition >= presentationSlides.length) return;
+    if (nextPosition < 0 || nextPosition >= presentationSlides.length) {
+      if (rehearseMode && direction > 0) stopShow();
+      return;
+    }
+    if (rehearseMode && direction > 0) recordRehearseDurationForCurrentSlide();
     presentIndex = presentationSlides[nextPosition];
     animationStep = 0;
+    clearShowInk();
     window.renderPresentSlide();
   }
 
@@ -2103,6 +2371,7 @@
 
   function toggleLaser() {
     laserEnabled = !laserEnabled;
+    if (laserEnabled && penEnabled) toggleShowPen();
     const buttonElement = $('mspptLaserToggle');
     const dot = $('mspptLaserDot');
     if (buttonElement) {
@@ -2110,6 +2379,95 @@
       buttonElement.setAttribute('aria-pressed', String(laserEnabled));
     }
     if (dot) dot.hidden = !laserEnabled;
+  }
+
+  function toggleShowPen() {
+    penEnabled = !penEnabled;
+    if (penEnabled && laserEnabled) toggleLaser();
+    const btn = $('mspptPenToggle');
+    const canvas = $('mspptShowInkCanvas');
+    if (btn) {
+      btn.classList.toggle('active', penEnabled);
+      btn.setAttribute('aria-pressed', String(penEnabled));
+    }
+    if (canvas) {
+      canvas.hidden = !penEnabled && !canvas.dataset.hasInk;
+      canvas.style.pointerEvents = penEnabled ? 'auto' : 'none';
+      resizeShowInkCanvas(canvas);
+    }
+  }
+
+  function resizeShowInkCanvas(canvas) {
+    const stage = $('presentStage');
+    if (!canvas || !stage) return;
+    const w = Math.max(1, stage.clientWidth);
+    const h = Math.max(1, stage.clientHeight);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+  }
+
+  function bindShowInkCanvas(canvas) {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    let lastPt = null;
+    const pt = e => {
+      const r = canvas.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    canvas.addEventListener('pointerdown', e => {
+      if (!penEnabled) return;
+      e.stopPropagation();
+      resizeShowInkCanvas(canvas);
+      penDrawing = true;
+      lastPt = pt(e);
+      canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (!penDrawing || !lastPt) return;
+      const next = pt(e);
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(lastPt.x, lastPt.y);
+      ctx.lineTo(next.x, next.y);
+      ctx.stroke();
+      canvas.dataset.hasInk = '1';
+      lastPt = next;
+    });
+    canvas.addEventListener('pointerup', () => { penDrawing = false; lastPt = null; });
+    canvas.addEventListener('pointercancel', () => { penDrawing = false; lastPt = null; });
+  }
+
+  function clearShowInk() {
+    const canvas = $('mspptShowInkCanvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    delete canvas.dataset.hasInk;
+    if (!penEnabled) canvas.hidden = true;
+  }
+
+  function toggleScreenBlank(mode) {
+    blankMode = blankMode === mode ? null : mode;
+    const curtain = $('mspptBlankCurtain');
+    if (curtain) {
+      curtain.hidden = !blankMode;
+      curtain.style.background = blankMode === 'white' ? '#ffffff' : '#020617';
+      curtain.style.color = blankMode === 'white' ? '#334155' : '#94a3b8';
+    }
+    const bBtn = $('mspptBlackScreenBtn');
+    const wBtn = $('mspptWhiteScreenBtn');
+    if (bBtn) {
+      bBtn.classList.toggle('active', blankMode === 'black');
+      bBtn.setAttribute('aria-pressed', String(blankMode === 'black'));
+    }
+    if (wBtn) {
+      wBtn.classList.toggle('active', blankMode === 'white');
+      wBtn.setAttribute('aria-pressed', String(blankMode === 'white'));
+    }
   }
 
   function moveLaser(event) {
@@ -2136,6 +2494,10 @@
       const content = element.querySelector('.floating-box-content');
       if (box.kind === 'chart' && box.chart && content) {
         content.innerHTML = chartDataToSvg(box.chart);
+        content.classList.add('msppt-chart-content');
+      }
+      if (box.kind === 'smartart' && box.smartart && content) {
+        content.innerHTML = smartArtToSvg(box.smartart);
         content.classList.add('msppt-chart-content');
       }
       if (box.kind === 'shape') {
@@ -2281,6 +2643,10 @@
       '.present-overlay.msppt-presenter-view .msppt-presenter-panel{display:flex;position:relative;inset:auto;grid-column:2;grid-row:1;width:100%;max-height:100%;}',
       '.msppt-laser-dot{position:fixed;z-index:2500;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#ef4444;box-shadow:0 0 0 3px rgba(239,68,68,.22),0 0 14px rgba(239,68,68,.8);pointer-events:none;}',
       '.msppt-laser-dot[hidden]{display:none!important;}',
+      '.msppt-show-ink-canvas{position:absolute;inset:0;width:100%;height:100%;z-index:45;cursor:crosshair;}',
+      '.msppt-blank-curtain{position:fixed;inset:0;z-index:2480;display:grid;place-items:center;font:600 .9rem Inter,system-ui,sans-serif;cursor:pointer;}',
+      '.msppt-blank-curtain[hidden]{display:none!important;}',
+      'body.msppt-show-grid .doc-page.ppt-slide{background-image:linear-gradient(to right,rgba(79,70,229,.09) 1px,transparent 1px),linear-gradient(to bottom,rgba(79,70,229,.09) 1px,transparent 1px)!important;background-size:48px 48px!important;}',
       'body.msppt-active #mswTabs,body.msppt-active #editRibbon{display:none!important;}body.msppt-active .msppt-ribbon{display:flex;}',
       '@media(max-width:900px){.msppt-panel{gap:4px;padding:6px 8px;}.msppt-group{gap:4px;padding:0 6px;}.msppt-theme-choice{padding:3px;}.msppt-theme-choice>span:last-child{display:none;}}',
       '@media(max-width:700px){.msppt-tabs{padding:0 7px;}.msppt-tab{padding:0 10px;font-size:.7rem;}.msppt-panel{max-height:100px;}.msppt-group{max-width:100%;}.msppt-popover{position:fixed;top:130px;left:8px;right:8px;max-width:calc(100vw - 16px);}.msppt-notes-drawer{width:100%;margin:8px auto 16px;}',
@@ -2297,12 +2663,19 @@
       if (typeof paletteItems === 'undefined' || !Array.isArray(paletteItems)) return;
       [
         { label: 'Slide Sorter', run: openSorter },
+        { label: 'Duplicate Slide', run: duplicateActiveSlide },
+        { label: 'Delete Slide', run: deleteActiveSlide },
+        { label: 'Hide / Unhide Current Slide', run: toggleHideCurrentSlide },
+        { label: 'Rehearse Slide Timings', run: startRehearseTimings },
+        { label: 'Toggle Slide Gridlines', run: toggleSlideGridlines },
         { label: 'Slide Master Settings', run: openMasterModal },
         { label: 'Preview Slide Transition', run: previewSlideTransition },
         { label: 'Apply Transition to All Slides', run: applyTransitionToAll },
         { label: 'Preview Slide Animation', run: previewSlideAnimations },
         { label: 'Toggle Stagger Bullets', run: () => setSlideStagger(!(currentPage() && currentPage().staggerBullets)) },
         { label: 'Presenter View', run: startPresenterView },
+        { label: 'Insert Slide Text Box', run: insertFloatingTextBox },
+        { label: 'Insert Slide Picture', run: () => slidePictureInput && slidePictureInput.click() },
         { label: 'Insert Shape', run: openShapePopover },
         { label: 'Insert Chart', run: openChartModal },
         { label: 'Insert SmartArt Diagram', run: openSmartArtModal },
@@ -2359,6 +2732,17 @@
         event.stopImmediatePropagation();
         if (event.shiftKey) startFromCurrent();
         else startFromStart();
+        return;
+      }
+      const overlay = $('presentOverlay');
+      if (overlay && overlay.classList.contains('open')) {
+        if (event.key === 'b' || event.key === 'B') {
+          event.preventDefault();
+          toggleScreenBlank('black');
+        } else if (event.key === 'w' || event.key === 'W') {
+          event.preventDefault();
+          toggleScreenBlank('white');
+        }
       }
     }, true);
   }
