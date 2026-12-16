@@ -731,27 +731,43 @@
 
     if (box.kind === 'shape') {
       const shapes = pptx.ShapeType || {};
-      const typeByName = {
-        rectangle: shapes.rect || 'rect',
-        'rounded-card': shapes.roundRect || shapes.roundRect1 || 'roundRect',
-        circle: shapes.ellipse || 'ellipse',
-        'arrow-right': shapes.rightArrow || 'rightArrow',
-        callout: shapes.wedgeRoundRectCallout || shapes.wedgeRectCallout || shapes.roundRect || 'roundRect',
-        divider: shapes.line || 'line'
-      };
-      const shapeType = typeByName[box.shapeType] || shapes.rect || 'rect';
-      const fill = normalizedColor(box.fill, 'EEF2FF');
-      const line = normalizedColor(box.border, '4F46E5');
-      const isDivider = box.shapeType === 'divider';
-      slide.addShape(shapeType, {
-        x,
-        y,
-        w,
-        h: isDivider ? 0 : h,
-        fill: { color: fill, transparency: isDivider ? 100 : 0 },
-        line: { color: line, width: isDivider ? 2 : 1.2, transparency: isDivider ? 0 : 0 }
-      });
+      if (box.shapeType === 'merged' && box.mergedSvg) {
+        const data = await svgToPngData(box.mergedSvg, 1200, Math.max(400, Math.round(1200 * h / w)));
+        slide.addImage({ data, x, y, w, h });
+      } else if (box.shapeType === 'semi-circle' && window.KaakithamMsPpt && typeof window.KaakithamMsPpt.renderVectorShapeSvg === 'function') {
+        const svg = window.KaakithamMsPpt.renderVectorShapeSvg(box);
+        const data = await svgToPngData(svg, 1200, Math.max(400, Math.round(1200 * h / w)));
+        slide.addImage({ data, x, y, w, h });
+      } else {
+        const typeByName = {
+          rectangle: shapes.rect || 'rect',
+          'rounded-card': shapes.roundRect || shapes.roundRect1 || 'roundRect',
+          circle: shapes.ellipse || 'ellipse',
+          triangle: shapes.triangle || 'triangle',
+          diamond: shapes.diamond || 'diamond',
+          pentagon: shapes.pentagon || 'pentagon',
+          hexagon: shapes.hexagon || 'hexagon',
+          star: shapes.star5 || 'star5',
+          plus: shapes.mathPlus || shapes.plus || 'mathPlus',
+          'arrow-right': shapes.rightArrow || 'rightArrow',
+          callout: shapes.wedgeRoundRectCallout || shapes.wedgeRectCallout || shapes.roundRect || 'roundRect',
+          divider: shapes.line || 'line'
+        };
+        const shapeType = typeByName[box.shapeType] || shapes.rect || 'rect';
+        const fill = normalizedColor(box.fill, 'EEF2FF');
+        const line = normalizedColor(box.border, '4F46E5');
+        const isDivider = box.shapeType === 'divider';
+        slide.addShape(shapeType, {
+          x,
+          y,
+          w,
+          h: isDivider ? 0 : h,
+          fill: { color: fill, transparency: isDivider ? 100 : 0 },
+          line: { color: line, width: isDivider ? 2 : 1.2, transparency: isDivider ? 0 : 0 }
+        });
+      }
       const text = boxHtmlText(box.html);
+      const isDivider = box.shapeType === 'divider';
       if (text && !isDivider) {
         slide.addText(text, {
           x: x + 0.08,

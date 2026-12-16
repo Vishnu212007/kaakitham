@@ -23,9 +23,16 @@
   const SHAPES = [
     ['rectangle', 'Rectangle'],
     ['rounded-card', 'Rounded Card'],
-    ['circle', 'Circle'],
+    ['circle', 'Circle / Oval'],
+    ['semi-circle', 'Semi-Circle'],
+    ['triangle', 'Triangle'],
+    ['diamond', 'Diamond'],
+    ['pentagon', 'Pentagon'],
+    ['hexagon', 'Hexagon'],
+    ['star', 'Star (5-Pt)'],
+    ['plus', 'Plus / Cross'],
     ['arrow-right', 'Arrow Right'],
-    ['callout', 'Callout Bubble'],
+    ['callout', 'Callout'],
     ['divider', 'Divider Line']
   ];
   const SLIDE_ANIMATIONS = [
@@ -69,7 +76,9 @@
   let tabButtons = {};
   let panels = {};
   let selectedObject = null;
+  let selectedBoxes = [];
   let shapePopover;
+  let mergePopover;
   let chartModal;
   let smartArtModal;
   let masterModal;
@@ -467,7 +476,7 @@
     const border = textInput(colors, 'Shape border color', '#4f46e5', 'color');
     const text = textInput(colors, 'Shape text', 'Text');
     const list = document.createElement('div');
-    list.className = 'msppt-shape-grid';
+    list.className = 'msppt-shape-grid msppt-shape-grid-3';
     SHAPES.forEach(([type, label]) => {
       const choice = document.createElement('button');
       choice.type = 'button';
@@ -480,18 +489,65 @@
     return popover;
   }
 
+  function createMergePopover() {
+    const popover = document.createElement('div');
+    popover.className = 'msppt-popover msppt-merge-popover';
+    popover.hidden = true;
+    const note = document.createElement('div');
+    note.style.cssText = 'font-size:.7rem;color:var(--text-muted);line-height:1.35;';
+    note.textContent = 'Hold Shift & click 2+ shapes on the slide, then choose a boolean operation:';
+    popover.appendChild(note);
+    const grid = document.createElement('div');
+    grid.className = 'msppt-shape-grid';
+    [
+      ['union', 'Union'],
+      ['combine', 'Combine (XOR)'],
+      ['fragment', 'Fragment'],
+      ['intersect', 'Intersect'],
+      ['subtract', 'Subtract']
+    ].forEach(([op, label]) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tool-btn msppt-shape-choice';
+      btn.textContent = label;
+      btn.addEventListener('click', () => mergeSelectedShapes(op));
+      grid.appendChild(btn);
+    });
+    const selAll = document.createElement('button');
+    selAll.type = 'button';
+    selAll.className = 'tool-btn msppt-shape-choice';
+    selAll.textContent = 'Select All Shapes';
+    selAll.addEventListener('click', selectAllSlideShapes);
+    grid.appendChild(selAll);
+    popover.appendChild(grid);
+    return popover;
+  }
+
   function buildInsertPanel() {
     const panel = panels.Insert;
     const objectGroup = group(panel, 'Objects');
     const shapesButton = button(objectGroup, 'Shapes', () => {
+      if (mergePopover) mergePopover.hidden = true;
       shapePopover.hidden = !shapePopover.hidden;
-    }, 'Insert a draggable slide shape');
+    }, 'Insert a draggable slide shape (including Semi-Circle, Star, Polygon, Arrow)');
     shapesButton.setAttribute('aria-expanded', 'false');
     shapesButton.addEventListener('click', () => {
       shapesButton.setAttribute('aria-expanded', String(!shapePopover.hidden));
     });
     shapePopover = createShapePopover();
     objectGroup.appendChild(shapePopover);
+
+    const mergeButton = button(objectGroup, 'Merge Shapes', () => {
+      if (shapePopover) shapePopover.hidden = true;
+      mergePopover.hidden = !mergePopover.hidden;
+    }, 'Boolean shape operations: Union, Combine, Fragment, Intersect, Subtract');
+    mergeButton.id = 'mspptMergeShapesBtn';
+    mergeButton.setAttribute('aria-expanded', 'false');
+    mergeButton.addEventListener('click', () => {
+      mergeButton.setAttribute('aria-expanded', String(!mergePopover.hidden));
+    });
+    mergePopover = createMergePopover();
+    objectGroup.appendChild(mergePopover);
     button(objectGroup, 'Text Box', insertFloatingTextBox, 'Insert a draggable text box onto this slide');
     button(objectGroup, 'Picture', () => slidePictureInput && slidePictureInput.click(), 'Insert an image file onto this slide');
     slidePictureInput = document.createElement('input');
@@ -1010,11 +1066,31 @@
       element.classList.add('msppt-shape', `msppt-shape-${boxData.shapeType || 'rectangle'}`);
       const fill = safeColor(boxData.fill, '#eef2ff');
       const border = safeColor(boxData.border, '#4f46e5');
-      element.style.background = boxData.shapeType === 'divider' ? 'transparent' : fill;
-      element.style.border = boxData.shapeType === 'divider' ? '0' : `1.5px solid ${border}`;
-      element.style.borderRadius = boxData.shapeType === 'circle' ? '50%' : (boxData.shapeType === 'rounded-card' || boxData.shapeType === 'callout' ? '16px' : '3px');
-      if (boxData.shapeType === 'arrow-right') element.style.clipPath = 'polygon(0 18%, 70% 18%, 70% 0, 100% 50%, 70% 100%, 70% 82%, 0 82%)';
+      const vectorBacked = boxData.shapeType === 'merged' || isVectorOnlyShape(boxData.shapeType);
+      if (vectorBacked) {
+        element.style.background = 'transparent';
+        element.style.border = '0';
+        element.style.borderRadius = '0';
+        element.style.boxShadow = 'none';
+        const svgMarkup = boxData.shapeType === 'merged' && boxData.mergedSvg
+          ? boxData.mergedSvg
+          : renderVectorShapeSvg(boxData);
+        let backdrop = element.querySelector('.msppt-vector-bg');
+        if (!backdrop) {
+          backdrop = document.createElement('div');
+          backdrop.className = 'msppt-vector-bg';
+          element.insertBefore(backdrop, element.firstChild);
+        }
+        backdrop.innerHTML = svgMarkup;
+      } else {
+        element.style.background = boxData.shapeType === 'divider' ? 'transparent' : fill;
+        element.style.border = boxData.shapeType === 'divider' ? '0' : `1.5px solid ${border}`;
+        element.style.borderRadius = boxData.shapeType === 'circle' ? '50%' : (boxData.shapeType === 'rounded-card' || boxData.shapeType === 'callout' ? '16px' : '3px');
+        if (boxData.shapeType === 'arrow-right') element.style.clipPath = 'polygon(0 18%, 70% 18%, 70% 0, 100% 50%, 70% 100%, 70% 82%, 0 82%)';
+      }
       if (content) {
+        content.style.position = 'relative';
+        content.style.zIndex = '2';
         content.style.display = 'grid';
         content.style.placeItems = 'center';
         content.style.width = '100%';
@@ -1067,13 +1143,246 @@
     window.addEventListener('pointerup', onUp, { once: true });
   }
 
+  function isVectorOnlyShape(type) {
+    return ['semi-circle', 'triangle', 'diamond', 'pentagon', 'hexagon', 'star', 'plus'].includes(type);
+  }
+
+  function shapePathAt(type, x, y, w, h) {
+    const r = x + w;
+    const b = y + h;
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    switch (type) {
+      case 'circle': {
+        const rx = w / 2;
+        const ry = h / 2;
+        return `M ${cx} ${y} A ${rx} ${ry} 0 1 0 ${cx} ${b} A ${rx} ${ry} 0 1 0 ${cx} ${y} Z`;
+      }
+      case 'semi-circle': {
+        const rx = w / 2;
+        const ry = h;
+        return `M ${x} ${b} A ${rx} ${ry} 0 0 1 ${r} ${b} Z`;
+      }
+      case 'rounded-card':
+      case 'callout': {
+        const rad = Math.min(18, w * 0.16, h * 0.2);
+        return `M ${x + rad} ${y} H ${r - rad} Q ${r} ${y} ${r} ${y + rad} V ${b - rad} Q ${r} ${b} ${r - rad} ${b} H ${x + rad} Q ${x} ${b} ${x} ${b - rad} V ${y + rad} Q ${x} ${y} ${x + rad} ${y} Z`;
+      }
+      case 'triangle':
+        return `M ${cx} ${y} L ${r} ${b} L ${x} ${b} Z`;
+      case 'diamond':
+        return `M ${cx} ${y} L ${r} ${cy} L ${cx} ${b} L ${x} ${cy} Z`;
+      case 'pentagon':
+        return `M ${cx} ${y} L ${r} ${y + h * 0.38} L ${x + w * 0.81} ${b} L ${x + w * 0.19} ${b} L ${x} ${y + h * 0.38} Z`;
+      case 'hexagon':
+        return `M ${x + w * 0.25} ${y} L ${x + w * 0.75} ${y} L ${r} ${cy} L ${x + w * 0.75} ${b} L ${x + w * 0.25} ${b} L ${x} ${cy} Z`;
+      case 'star': {
+        const pts = [];
+        for (let i = 0; i < 10; i++) {
+          const ang = -Math.PI / 2 + (i * Math.PI) / 5;
+          const radX = i % 2 === 0 ? w * 0.5 : w * 0.21;
+          const radY = i % 2 === 0 ? h * 0.5 : h * 0.21;
+          pts.push(`${i === 0 ? 'M' : 'L'} ${(cx + Math.cos(ang) * radX).toFixed(2)} ${(cy + Math.sin(ang) * radY).toFixed(2)}`);
+        }
+        return `${pts.join(' ')} Z`;
+      }
+      case 'plus': {
+        const t1 = x + w * 0.34;
+        const t2 = x + w * 0.66;
+        const v1 = y + h * 0.34;
+        const v2 = y + h * 0.66;
+        return `M ${t1} ${y} H ${t2} V ${v1} H ${r} V ${v2} H ${t2} V ${b} H ${t1} V ${v2} H ${x} V ${v1} H ${t1} Z`;
+      }
+      case 'arrow-right':
+        return `M ${x} ${y + h * 0.2} H ${x + w * 0.68} V ${y} L ${r} ${cy} L ${x + w * 0.68} ${b} V ${y + h * 0.8} H ${x} Z`;
+      default:
+        return `M ${x} ${y} H ${r} V ${b} H ${x} Z`;
+    }
+  }
+
+  function renderVectorShapeSvg(boxData) {
+    const w = Math.max(48, Number(boxData.width) || 180);
+    const h = Math.max(32, Number(boxData.height) || 116);
+    const fill = safeColor(boxData.fill, '#eef2ff');
+    const border = safeColor(boxData.border, '#4f46e5');
+    const d = shapePathAt(boxData.shapeType, 2, 2, w - 4, h - 4);
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="100%" height="100%" preserveAspectRatio="none"><path d="${d}" fill="${fill}" stroke="${border}" stroke-width="2" stroke-linejoin="round"/></svg>`;
+  }
+
+  function resolveBoxRelPaths(box, minX, minY) {
+    const bx = (Number(box.left) || 0) - minX;
+    const by = (Number(box.top) || 0) - minY;
+    const bw = Math.max(24, Number(box.width) || 160);
+    const bh = Math.max(20, Number(box.height) || 100);
+    if (box.shapeType === 'merged' && Array.isArray(box.rawPaths) && box.rawPaths.length) {
+      const sx = bw / Math.max(1, box.origW || bw);
+      const sy = bh / Math.max(1, box.origH || bh);
+      return box.rawPaths.map(item => ({
+        d: item.d,
+        tx: bx,
+        ty: by,
+        sx,
+        sy
+      }));
+    }
+    return [{ d: shapePathAt(box.shapeType || 'rectangle', bx, by, bw, bh), tx: 0, ty: 0, sx: 1, sy: 1 }];
+  }
+
+  function pathNodeMarkup(item) {
+    const tf = (item.tx || item.ty || item.sx !== 1 || item.sy !== 1)
+      ? ` transform="translate(${item.tx.toFixed(2)},${item.ty.toFixed(2)}) scale(${item.sx.toFixed(4)},${item.sy.toFixed(4)})"`
+      : '';
+    return `<path d="${item.d}"${tf}/>`;
+  }
+
+  function buildBooleanMergedSvg(op, itemsA, itemsB, spanW, spanH, fill, border, uid) {
+    const allItems = [...itemsA, ...itemsB];
+    if (op === 'union') {
+      const nodes = allItems.map(pathNodeMarkup).join('');
+      return (
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${spanW} ${spanH}" width="100%" height="100%">` +
+        `<g fill="${border}" stroke="${border}" stroke-width="4" stroke-linejoin="round">${nodes}</g>` +
+        `<g fill="${fill}" stroke="none">${nodes}</g>` +
+        `</svg>`
+      );
+    }
+    if (op === 'combine') {
+      const nodes = allItems.map(pathNodeMarkup).join('');
+      return (
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${spanW} ${spanH}" width="100%" height="100%">` +
+        `<g fill="${fill}" fill-rule="evenodd" stroke="${border}" stroke-width="2" stroke-linejoin="round">${nodes}</g>` +
+        `</svg>`
+      );
+    }
+    if (op === 'intersect') {
+      const clipNodes = itemsB.map(pathNodeMarkup).join('');
+      const baseNodes = itemsA.map(pathNodeMarkup).join('');
+      return (
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${spanW} ${spanH}" width="100%" height="100%">` +
+        `<defs><clipPath id="mc-${uid}">${clipNodes}</clipPath></defs>` +
+        `<g clip-path="url(#mc-${uid})" fill="${fill}" stroke="${border}" stroke-width="2" stroke-linejoin="round">${baseNodes}</g>` +
+        `</svg>`
+      );
+    }
+    /* subtract: A minus B */
+    const holeNodes = itemsB.map(pathNodeMarkup).join('');
+    const baseNodes = itemsA.map(pathNodeMarkup).join('');
+    return (
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${spanW} ${spanH}" width="100%" height="100%">` +
+      `<defs><mask id="mm-${uid}"><rect x="0" y="0" width="${spanW}" height="${spanH}" fill="#ffffff"/>` +
+      `<g fill="#000000">${holeNodes}</g></mask></defs>` +
+      `<g mask="url(#mm-${uid})" fill="${fill}" stroke="${border}" stroke-width="2" stroke-linejoin="round">${baseNodes}</g>` +
+      `</svg>`
+    );
+  }
+
+  function selectAllSlideShapes() {
+    const page = currentPage();
+    if (!isSlidePage(page) || !Array.isArray(page.boxes)) return notify('No shapes on this slide');
+    const shapeBoxes = page.boxes.filter(b => b && b.kind === 'shape' && b.shapeType !== 'divider');
+    if (shapeBoxes.length < 2) return notify('Insert at least 2 shapes on this slide to merge');
+    document.querySelectorAll('.msppt-object-selected').forEach(el => el.classList.remove('msppt-object-selected'));
+    selectedBoxes = [];
+    shapeBoxes.forEach(b => {
+      const el = document.querySelector(`.msppt-object[data-msppt-id="${b.id}"]`);
+      if (el) {
+        el.classList.add('msppt-object-selected');
+        selectedBoxes.push({ element: el, boxData: b });
+      }
+    });
+    if (selectedBoxes.length) selectedObject = selectedBoxes[0];
+    notify(`${selectedBoxes.length} shapes selected — pick Union, Combine, Fragment, Intersect, or Subtract`);
+  }
+
+  function mergeSelectedShapes(op) {
+    const page = currentPage();
+    if (!isSlidePage(page) || !Array.isArray(page.boxes)) return notify('Select a slide first');
+    const targets = selectedBoxes.filter(item => item && item.boxData && item.boxData.kind === 'shape' && item.boxData.shapeType !== 'divider');
+    if (targets.length < 2) {
+      return notify('Shift+Click at least 2 shapes (or click Select All Shapes) first');
+    }
+    const boxes = targets.map(t => t.boxData);
+    const minX = Math.min(...boxes.map(b => Number(b.left) || 0));
+    const minY = Math.min(...boxes.map(b => Number(b.top) || 0));
+    const maxX = Math.max(...boxes.map(b => (Number(b.left) || 0) + (Number(b.width) || 160)));
+    const maxY = Math.max(...boxes.map(b => (Number(b.top) || 0) + (Number(b.height) || 100)));
+    const spanW = Math.max(48, Math.round(maxX - minX));
+    const spanH = Math.max(32, Math.round(maxY - minY));
+
+    const first = boxes[0];
+    const fill = safeColor(first.fill, '#eef2ff');
+    const border = safeColor(first.border, '#4f46e5');
+    const itemsA = resolveBoxRelPaths(first, minX, minY);
+    const itemsB = boxes.slice(1).flatMap(b => resolveBoxRelPaths(b, minX, minY));
+    const uidBase = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+
+    const makeMergedBox = (svg, rawPaths, labelText, offset) => ({
+      id: `msppt-merged-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      kind: 'shape',
+      shapeType: 'merged',
+      mergeOp: op,
+      mergedSvg: svg,
+      rawPaths,
+      origW: spanW,
+      origH: spanH,
+      left: minX + offset,
+      top: minY + offset,
+      width: spanW,
+      height: spanH,
+      fill,
+      border,
+      textColor: first.textColor || '#0f172a',
+      html: labelText ? `<p>${escapeHtml(labelText)}</p>` : '',
+      zIndex: Math.max(...boxes.map(b => Number(b.zIndex) || 16))
+    });
+
+    boxes.forEach(b => {
+      const idx = page.boxes.indexOf(b);
+      if (idx >= 0) page.boxes.splice(idx, 1);
+    });
+
+    const created = [];
+    if (op === 'fragment') {
+      const svgAOnly = buildBooleanMergedSvg('subtract', itemsA, itemsB, spanW, spanH, fill, border, `${uidBase}-a`);
+      const svgBoth = buildBooleanMergedSvg('intersect', itemsA, itemsB, spanW, spanH, '#ddd6fe', border, `${uidBase}-i`);
+      const svgBOnly = buildBooleanMergedSvg('subtract', itemsB, itemsA, spanW, spanH, safeColor(boxes[1]?.fill, '#e0f2fe'), safeColor(boxes[1]?.border, '#0284c7'), `${uidBase}-b`);
+      created.push(
+        makeMergedBox(svgAOnly, itemsA, '', 0),
+        makeMergedBox(svgBoth, itemsA, '', 8),
+        makeMergedBox(svgBOnly, itemsB, '', 16)
+      );
+    } else {
+      const svg = buildBooleanMergedSvg(op, itemsA, itemsB, spanW, spanH, fill, border, uidBase);
+      created.push(makeMergedBox(svg, [...itemsA, ...itemsB], boxTextContent(first.html), 0));
+    }
+
+    created.forEach(c => page.boxes.push(c));
+    selectedBoxes = [];
+    selectedObject = null;
+    if (mergePopover) mergePopover.hidden = true;
+    commitDocument(true);
+    if (created[0]) selectBoxById(created[0].id);
+    notify(`Merged shapes (${op})`);
+  }
+
+  function boxTextContent(html) {
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html || '';
+    return (tmp.textContent || '').trim();
+  }
+
   function insertShape(type, fill, border, text) {
     const page = currentPage();
     if (!isSlidePage(page)) return notify('Select a slide first');
     if (!Array.isArray(page.boxes)) page.boxes = [];
     const dimensions = slideDimensions(page);
     const count = page.boxes.length;
-    const size = type === 'circle' ? { width: 124, height: 124 } : (type === 'divider' ? { width: 300, height: 12 } : { width: 220, height: 116 });
+    const squareTypes = ['circle', 'diamond', 'star', 'plus'];
+    const size = squareTypes.includes(type)
+      ? { width: 132, height: 132 }
+      : (type === 'semi-circle'
+        ? { width: 180, height: 96 }
+        : (type === 'divider' ? { width: 300, height: 12 } : { width: 220, height: 116 }));
     const boxData = {
       id: `msppt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       kind: 'shape',
@@ -1098,21 +1407,32 @@
   function selectBoxById(id) {
     const element = document.querySelector(`.msppt-object[data-msppt-id="${id}"]`);
     if (!element) return;
-    selectObject(element);
+    selectObject(element, false);
   }
 
-  function selectObject(element) {
-    document.querySelectorAll('.msppt-object-selected').forEach(item => item.classList.remove('msppt-object-selected'));
-    selectedObject = null;
+  function selectObject(element, additive) {
+    if (!additive) {
+      document.querySelectorAll('.msppt-object-selected').forEach(item => item.classList.remove('msppt-object-selected'));
+      selectedBoxes = [];
+      selectedObject = null;
+    }
     if (!element) return;
     const box = element.closest('.floating-box');
     const target = box || element;
-    target.classList.add('msppt-object-selected');
     const id = target.dataset.mspptId;
     const data = id && currentPage() && Array.isArray(currentPage().boxes)
       ? currentPage().boxes.find(item => item.id === id)
       : null;
-    selectedObject = { element: target, boxData: data || null };
+    if (additive && data && selectedBoxes.some(item => item.boxData === data)) {
+      target.classList.remove('msppt-object-selected');
+      selectedBoxes = selectedBoxes.filter(item => item.boxData !== data);
+      selectedObject = selectedBoxes[selectedBoxes.length - 1] || null;
+      return;
+    }
+    target.classList.add('msppt-object-selected');
+    const entry = { element: target, boxData: data || null };
+    if (data) selectedBoxes.push(entry);
+    selectedObject = entry;
     const animation = $('mspptAnimation');
     const order = $('mspptAnimationOrder');
     if (animation) {
@@ -1130,7 +1450,7 @@
       const card = event.target.closest('.doc-page.ppt-slide');
       if (!card) return;
       const object = event.target.closest('.floating-box') || event.target.closest('.page-editable h1,.page-editable h2,.page-editable h3,.page-editable p,.page-editable li,.page-editable img,.page-editable table');
-      if (object) selectObject(object);
+      if (object) selectObject(object, !!(event.shiftKey || event.ctrlKey || event.metaKey));
     });
     wrapper.addEventListener('mousedown', event => {
       const handle = event.target.closest('.floating-box-handle');
@@ -2048,6 +2368,7 @@
   function openShapePopover() {
     if (!isSlidePage(currentPage())) return notify('Select a slide first');
     setTab('Insert');
+    if (mergePopover) mergePopover.hidden = true;
     shapePopover.hidden = false;
   }
 
@@ -2502,11 +2823,23 @@
       }
       if (box.kind === 'shape') {
         element.classList.add('msppt-shape', `msppt-shape-${box.shapeType || 'rectangle'}`);
-        element.style.background = box.shapeType === 'divider' ? 'transparent' : safeColor(box.fill, '#eef2ff');
-        element.style.border = box.shapeType === 'divider' ? '0' : `1.5px solid ${safeColor(box.border, '#4f46e5')}`;
-        element.style.borderRadius = box.shapeType === 'circle' ? '50%' : (box.shapeType === 'rounded-card' || box.shapeType === 'callout' ? '16px' : '3px');
-        if (box.shapeType === 'arrow-right') element.style.clipPath = 'polygon(0 18%, 70% 18%, 70% 0, 100% 50%, 70% 100%, 70% 82%, 0 82%)';
+        if (box.shapeType === 'merged' || isVectorOnlyShape(box.shapeType)) {
+          element.style.background = 'transparent';
+          element.style.border = '0';
+          element.style.boxShadow = 'none';
+          const bgDiv = document.createElement('div');
+          bgDiv.className = 'msppt-vector-bg';
+          bgDiv.innerHTML = box.shapeType === 'merged' && box.mergedSvg ? box.mergedSvg : renderVectorShapeSvg(box);
+          element.insertBefore(bgDiv, element.firstChild);
+        } else {
+          element.style.background = box.shapeType === 'divider' ? 'transparent' : safeColor(box.fill, '#eef2ff');
+          element.style.border = box.shapeType === 'divider' ? '0' : `1.5px solid ${safeColor(box.border, '#4f46e5')}`;
+          element.style.borderRadius = box.shapeType === 'circle' ? '50%' : (box.shapeType === 'rounded-card' || box.shapeType === 'callout' ? '16px' : '3px');
+          if (box.shapeType === 'arrow-right') element.style.clipPath = 'polygon(0 18%, 70% 18%, 70% 0, 100% 50%, 70% 100%, 70% 82%, 0 82%)';
+        }
         if (content) {
+          content.style.position = 'relative';
+          content.style.zIndex = '2';
           content.style.display = 'grid';
           content.style.placeItems = 'center';
           content.style.textAlign = 'center';
@@ -2592,7 +2925,7 @@
       '.msppt-theme-choice{display:flex;align-items:center;gap:4px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--bg-subtle);color:var(--text-secondary);font:500 .68rem Inter,system-ui,sans-serif;cursor:pointer;}',
       '.msppt-theme-choice.active{border-color:var(--ppt);background:var(--ppt-soft);color:var(--text-main);}.msppt-theme-swatch{display:block;width:28px;height:18px;border:1px solid var(--border-strong);border-radius:3px;}',
       '.msppt-popover{position:absolute;z-index:80;top:100%;left:0;display:grid;gap:9px;min-width:270px;padding:12px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--bg-surface);box-shadow:var(--shadow-md);}',
-      '.msppt-popover[hidden]{display:none!important;}.msppt-shape-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;}.msppt-shape-choice{height:32px;font-size:.72rem;}',
+      '.msppt-popover[hidden]{display:none!important;}.msppt-shape-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;}.msppt-shape-grid-3{grid-template-columns:repeat(3,minmax(0,1fr));min-width:340px;}.msppt-shape-choice{height:32px;font-size:.71rem;}.msppt-vector-bg{position:absolute;inset:0;pointer-events:none;z-index:1;overflow:visible;}.msppt-vector-bg svg{display:block;width:100%;height:100%;}',
       '.msppt-notes-drawer{width:min(960px,100%);margin:10px auto 24px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-surface);color:var(--text-main);}',
       '.msppt-notes-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:7px;font-size:.8rem;color:var(--text-secondary);}.msppt-notes-head .msppt-button{height:26px;}',
       '.msppt-notes-drawer textarea{width:100%;min-height:82px;resize:vertical;padding:9px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-subtle);color:var(--text-main);font:400 .82rem/1.5 Inter,system-ui,sans-serif;}',
@@ -2677,6 +3010,12 @@
         { label: 'Insert Slide Text Box', run: insertFloatingTextBox },
         { label: 'Insert Slide Picture', run: () => slidePictureInput && slidePictureInput.click() },
         { label: 'Insert Shape', run: openShapePopover },
+        { label: 'Merge Shapes: Union', run: () => mergeSelectedShapes('union') },
+        { label: 'Merge Shapes: Combine', run: () => mergeSelectedShapes('combine') },
+        { label: 'Merge Shapes: Fragment', run: () => mergeSelectedShapes('fragment') },
+        { label: 'Merge Shapes: Intersect', run: () => mergeSelectedShapes('intersect') },
+        { label: 'Merge Shapes: Subtract', run: () => mergeSelectedShapes('subtract') },
+        { label: 'Select All Slide Shapes', run: selectAllSlideShapes },
         { label: 'Insert Chart', run: openChartModal },
         { label: 'Insert SmartArt Diagram', run: openSmartArtModal },
         { label: 'Insert Styled Slide Table', run: insertStyledSlideTable },
@@ -2701,6 +3040,8 @@
     window.KaakithamMsPpt = {
       renderChartSvg,
       renderSmartArtSvg,
+      renderVectorShapeSvg,
+      mergeSelectedShapes,
       getMasterConfig,
       previewSlideAnimations,
       previewSlideTransition,
