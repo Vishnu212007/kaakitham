@@ -55,7 +55,7 @@
     'body[data-word-style-preset="clean-report"] .doc-page:not(.ppt-slide):not(.kt-imported-docx) .page-editable{font-family:Calibri,Inter,"Noto Sans Tamil","Noto Sans Devanagari",system-ui,sans-serif;line-height:1.45;color:#1e293b;}',
     'body[data-word-style-preset="clean-report"] .doc-page:not(.ppt-slide):not(.kt-imported-docx) .page-editable h1{color:#312e81;border-bottom:2px solid #4f46e5;padding-bottom:6px;margin-bottom:12px;}',
     'body[data-word-style-preset="clean-report"] .doc-page:not(.ppt-slide):not(.kt-imported-docx) .page-editable h2{color:#4338ca;margin-top:16px;}',
-    '.doc-page.kt-imported-docx .page-editable p,.doc-page.kt-imported-docx .page-editable h1,.doc-page.kt-imported-docx .page-editable h2,.doc-page.kt-imported-docx .page-editable h3{margin-top:0;margin-bottom:4pt;}',
+    '.doc-page.kt-imported-docx .page-editable p,.doc-page.kt-imported-docx .page-editable h1,.doc-page.kt-imported-docx .page-editable h2,.doc-page.kt-imported-docx .page-editable h3{margin-top:0;margin-bottom:2pt;}',
     '.doc-page.kt-imported-docx .page-editable h1,.doc-page.kt-imported-docx .page-editable h2,.doc-page.kt-imported-docx .page-editable h3{color:#0f172a;font-size:inherit;}',
     'body[data-word-style-preset="academic-ieee"] .doc-page:not(.ppt-slide) .page-editable{font-family:"Times New Roman",Georgia,"Noto Serif",serif;line-height:1.5;color:#0f172a;text-align:justify;}',
     'body[data-word-style-preset="academic-ieee"] .doc-page:not(.ppt-slide) .page-editable h1{text-align:center;font-size:1.55rem;letter-spacing:.01em;color:#0f172a;border-bottom:1px solid #94a3b8;padding-bottom:8px;}',

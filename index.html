@@ -2963,7 +2963,7 @@
         if (!p.isSlide && p.pageSetup && p.pageSetup.importedDocx) {
           if (p.pageSetup.baseFontCss) editable.style.fontFamily = p.pageSetup.baseFontCss;
           if (p.pageSetup.baseSizePt) editable.style.fontSize = `${p.pageSetup.baseSizePt}pt`;
-          editable.style.lineHeight = '1.25';
+          editable.style.lineHeight = '1.15';
         }
         editable.contentEditable = 'true';
         editable.innerHTML = p.html;
@@ -3589,13 +3589,15 @@
       inner.className = 'page-editable';
       if (meta.baseFontCss) inner.style.fontFamily = meta.baseFontCss;
       if (meta.baseSizePt) inner.style.fontSize = `${meta.baseSizePt}pt`;
-      if (meta.importedDocx) inner.style.lineHeight = '1.25';
+      if (meta.importedDocx) inner.style.lineHeight = '1.15';
       inner.innerHTML = html;
       measurer.appendChild(inner);
       document.body.appendChild(measurer);
 
       const resultPages = [];
-      const MAX_HEIGHT = Math.max(260, printableH - 16);
+      const MAX_HEIGHT = meta.hasSoftPageBreaks
+        ? Math.max(300, sizeDims.height - pads.top - pads.bottom + 8)
+        : Math.max(260, printableH - 12);
       let bucket = [];
       let currentHeight = 0;
 

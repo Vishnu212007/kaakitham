@@ -77,7 +77,7 @@
         '"': '&quot;',
         "'": '&#39;'
       }[ch]))
-      .replace(/ {2,}/g, match => match.split('').map((c, idx) => (idx % 2 === 0 ? ' ' : '&nbsp;')).join(''));
+      .replace(/ {3,}/g, match => match.split('').map((c, idx) => (idx % 2 === 0 ? ' ' : '&nbsp;')).join(''));
   }
 
   function isOn(el) {
@@ -644,24 +644,33 @@
     const nonEmptySegs = segments.map(s => s.trim()).filter(s => s && s !== '&nbsp;');
     const tabGroups = rawContent.match(/(?:<!--KAAKITHAM_TAB-->)+/g) || [];
     const stripTabs = (s) => s.replace(/<!--KAAKITHAM_TAB-->/g, '&nbsp;&nbsp;&nbsp;&nbsp;');
+    const plainOf = (html) => String(html || '').replace(/<[^>]+>|&nbsp;/gi, '').trim();
 
-    // Single right-aligned banner / signature split (2 non-empty columns)
     if (nonEmptySegs.length === 2 && !rawContent.startsWith(TAB_SENTINEL)) {
       const firstSeg = segments[0];
       const secondSeg = segments.slice(1).join('&nbsp;&nbsp;&nbsp;&nbsp;');
+      const firstPlain = plainOf(firstSeg);
       const rightStop = Array.isArray(mergedPara.tabStops) && mergedPara.tabStops.find(t => t.val === 'right');
-      const firstTabCount = (tabGroups[0] ? tabGroups[0].match(/<!--KAAKITHAM_TAB-->/g).length : 1);
-      if (rightStop && rightStop.posPx >= ctx.printableW * 0.6) {
+      const firstStop = Array.isArray(mergedPara.tabStops) && mergedPara.tabStops[0];
+      const firstTabCount = tabGroups[0] ? tabGroups[0].match(/<!--KAAKITHAM_TAB-->/g).length : 1;
+
+      if (rightStop && rightStop.posPx >= ctx.printableW * 0.58) {
         return `<span style="display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;"><span>${firstSeg}</span><span style="text-align:right;">${secondSeg}</span></span>`;
       }
-      const stopPx = (Array.isArray(mergedPara.tabStops) && mergedPara.tabStops[0] && mergedPara.tabStops[0].posPx)
-        ? mergedPara.tabStops[0].posPx
-        : Math.max(240, Math.min(Math.round(ctx.printableW * 0.56), Math.round(ctx.printableW * 0.48) + (firstTabCount > 3 ? 28 : 0)));
-      const colW = Math.max(150, Math.min(ctx.printableW - 140, stopPx));
-      return `<span style="display:grid;grid-template-columns:${colW}px 1fr;column-gap:14px;align-items:center;width:100%;"><span>${firstSeg}</span><span>${secondSeg}</span></span>`;
+
+      // Only split into two columns when it's a real multi-tab or wide-stop column (never for short "1.\tItem" prefixes)
+      const isShortListPrefix = firstPlain.length > 0 && firstPlain.length <= 5 && firstTabCount === 1;
+      const hasWideStop = firstStop && firstStop.posPx >= 180;
+      if (!isShortListPrefix && (hasWideStop || firstTabCount >= 2)) {
+        if (hasWideStop) {
+          const colW = Math.max(120, Math.min(ctx.printableW - 120, firstStop.posPx));
+          return `<span style="display:grid;grid-template-columns:${colW}px 1fr;column-gap:12px;align-items:baseline;width:100%;"><span>${firstSeg}</span><span>${secondSeg}</span></span>`;
+        }
+        return `<span style="display:grid;grid-template-columns:1fr 1fr;column-gap:16px;align-items:baseline;width:100%;"><span>${firstSeg}</span><span>${secondSeg}</span></span>`;
+      }
     }
 
-    if (nonEmptySegs.length >= 3) {
+    if (nonEmptySegs.length >= 3 && (tabGroups.some(g => g.length > TAB_SENTINEL.length) || (mergedPara.tabStops && mergedPara.tabStops.length >= 2))) {
       return `<span style="display:grid;grid-template-columns:repeat(${nonEmptySegs.length},minmax(0,1fr));column-gap:10px;align-items:baseline;width:100%;">${nonEmptySegs.map(s => `<span>${s}</span>`).join('')}</span>`;
     }
 
@@ -775,8 +784,12 @@
     const styles = [];
     if (effectiveAlign) styles.push(`text-align:${effectiveAlign}`);
     if (mergedPara.marginTopPt !== undefined) styles.push(`margin-top:${mergedPara.marginTopPt}pt`);
-    if (mergedPara.marginBottomPt !== undefined) styles.push(`margin-bottom:${mergedPara.marginBottomPt}pt`);
-    else if (!visiblePlain && !hasImg) styles.push('margin-bottom:2pt');
+    if (mergedPara.marginBottomPt !== undefined) {
+      const clampedAfter = (!visiblePlain && !hasImg) ? Math.min(mergedPara.marginBottomPt, 4) : mergedPara.marginBottomPt;
+      styles.push(`margin-bottom:${clampedAfter}pt`);
+    } else if (!visiblePlain && !hasImg) {
+      styles.push('margin-bottom:0pt');
+    }
     if (mergedPara.lineHeight) styles.push(`line-height:${mergedPara.lineHeight}`);
     if (mergedPara.marginLeftPx && effectiveAlign !== 'center') {
       styles.push(`margin-left:${Math.min(260, mergedPara.marginLeftPx)}px`);
@@ -1023,6 +1036,8 @@
         fontFamily: docBaseFont
       });
 
+      const hasSoftPageBreaks = /<hr\s+data-docx-pagebreak=["']1["']\s*\/?>/i.test(rawHtml);
+
       if (typeof window.paginateKaakithamDocxHtml === 'function') {
         return await window.paginateKaakithamDocxHtml(rawHtml, fileName, {
           pageSetup: pageSetupWithFont,
@@ -1030,7 +1045,8 @@
           pageMarginsPx: layout.pageMarginsPx,
           baseFontCss,
           baseSizePt: docBaseSizePt,
-          importedDocx: true
+          importedDocx: true,
+          hasSoftPageBreaks
         });
       }
       return [{
