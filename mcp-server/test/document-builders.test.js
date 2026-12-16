@@ -10,6 +10,7 @@ import {
   parseWordMarkdown
 } from '../src/document-builders.js';
 import { getDefaultDownloadTtlMinutes, resolveDownloadTtl } from '../src/download-config.js';
+import { buildPresentationPdf } from '../src/pdf-exporter.js';
 import { resolveTheme } from '../src/presentation-themes.js';
 import { applyPowerPointSlideOperation, applyWordSectionOperations } from '../src/revision-operations.js';
 
@@ -218,4 +219,61 @@ test('PowerPoint renders charts (bar/line/pie), data tables, and embedded base64
   assert.ok(Object.keys(zip.files).some((k) => k.startsWith('ppt/charts/chart')));
   assert.match(await zip.file('ppt/slides/slide2.xml').async('string'), /<a:tbl>/);
   assert.ok(Object.keys(zip.files).some((k) => k.startsWith('ppt/media/')));
+});
+
+test('Word document builder supports header/footer, page numbers, TOC, stylePreset, landscape Letter, and ---pagebreak---', async () => {
+  const blocks = parseWordMarkdown('# Executive Summary\nInitial metrics look strong.\n---pagebreak---\n## Next Steps\n- Ship v3.0');
+  assert.ok(blocks.some((b) => b.type === 'pagebreak'));
+
+  const { buffer } = await buildWordDocumentDetailed({
+    title: 'Annual Board Packet',
+    blocks,
+    headerText: 'Kaakitham Confidential',
+    footerText: 'Board Review',
+    includePageNumbers: true,
+    includeToc: true,
+    pageSize: 'Letter',
+    orientation: 'landscape',
+    stylePreset: 'academic-ieee'
+  });
+
+  const zip = await JSZip.loadAsync(buffer);
+  const docXml = await zip.file('word/document.xml').async('string');
+  assert.match(docXml, /Table of Contents/);
+  assert.match(docXml, /<w:br w:type="page"\/>/);
+  assert.match(docXml, /w:orient="landscape"/);
+  const headerXml = await zip.file('word/header1.xml').async('string');
+  const footerXml = await zip.file('word/footer1.xml').async('string');
+  assert.match(headerXml, /Kaakitham Confidential/);
+  assert.match(footerXml, /Board Review/);
+  assert.match(footerXml, /PAGE/);
+});
+
+test('PowerPoint builder & PDF exporter support global footerText, showSlideNumbers, and dense-slide auto-fit', async () => {
+  const denseBullets = Array.from({ length: 12 }, (_, i) => `Bullet item ${i + 1}: Comprehensive execution update across engineering, design, QA, infrastructure reliability, and enterprise customer onboarding milestones.`);
+  const deckSpec = {
+    title: 'Master Chrome & AutoFit Test',
+    theme: 'midnight-slate',
+    accentColor: '#0D9488',
+    footerText: 'Internal Strategy Deck',
+    showSlideNumbers: true,
+    slides: [
+      { title: 'Dense Update', bullets: denseBullets, notes: 'Summarize top 3 points.' },
+      { title: 'Closing', layout: 'callout', bullets: ['Thanks for joining'] }
+    ]
+  };
+
+  const { buffer, slideCount } = await buildPowerPointDetailed(deckSpec);
+  assert.equal(slideCount, 2);
+  const zip = await JSZip.loadAsync(buffer);
+  const slide1Xml = await zip.file('ppt/slides/slide1.xml').async('string');
+  const slide2Xml = await zip.file('ppt/slides/slide2.xml').async('string');
+  assert.match(slide1Xml, /Internal Strategy Deck/);
+  assert.match(slide1Xml, /<a:rPr[^>]*sz="(1[0-4]\d\d)"/);
+  assert.match(slide2Xml, /type="slidenum"/);
+
+  const { buffer: pdfBuffer, slideCount: pdfSlides } = await buildPresentationPdf(deckSpec);
+  assert.equal(pdfSlides, 2);
+  assert.equal(pdfBuffer.subarray(0, 5).toString(), '%PDF-');
+  assert.ok(pdfBuffer.length > 1500);
 });

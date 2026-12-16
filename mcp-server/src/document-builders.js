@@ -1,8 +1,14 @@
 import {
+  AlignmentType,
   BorderStyle,
   Document,
+  Footer,
+  Header,
   HeadingLevel,
   Packer,
+  PageBreak,
+  PageNumber,
+  PageOrientation,
   Paragraph,
   ShadingType,
   Table,
@@ -78,6 +84,13 @@ export function parseWordMarkdown(markdown) {
   const lines = String(markdown ?? '').replace(/\r\n?/g, '\n').split('\n');
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+
+    /* Explicit page break: ---pagebreak--- or ===pagebreak=== */
+    if (/^\s*(?:---|===)\s*page\s*break\s*(?:---|===)\s*$/i.test(line)) {
+      flushParagraph();
+      blocks.push({ type: 'pagebreak' });
+      continue;
+    }
 
     /* Fenced callout: :::callout [title] / :::note / :::tip / :::important / :::warning */
     const fenceStart = line.match(/^\s*:::\s*(callout|note|tip|important|warning|caution)(?:\s+(.+?))?\s*$/i);
@@ -289,19 +302,76 @@ const CALLOUT_STYLES = {
   warning: { fill: 'FFF7ED', accent: 'EA580C', titleColor: '9A3412' }
 };
 
-export async function buildWordDocumentDetailed({ title, blocks }) {
+const WORD_STYLE_PRESETS = {
+  'clean-report': {
+    font: 'Calibri',
+    titleColor: '182230',
+    h1Color: '1E1B4B',
+    h2Color: '312E81',
+    h3Color: '334155',
+    justify: false,
+    lineSpacing: 276
+  },
+  'academic-ieee': {
+    font: 'Georgia',
+    titleColor: '0F172A',
+    h1Color: '111827',
+    h2Color: '1F2937',
+    h3Color: '374151',
+    justify: true,
+    lineSpacing: 264
+  },
+  'executive-memo': {
+    font: 'Segoe UI',
+    titleColor: '1B244D',
+    h1Color: '1B244D',
+    h2Color: '2D4284',
+    h3Color: '475569',
+    justify: false,
+    lineSpacing: 270
+  }
+};
+
+const WORD_PAGE_SIZES = {
+  A4: [11906, 16838],
+  Letter: [12240, 15840],
+  Legal: [12240, 20160]
+};
+
+export async function buildWordDocumentDetailed({
+  title,
+  blocks,
+  headerText = '',
+  footerText = '',
+  includePageNumbers = false,
+  includeToc = false,
+  pageSize = 'A4',
+  orientation = 'portrait',
+  stylePreset = 'clean-report'
+}) {
   if (!Array.isArray(blocks)) {
     throw new Error('Word blocks must be an array.');
   }
   if (blocks.length > MAX_WORD_BLOCKS) {
     throw new Error(`A Word document can contain at most ${MAX_WORD_BLOCKS} content blocks.`);
   }
-  const allWordTexts = [String(title ?? ''), ...blocks.flatMap(collectWordBlockTexts)];
+  const allWordTexts = [
+    String(title ?? ''),
+    String(headerText ?? ''),
+    String(footerText ?? ''),
+    ...blocks.flatMap(collectWordBlockTexts)
+  ];
   assertTextBudget(allWordTexts, MAX_WORD_TEXT_LENGTH, 'Word content');
 
+  const preset = WORD_STYLE_PRESETS[stylePreset] || WORD_STYLE_PRESETS['clean-report'];
   const warnings = [];
+  if (stylePreset && !WORD_STYLE_PRESETS[stylePreset]) {
+    warnings.push(`Unknown stylePreset "${stylePreset}", using "clean-report".`);
+  }
   const scripts = { hasTamil: false, hasHindi: false };
   trackScripts(title, scripts);
+  if (headerText) trackScripts(headerText, scripts);
+  if (footerText) trackScripts(footerText, scripts);
 
   const effectiveBlocks = [...blocks];
   const normalizedTitle = String(title ?? '').trim().toLowerCase();
@@ -314,7 +384,7 @@ export async function buildWordDocumentDetailed({ title, blocks }) {
     effectiveBlocks.shift();
   }
 
-  const titleFont = resolveFontForText(title, 'Calibri');
+  const titleFont = resolveFontForText(title, preset.font);
   const titleParagraph = new Paragraph({
     heading: HeadingLevel.TITLE,
     spacing: { after: 220 },
@@ -323,20 +393,79 @@ export async function buildWordDocumentDetailed({ title, blocks }) {
         text: String(title ?? ''),
         bold: true,
         size: 56,
-        color: '182230',
-        ...(titleFont.hasTamil || titleFont.hasHindi ? { font: titleFont.font } : {})
+        color: preset.titleColor,
+        font: titleFont.hasTamil || titleFont.hasHindi ? titleFont.font : preset.font
       })
     ]
   });
 
   const children = [titleParagraph];
+
+  if (includeToc) {
+    const headings = effectiveBlocks.filter((b) => b && b.type === 'heading' && b.text);
+    const tocParagraphs = [
+      new Paragraph({
+        spacing: { after: 90 },
+        children: [new TextRun({ text: 'Table of Contents', bold: true, size: 26, color: preset.h1Color, font: preset.font })]
+      })
+    ];
+    if (headings.length) {
+      headings.forEach((h) => {
+        const lvl = Math.max(1, Math.min(3, Number(h.level) || 1));
+        const indentLeft = (lvl - 1) * 320;
+        const hText = String(h.text).trim();
+        const hf = resolveFontForText(hText, preset.font);
+        tocParagraphs.push(new Paragraph({
+          indent: { left: indentLeft },
+          spacing: { after: 50 },
+          children: [
+            new TextRun({
+              text: `${lvl === 1 ? '• ' : '◦ '}${hText}`,
+              bold: lvl === 1,
+              size: lvl === 1 ? 21 : 19,
+              color: lvl === 1 ? '1E293B' : '475569',
+              font: hf.hasTamil || hf.hasHindi ? hf.font : preset.font
+            })
+          ]
+        }));
+      });
+    } else {
+      tocParagraphs.push(new Paragraph({
+        children: [new TextRun({ text: 'No headings found.', italics: true, size: 20, color: '64748B', font: preset.font })]
+      }));
+    }
+    const subtle = { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' };
+    children.push(new Table({
+      width: { size: 100, type: WidthType.PERCENTAGE },
+      columnWidths: [9000],
+      rows: [
+        new TableRow({
+          children: [
+            new TableCell({
+              children: tocParagraphs,
+              shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F8FAFC' },
+              borders: { top: subtle, bottom: subtle, left: { style: BorderStyle.SINGLE, size: 16, color: preset.h1Color }, right: subtle },
+              margins: { top: 140, bottom: 140, left: 200, right: 180 }
+            })
+          ]
+        })
+      ]
+    }));
+    children.push(new Paragraph({ children: [], spacing: { after: 160 } }));
+  }
+
   const headingStyleSpec = {
-    1: { heading: HeadingLevel.HEADING_1, size: 40, color: '1E1B4B', spacing: { before: 280, after: 120 } },
-    2: { heading: HeadingLevel.HEADING_2, size: 30, color: '312E81', spacing: { before: 220, after: 90 } },
-    3: { heading: HeadingLevel.HEADING_3, size: 25, color: '334155', spacing: { before: 160, after: 60 } }
+    1: { heading: HeadingLevel.HEADING_1, size: 40, color: preset.h1Color, spacing: { before: 280, after: 120 } },
+    2: { heading: HeadingLevel.HEADING_2, size: 30, color: preset.h2Color, spacing: { before: 220, after: 90 } },
+    3: { heading: HeadingLevel.HEADING_3, size: 25, color: preset.h3Color, spacing: { before: 160, after: 60 } }
   };
 
   for (const block of effectiveBlocks) {
+    if (block.type === 'pagebreak') {
+      children.push(new Paragraph({ children: [new PageBreak()] }));
+      continue;
+    }
+
     if (block.type === 'heading') {
       const spec = headingStyleSpec[block.level] || headingStyleSpec[1];
       children.push(new Paragraph({
@@ -345,7 +474,8 @@ export async function buildWordDocumentDetailed({ title, blocks }) {
         children: parseInlineMarkdownRuns(block.text ?? '', scripts, {
           bold: true,
           size: spec.size,
-          color: spec.color
+          color: spec.color,
+          defaultFont: preset.font
         })
       }));
       continue;
@@ -354,7 +484,7 @@ export async function buildWordDocumentDetailed({ title, blocks }) {
     if (block.type === 'bullet') {
       children.push(new Paragraph({
         bullet: { level: 0 },
-        children: parseInlineMarkdownRuns(block.text ?? '', scripts)
+        children: parseInlineMarkdownRuns(block.text ?? '', scripts, { defaultFont: preset.font })
       }));
       continue;
     }
@@ -460,12 +590,71 @@ export async function buildWordDocumentDetailed({ title, blocks }) {
     }
 
     children.push(new Paragraph({
-      spacing: { after: 160 },
-      children: parseInlineMarkdownRuns(block.text ?? '', scripts)
+      alignment: preset.justify ? AlignmentType.JUSTIFIED : AlignmentType.LEFT,
+      spacing: { after: 160, line: preset.lineSpacing },
+      children: parseInlineMarkdownRuns(block.text ?? '', scripts, { defaultFont: preset.font })
     }));
   }
 
   appendScriptWarnings(warnings, scripts);
+
+  const dims = WORD_PAGE_SIZES[pageSize] || WORD_PAGE_SIZES.A4;
+  const isLandscape = orientation === 'landscape';
+  const sectionEntry = {
+    properties: {
+      page: {
+        size: {
+          width: isLandscape ? dims[1] : dims[0],
+          height: isLandscape ? dims[0] : dims[1],
+          orientation: isLandscape ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT
+        }
+      }
+    },
+    children
+  };
+
+  const trimmedHeader = String(headerText ?? '').trim();
+  if (trimmedHeader) {
+    sectionEntry.headers = {
+      default: new Header({
+        children: [
+          new Paragraph({
+            alignment: AlignmentType.RIGHT,
+            children: parseInlineMarkdownRuns(trimmedHeader, scripts, { size: 18, color: '64748B', defaultFont: preset.font })
+          })
+        ]
+      })
+    };
+  }
+
+  const trimmedFooter = String(footerText ?? '').trim();
+  if (trimmedFooter || includePageNumbers) {
+    const footerChildren = [];
+    if (trimmedFooter) {
+      footerChildren.push(...parseInlineMarkdownRuns(trimmedFooter, scripts, { size: 18, color: '64748B', defaultFont: preset.font }));
+    }
+    if (trimmedFooter && includePageNumbers) {
+      footerChildren.push(new TextRun({ text: '   |   ', size: 18, color: '94A3B8', font: preset.font }));
+    }
+    if (includePageNumbers) {
+      footerChildren.push(
+        new TextRun({ text: 'Page ', size: 18, color: '64748B', font: preset.font }),
+        new TextRun({ children: [PageNumber.CURRENT], size: 18, color: '64748B', font: preset.font }),
+        new TextRun({ text: ' of ', size: 18, color: '64748B', font: preset.font }),
+        new TextRun({ children: [PageNumber.TOTAL_PAGES], size: 18, color: '64748B', font: preset.font })
+      );
+    }
+    sectionEntry.footers = {
+      default: new Footer({
+        children: [
+          new Paragraph({
+            alignment: includePageNumbers && !trimmedFooter ? AlignmentType.RIGHT : AlignmentType.CENTER,
+            children: footerChildren
+          })
+        ]
+      })
+    };
+  }
 
   const document = new Document({
     creator: 'Kaakitham MCP',
@@ -477,7 +666,7 @@ export async function buildWordDocumentDetailed({ title, blocks }) {
           name: 'Title',
           basedOn: 'Normal',
           next: 'Normal',
-          run: { font: 'Calibri', size: 56, bold: true, color: '182230' },
+          run: { font: preset.font, size: 56, bold: true, color: preset.titleColor },
           paragraph: { spacing: { after: 220 } }
         },
         {
@@ -486,7 +675,7 @@ export async function buildWordDocumentDetailed({ title, blocks }) {
           basedOn: 'Normal',
           next: 'Normal',
           quickFormat: true,
-          run: { font: 'Calibri', size: 40, bold: true, color: '1E1B4B' },
+          run: { font: preset.font, size: 40, bold: true, color: preset.h1Color },
           paragraph: { spacing: { before: 280, after: 120 }, outlineLevel: 0 }
         },
         {
@@ -495,7 +684,7 @@ export async function buildWordDocumentDetailed({ title, blocks }) {
           basedOn: 'Normal',
           next: 'Normal',
           quickFormat: true,
-          run: { font: 'Calibri', size: 30, bold: true, color: '312E81' },
+          run: { font: preset.font, size: 30, bold: true, color: preset.h2Color },
           paragraph: { spacing: { before: 220, after: 90 }, outlineLevel: 1 }
         },
         {
@@ -504,19 +693,19 @@ export async function buildWordDocumentDetailed({ title, blocks }) {
           basedOn: 'Normal',
           next: 'Normal',
           quickFormat: true,
-          run: { font: 'Calibri', size: 25, bold: true, color: '334155' },
+          run: { font: preset.font, size: 25, bold: true, color: preset.h3Color },
           paragraph: { spacing: { before: 160, after: 60 }, outlineLevel: 2 }
         }
       ]
     },
-    sections: [{ children }]
+    sections: [sectionEntry]
   });
   const buffer = await Packer.toBuffer(document);
   return { buffer, warnings, blockCount: effectiveBlocks.length };
 }
 
-export async function buildWordDocument({ title, blocks }) {
-  const { buffer } = await buildWordDocumentDetailed({ title, blocks });
+export async function buildWordDocument({ title, blocks, ...rest }) {
+  const { buffer } = await buildWordDocumentDetailed({ title, blocks, ...rest });
   return buffer;
 }
 
@@ -556,7 +745,7 @@ function fitImageToBox(imgW, imgH, box) {
   return { x, y, w, h };
 }
 
-function addSlideChrome(slide, theme, bgHex, isBlank) {
+function addSlideChrome(slide, theme, bgHex, isBlank, options = {}, tracker = { hasTamil: false, hasHindi: false }) {
   slide.background = { color: bgHex };
   if (isBlank) return;
   slide.addShape('rect', {
@@ -574,17 +763,48 @@ function addSlideChrome(slide, theme, bgHex, isBlank) {
     h: 0,
     line: { color: theme.border, width: 0.7 }
   });
-  slide.slideNumber = {
-    x: 12.15,
-    y: 7.05,
-    color: theme.muted,
-    fontFace: 'Aptos',
-    fontSize: 9
-  };
+  const footerText = String(options.footerText ?? '').trim();
+  if (footerText) {
+    trackScripts(footerText, tracker);
+    const { font } = resolveFontForText(footerText, 'Aptos');
+    slide.addText(footerText, {
+      x: 0.72,
+      y: 7.0,
+      w: 10.8,
+      h: 0.34,
+      fontFace: font,
+      fontSize: 9.5,
+      color: theme.muted,
+      valign: 'mid',
+      margin: 0
+    });
+  }
+  if (options.showSlideNumbers !== false) {
+    slide.slideNumber = {
+      x: 12.15,
+      y: 7.05,
+      color: theme.muted,
+      fontFace: 'Aptos',
+      fontSize: 9
+    };
+  }
+}
+
+function computeAdaptiveBulletFontSize(items, box, baseSize) {
+  const count = items.length;
+  const totalChars = items.reduce((sum, line) => sum + String(line || '').length, 0);
+  const charsPerLine = Math.max(28, Math.floor((box.w || 10) * 8.5));
+  const estLines = items.reduce((sum, line) => sum + Math.max(1, Math.ceil(String(line || '').length / charsPerLine)), 0);
+  let size = baseSize;
+  if (count >= 9 || estLines >= 14 || totalChars > 700) size = Math.min(size, 13.5);
+  else if (count >= 7 || estLines >= 10 || totalChars > 480) size = Math.min(size, 15.5);
+  if (estLines >= 20 || totalChars > 1050) size = Math.min(size, 11.5);
+  return size;
 }
 
 function addBulletsText(slide, items, box, theme, fontSize, tracker) {
   if (!items || !items.length) return;
+  const adaptiveSize = computeAdaptiveBulletFontSize(items, box, fontSize);
   const runs = [];
   items.forEach((line, idx) => {
     trackScripts(line, tracker);
@@ -593,7 +813,7 @@ function addBulletsText(slide, items, box, theme, fontSize, tracker) {
       text: line,
       options: {
         fontFace: font,
-        fontSize,
+        fontSize: adaptiveSize,
         color: theme.text,
         bullet: { indent: 18, color: theme.accent || theme.primary },
         breakLine: idx < items.length - 1
@@ -607,7 +827,7 @@ function addBulletsText(slide, items, box, theme, fontSize, tracker) {
     w: box.w,
     h: box.h,
     hanging: 4,
-    paraSpaceAfter: 12,
+    paraSpaceAfter: adaptiveSize <= 14 ? 7 : 12,
     valign: 'top',
     margin: 0.04,
     fit: 'shrink'
@@ -842,6 +1062,8 @@ export async function buildPowerPointDetailed({
   theme: themeName = 'kaakitham-indigo',
   themeColors = null,
   accentColor = null,
+  footerText = '',
+  showSlideNumbers = true,
   slides
 }) {
   if (!Array.isArray(slides) || slides.length === 0) {
@@ -932,7 +1154,7 @@ export async function buildPowerPointDetailed({
     slideTransitions.push(transition);
 
     const isBlank = layout === 'blank';
-    addSlideChrome(slide, resolvedTheme, bgHex, isBlank);
+    addSlideChrome(slide, resolvedTheme, bgHex, isBlank, { footerText, showSlideNumbers }, scripts);
 
     let resolvedImage = null;
     if (s.image) {
@@ -1218,8 +1440,8 @@ export async function buildPowerPointDetailed({
   return { buffer, warnings, slideCount: normalizedSlides.length };
 }
 
-export async function buildPowerPoint({ title, theme, themeColors, accentColor, slides }) {
-  const { buffer } = await buildPowerPointDetailed({ title, theme, themeColors, accentColor, slides });
+export async function buildPowerPoint({ title, theme, themeColors, accentColor, footerText, showSlideNumbers, slides }) {
+  const { buffer } = await buildPowerPointDetailed({ title, theme, themeColors, accentColor, footerText, showSlideNumbers, slides });
   return buffer;
 }
 

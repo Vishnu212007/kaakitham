@@ -56,24 +56,48 @@ function pickFont(doc, text, bold, fontState, warnings) {
 
 function drawBullets(doc, bullets, x, y, w, h, theme, fontState, warnings, fontSize = 16) {
   if (!Array.isArray(bullets) || !bullets.length) return;
+
+  // Auto-fit: shrink font size when dense bullets would otherwise overflow available height
+  let fitSize = fontSize;
+  const cleanBullets = bullets.map((raw) => String(raw ?? '').trim()).filter(Boolean);
+  while (fitSize > 10.5) {
+    const gap = Math.max(4, Math.round(fitSize * 0.45));
+    const lineStep = Math.round(fitSize * 1.32);
+    let estY = y;
+    let fits = true;
+    for (const line of cleanBullets) {
+      const fontName = pickFont(doc, line, false, fontState, warnings);
+      doc.font(fontName).fontSize(fitSize);
+      const textH = doc.heightOfString(line, { width: w - 20, lineGap: 2 });
+      const step = Math.max(lineStep, textH + gap);
+      if (estY + textH > y + h + 2) {
+        fits = false;
+        break;
+      }
+      estY += step;
+    }
+    if (fits) break;
+    fitSize -= 1;
+  }
+
   let curY = y;
   const maxY = y + h;
-  const lineStep = Math.round(fontSize * 1.38);
+  const lineStep = Math.round(fitSize * 1.32);
+  const gap = Math.max(4, Math.round(fitSize * 0.45));
 
-  for (const raw of bullets) {
-    const line = String(raw ?? '').trim();
-    if (!line || curY + lineStep > maxY) break;
+  for (const line of cleanBullets) {
+    if (curY + lineStep > maxY + 4) break;
 
     doc.save();
-    doc.fillColor(hex(theme.primary)).circle(x + 6, curY + fontSize * 0.52, 3.2).fill();
+    doc.fillColor(hex(theme.primary)).circle(x + 6, curY + fitSize * 0.52, Math.max(2.2, fitSize * 0.19)).fill();
     doc.restore();
 
     const fontName = pickFont(doc, line, false, fontState, warnings);
-    doc.font(fontName).fontSize(fontSize).fillColor(hex(theme.text));
-    const textH = doc.heightOfString(line, { width: w - 20, lineGap: 3 });
+    doc.font(fontName).fontSize(fitSize).fillColor(hex(theme.text));
+    const textH = doc.heightOfString(line, { width: w - 20, lineGap: 2 });
     if (curY + textH > maxY + 8) break;
-    doc.text(line, x + 18, curY, { width: w - 20, lineGap: 3 });
-    curY += Math.max(lineStep, textH + 8);
+    doc.text(line, x + 18, curY, { width: w - 20, lineGap: 2 });
+    curY += Math.max(lineStep, textH + gap);
   }
 }
 
@@ -382,7 +406,15 @@ function drawCalloutSlide(doc, slide, x, y, w, h, theme, fontState, warnings) {
   }
 }
 
-export async function buildPresentationPdf({ title = 'Kaakitham Presentation', theme, themeColors, accentColor, slides = [] }) {
+export async function buildPresentationPdf({
+  title = 'Kaakitham Presentation',
+  theme,
+  themeColors,
+  accentColor,
+  footerText = '',
+  showSlideNumbers = true,
+  slides = []
+}) {
   const { theme: resolvedTheme, warnings } = resolveTheme(theme, themeColors, accentColor);
   const doc = new PDFDocument({
     autoFirstPage: false,
@@ -531,27 +563,32 @@ export async function buildPresentationPdf({ title = 'Kaakitham Presentation', t
       }
     }
 
-    // Footer divider, optional notes, and slide number
+    // Footer divider, optional footerText / notes, and slide number
     doc.save();
     doc.moveTo(56, PAGE_H - 42).lineTo(PAGE_W - 56, PAGE_H - 42).strokeColor(hex(resolvedTheme.border)).lineWidth(0.7).stroke();
     doc.restore();
 
-    if (slide.notes) {
-      const noteLine = `Notes: ${String(slide.notes).replace(/\s+/g, ' ').trim()}`;
-      const nf = pickFont(doc, noteLine, false, fontState, warnings);
-      doc.font(nf).fontSize(9).fillColor(hex(resolvedTheme.muted)).text(noteLine, 56, PAGE_H - 30, {
+    const footerParts = [];
+    if (String(footerText || '').trim()) footerParts.push(String(footerText).trim());
+    if (slide.notes) footerParts.push(`Notes: ${String(slide.notes).replace(/\s+/g, ' ').trim()}`);
+    if (footerParts.length) {
+      const footerLine = footerParts.join('  •  ');
+      const nf = pickFont(doc, footerLine, false, fontState, warnings);
+      doc.font(nf).fontSize(9).fillColor(hex(resolvedTheme.muted)).text(footerLine, 56, PAGE_H - 30, {
         width: PAGE_W - 180,
         height: 16,
         ellipsis: true
       });
     }
 
-    doc.font('Helvetica').fontSize(9.5).fillColor(hex(resolvedTheme.muted)).text(
-      `${idx + 1} / ${slides.length}`,
-      PAGE_W - 116,
-      PAGE_H - 30,
-      { width: 60, align: 'right' }
-    );
+    if (showSlideNumbers !== false) {
+      doc.font('Helvetica').fontSize(9.5).fillColor(hex(resolvedTheme.muted)).text(
+        `${idx + 1} / ${slides.length}`,
+        PAGE_W - 116,
+        PAGE_H - 30,
+        { width: 60, align: 'right' }
+      );
+    }
   }
 
   doc.end();

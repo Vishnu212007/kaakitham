@@ -44,6 +44,8 @@
   let selectedObject = null;
   let shapePopover;
   let chartModal;
+  let smartArtModal;
+  let masterModal;
   let sorterModal;
   let backgroundInput;
   let noteHistoryTimer = null;
@@ -88,6 +90,47 @@
   function safeColor(value, fallback) {
     const color = String(value || '');
     return /^#[0-9a-f]{6}$/i.test(color) ? color : fallback;
+  }
+
+  const MASTER_STORAGE_KEY = 'kaakitham_ppt_master_v1';
+  function getMasterConfig() {
+    let raw = null;
+    try {
+      raw = JSON.parse(localStorage.getItem(MASTER_STORAGE_KEY) || 'null');
+    } catch (_) {
+      raw = null;
+    }
+    const cfg = raw && typeof raw === 'object' ? raw : {};
+    const validTheme = THEMES.some(item => item[0] === cfg.theme) ? cfg.theme : 'clean';
+    return {
+      theme: validTheme,
+      accentColor: safeColor(cfg.accentColor, '#4f46e5'),
+      footerText: typeof cfg.footerText === 'string' ? cfg.footerText.slice(0, 140) : '',
+      showSlideNumbers: !!cfg.showSlideNumbers
+    };
+  }
+
+  function saveMasterConfig(next, applyThemeToAll) {
+    const validTheme = THEMES.some(item => item[0] === next.theme) ? next.theme : 'clean';
+    const normalized = {
+      theme: validTheme,
+      accentColor: safeColor(next.accentColor, '#4f46e5'),
+      footerText: String(next.footerText || '').trim().slice(0, 140),
+      showSlideNumbers: !!next.showSlideNumbers
+    };
+    try {
+      localStorage.setItem(MASTER_STORAGE_KEY, JSON.stringify(normalized));
+    } catch (_) {}
+    if (applyThemeToAll && Array.isArray(pages)) {
+      pages.filter(isSlidePage).forEach(page => {
+        page.theme = normalized.theme;
+        delete page.bgStyle;
+      });
+      commitDocument(true);
+    } else {
+      applySlideStyles();
+    }
+    return normalized;
   }
 
   function slideDimensions(page) {
@@ -363,6 +406,8 @@
     shapePopover = createShapePopover();
     objectGroup.appendChild(shapePopover);
     button(objectGroup, 'Chart', openChartModal, 'Create a bar, line, or pie chart');
+    button(objectGroup, 'SmartArt', openSmartArtModal, 'Insert a Process or Timeline SmartArt graphic');
+    button(objectGroup, 'Table', insertStyledSlideTable, 'Insert a styled data table');
 
     const arrange = group(panel, 'Arrange');
     button(arrange, 'Bring Forward', () => changeZOrder(1));
@@ -421,6 +466,10 @@
     const sizeGroup = group(panel, 'Slide Size');
     const sizeButton = button(sizeGroup, '16:9 Widescreen', toggleSlideSize);
     sizeButton.id = 'mspptSlideSize';
+
+    const masterGroup = group(panel, 'Master');
+    const masterBtn = button(masterGroup, 'Slide Master', openMasterModal, 'Configure global theme, accent, footer, and slide numbers');
+    masterBtn.id = 'mspptSlideMaster';
   }
 
   function buildTransitionsPanel() {
@@ -604,12 +653,16 @@
 
   function applySlideStyles() {
     if (!Array.isArray(pages)) return;
+    const master = getMasterConfig();
     const allCards = Array.from(document.querySelectorAll('#pagesWrapper .doc-page'));
+    let slideCounter = 0;
     document.querySelectorAll('#pagesWrapper .doc-page.ppt-slide').forEach(card => {
       const pageIndex = allCards.indexOf(card);
       const page = pages[pageIndex];
       if (!page || !page.isSlide) return;
+      slideCounter += 1;
       applyBackground(card, page);
+      card.style.setProperty('--msppt-accent', master.accentColor);
       card.dataset.slideSize = page.slideSize === 'standard' ? 'standard' : 'wide';
       if (!card.querySelector('.msppt-guide-x')) {
         const vertical = document.createElement('div');
@@ -617,6 +670,24 @@
         const horizontal = document.createElement('div');
         horizontal.className = 'msppt-guide-y';
         card.append(vertical, horizontal);
+      }
+      const darkThemes = ['midnight', 'indigo', 'emerald'];
+      const isDark = darkThemes.includes(page.theme);
+      let footerEl = card.querySelector('.msppt-master-footer');
+      if (master.footerText || master.showSlideNumbers) {
+        if (!footerEl) {
+          footerEl = document.createElement('div');
+          footerEl.className = 'msppt-master-footer';
+          footerEl.contentEditable = 'false';
+          card.appendChild(footerEl);
+        }
+        footerEl.style.color = isDark ? 'rgba(241,245,249,0.78)' : '#64748b';
+        footerEl.style.borderTopColor = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.08)';
+        const leftSpan = `<span class="msppt-master-footer-text">${escapeHtml(master.footerText)}</span>`;
+        const rightSpan = master.showSlideNumbers ? `<span class="msppt-master-footer-num">${slideCounter}</span>` : '';
+        footerEl.innerHTML = `${leftSpan}${rightSpan}`;
+      } else if (footerEl) {
+        footerEl.remove();
       }
       const boxElements = Array.from(card.querySelectorAll('.floating-box'));
       const boxes = Array.isArray(page.boxes) ? page.boxes : [];
@@ -641,6 +712,11 @@
     const content = element.querySelector('.floating-box-content');
     if (content && boxData.kind === 'chart' && boxData.chart) {
       content.innerHTML = renderChartSvg(boxData.chart);
+      content.contentEditable = 'false';
+      content.classList.add('msppt-chart-content');
+    }
+    if (content && boxData.kind === 'smartart' && boxData.smartart) {
+      content.innerHTML = renderSmartArtSvg(boxData.smartart);
       content.contentEditable = 'false';
       content.classList.add('msppt-chart-content');
     }
@@ -1043,8 +1119,237 @@
     notify('Chart inserted');
   }
 
+  function smartArtToSvg(spec) {
+    const type = spec && spec.type === 'timeline' ? 'timeline' : 'process';
+    const items = Array.isArray(spec && spec.items) ? spec.items.slice(0, 5) : [];
+    const safeItems = items.length ? items : [
+      { title: 'Step 1', detail: 'Plan' },
+      { title: 'Step 2', detail: 'Build' },
+      { title: 'Step 3', detail: 'Launch' }
+    ];
+    const accent = safeColor((spec && spec.accentColor) || getMasterConfig().accentColor, '#4f46e5');
+    const width = 760;
+    const height = 280;
+    let body = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>`;
+    if (type === 'process') {
+      const count = safeItems.length;
+      const gap = 22;
+      const cardW = (width - 48 - gap * (count - 1)) / count;
+      safeItems.forEach((item, idx) => {
+        const x = 24 + idx * (cardW + gap);
+        const y = 44;
+        const h = 192;
+        body += `<rect x="${x}" y="${y}" width="${cardW}" height="${h}" rx="12" fill="#f8fafc" stroke="${accent}" stroke-width="2.5"/>`;
+        body += `<rect x="${x}" y="${y}" width="${cardW}" height="42" rx="10" fill="${accent}"/>`;
+        body += `<rect x="${x}" y="${y + 30}" width="${cardW}" height="12" fill="${accent}"/>`;
+        body += `<text x="${x + cardW / 2}" y="${y + 27}" text-anchor="middle" fill="#ffffff" font-size="16" font-weight="700" font-family="Inter,Arial,sans-serif">${escapeHtml(String(item.title || `Step ${idx + 1}`).slice(0, 22))}</text>`;
+        body += `<text x="${x + cardW / 2}" y="${y + 112}" text-anchor="middle" fill="#334155" font-size="14" font-family="Inter,Arial,sans-serif">${escapeHtml(String(item.detail || '').slice(0, 28))}</text>`;
+        if (idx < count - 1) {
+          const ax = x + cardW + 4;
+          const ay = y + h / 2;
+          body += `<path d="M${ax} ${ay} H${ax + gap - 10} L${ax + gap - 16} ${ay - 7} M${ax + gap - 10} ${ay} L${ax + gap - 16} ${ay + 7}" stroke="${accent}" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
+        }
+      });
+    } else {
+      const count = safeItems.length;
+      const startX = 76;
+      const endX = width - 76;
+      const trackY = 136;
+      body += `<line x1="${startX}" y1="${trackY}" x2="${endX}" y2="${trackY}" stroke="${accent}" stroke-width="5" stroke-linecap="round"/>`;
+      safeItems.forEach((item, idx) => {
+        const cx = count <= 1 ? width / 2 : startX + idx * ((endX - startX) / (count - 1));
+        const above = idx % 2 === 0;
+        const boxY = above ? 28 : 164;
+        const cardW = Math.min(176, (width - 80) / Math.max(2, count) + 12);
+        body += `<circle cx="${cx}" cy="${trackY}" r="12" fill="${accent}" stroke="#ffffff" stroke-width="4"/>`;
+        body += `<line x1="${cx}" y1="${above ? trackY - 12 : trackY + 12}" x2="${cx}" y2="${above ? boxY + 86 : boxY}" stroke="${accent}" stroke-width="2" stroke-dasharray="4 3"/>`;
+        body += `<rect x="${cx - cardW / 2}" y="${boxY}" width="${cardW}" height="86" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.8"/>`;
+        body += `<text x="${cx}" y="${boxY + 32}" text-anchor="middle" fill="${accent}" font-size="15" font-weight="700" font-family="Inter,Arial,sans-serif">${escapeHtml(String(item.title || `Q${idx + 1}`).slice(0, 20))}</text>`;
+        body += `<text x="${cx}" y="${boxY + 58}" text-anchor="middle" fill="#334155" font-size="13" font-family="Inter,Arial,sans-serif">${escapeHtml(String(item.detail || '').slice(0, 26))}</text>`;
+      });
+    }
+    return `${body}</svg>`;
+  }
+
+  function renderSmartArtSvg(spec) {
+    return smartArtToSvg(spec || {});
+  }
+
+  function openSmartArtModal() {
+    if (!isSlidePage(currentPage())) return notify('Select a slide first');
+    if (!smartArtModal) return;
+    smartArtModal.classList.add('open');
+    const sel = smartArtModal.querySelector('select');
+    if (sel) sel.focus();
+  }
+
+  function buildSmartArtModal() {
+    smartArtModal = document.createElement('div');
+    smartArtModal.id = 'mspptSmartArtModal';
+    smartArtModal.className = 'msppt-modal-backdrop';
+    smartArtModal.setAttribute('role', 'dialog');
+    smartArtModal.setAttribute('aria-modal', 'true');
+    smartArtModal.setAttribute('aria-label', 'Insert SmartArt diagram');
+    const card = document.createElement('div');
+    card.className = 'msppt-modal-card';
+    const header = document.createElement('div');
+    header.className = 'msppt-modal-header';
+    const title = document.createElement('h2');
+    title.textContent = 'Insert SmartArt Graphic';
+    const close = button(header, 'Close', () => smartArtModal.classList.remove('open'), 'Close SmartArt editor');
+    close.classList.add('msppt-close');
+    header.append(title, close);
+    const kind = select(card, 'SmartArt layout', [['process', 'Process Flow'], ['timeline', 'Milestone Timeline']], 'process');
+    kind.classList.add('msppt-modal-select');
+    const rowsHost = document.createElement('div');
+    rowsHost.className = 'msppt-data-editor';
+    const stepRows = [];
+    function addStep(stepTitle, stepDetail) {
+      if (stepRows.length >= 5) return notify('Up to 5 SmartArt steps supported');
+      const row = document.createElement('div');
+      row.className = 'msppt-data-row';
+      const tInput = textInput(row, 'Step title', stepTitle, 'text');
+      const dInput = textInput(row, 'Step summary', stepDetail, 'text');
+      const remove = button(row, 'Remove', () => {
+        if (stepRows.length <= 2) return notify('Need at least 2 steps');
+        row.remove();
+        stepRows.splice(stepRows.indexOf(row), 1);
+      });
+      remove.classList.add('msppt-remove-row');
+      row.dataset.kind = 'step';
+      rowsHost.appendChild(row);
+      stepRows.push(row);
+      return { tInput, dInput };
+    }
+    addStep('1. Discover', 'Gather requirements');
+    addStep('2. Design', 'Prototype & review');
+    addStep('3. Deliver', 'Ship & measure');
+    const actions = document.createElement('div');
+    actions.className = 'msppt-modal-actions';
+    button(actions, 'Add Step', () => addStep(`Step ${stepRows.length + 1}`, 'Key outcome'));
+    const insertBtn = button(actions, 'Insert SmartArt', () => {
+      const items = stepRows.map((row, idx) => {
+        const inputs = row.querySelectorAll('input');
+        return {
+          title: (inputs[0] && inputs[0].value.trim()) || `Step ${idx + 1}`,
+          detail: (inputs[1] && inputs[1].value.trim()) || ''
+        };
+      });
+      insertSmartArt(kind.value, items);
+      smartArtModal.classList.remove('open');
+    });
+    insertBtn.classList.add('msppt-primary');
+    card.append(header, rowsHost, actions);
+    smartArtModal.appendChild(card);
+    document.body.appendChild(smartArtModal);
+    smartArtModal.addEventListener('click', e => { if (e.target === smartArtModal) smartArtModal.classList.remove('open'); });
+    smartArtModal.addEventListener('keydown', e => { if (e.key === 'Escape') smartArtModal.classList.remove('open'); });
+  }
+
+  function insertSmartArt(type, items) {
+    const page = currentPage();
+    if (!isSlidePage(page)) return notify('Select a slide first');
+    if (!Array.isArray(page.boxes)) page.boxes = [];
+    const dimensions = slideDimensions(page);
+    const smartart = {
+      type: type === 'timeline' ? 'timeline' : 'process',
+      items,
+      accentColor: getMasterConfig().accentColor
+    };
+    const boxData = {
+      id: `msppt-smartart-${Date.now().toString(36)}`,
+      kind: 'smartart',
+      smartart,
+      html: smartArtToSvg(smartart),
+      left: Math.round((dimensions.width - 680) / 2),
+      top: Math.round((dimensions.height - 250) / 2),
+      width: 680,
+      height: 250,
+      zIndex: 28 + page.boxes.length
+    };
+    page.boxes.push(boxData);
+    commitDocument(true);
+    selectBoxById(boxData.id);
+    notify('SmartArt diagram inserted');
+  }
+
+  function insertStyledSlideTable() {
+    const page = currentPage();
+    if (!isSlidePage(page)) return notify('Select a slide first');
+    const editor = document.querySelectorAll('#pagesWrapper .doc-page')[activePageIndex]?.querySelector('.page-editable');
+    if (!editor) return notify('Open a slide in Editor view first');
+    const accent = getMasterConfig().accentColor;
+    const html = `<table class="msppt-styled-table" style="width:100%;border-collapse:collapse;margin:12px 0;font-size:.92rem;"><thead><tr style="background:${accent};color:#ffffff;"><th style="padding:8px 10px;text-align:left;border:1px solid #cbd5e1;">Metric</th><th style="padding:8px 10px;text-align:left;border:1px solid #cbd5e1;">Q1</th><th style="padding:8px 10px;text-align:left;border:1px solid #cbd5e1;">Q2</th></tr></thead><tbody><tr><td style="padding:8px 10px;border:1px solid #cbd5e1;">Adoption</td><td style="padding:8px 10px;border:1px solid #cbd5e1;">78%</td><td style="padding:8px 10px;border:1px solid #cbd5e1;">91%</td></tr><tr><td style="padding:8px 10px;border:1px solid #cbd5e1;">Satisfaction</td><td style="padding:8px 10px;border:1px solid #cbd5e1;">4.5 / 5</td><td style="padding:8px 10px;border:1px solid #cbd5e1;">4.8 / 5</td></tr></tbody></table>`;
+    editor.focus();
+    try {
+      document.execCommand('insertHTML', false, html);
+    } catch (_) {
+      editor.insertAdjacentHTML('beforeend', html);
+    }
+    page.html = editor.innerHTML;
+    commitDocument(false);
+    notify('Styled slide table inserted');
+  }
+
+  function openMasterModal() {
+    if (!isSlidePage(currentPage())) return notify('Select a slide first');
+    if (!masterModal) return;
+    const cfg = getMasterConfig();
+    $('mspptMasterTheme').value = cfg.theme;
+    $('mspptMasterAccent').value = cfg.accentColor;
+    $('mspptMasterFooter').value = cfg.footerText;
+    $('mspptMasterNumbers').checked = !!cfg.showSlideNumbers;
+    $('mspptMasterApplyTheme').checked = true;
+    masterModal.classList.add('open');
+    $('mspptMasterTheme').focus();
+  }
+
+  function buildMasterModal() {
+    masterModal = document.createElement('div');
+    masterModal.id = 'mspptMasterModal';
+    masterModal.className = 'msppt-modal-backdrop';
+    masterModal.setAttribute('role', 'dialog');
+    masterModal.setAttribute('aria-modal', 'true');
+    masterModal.setAttribute('aria-label', 'Slide Master settings');
+    const card = document.createElement('div');
+    card.className = 'msppt-modal-card';
+    card.innerHTML =
+      '<div class="msppt-modal-header"><h2>Slide Master Settings</h2>' +
+      '<button type="button" class="tool-btn msppt-button msppt-close" id="mspptMasterClose">Close</button></div>' +
+      '<div class="msppt-master-form">' +
+      '<label class="msppt-master-field"><span>Default Slide Theme</span><select id="mspptMasterTheme" class="ribbon-select msppt-select">' +
+      THEMES.map(([k, n]) => `<option value="${k}">${escapeHtml(n)}</option>`).join('') +
+      '</select></label>' +
+      '<label class="msppt-master-field"><span>Master Accent Color</span><input id="mspptMasterAccent" type="color" class="msppt-input" value="#4f46e5"></label>' +
+      '<label class="msppt-master-field"><span>Global Slide Footer</span><input id="mspptMasterFooter" type="text" class="msppt-input" style="width:100%" placeholder="e.g., Q4 Strategy Deck — Confidential"></label>' +
+      '<label class="msppt-master-check"><input id="mspptMasterNumbers" type="checkbox"><span>Show slide numbers on all slides</span></label>' +
+      '<label class="msppt-master-check"><input id="mspptMasterApplyTheme" type="checkbox" checked><span>Apply selected theme to all existing slides</span></label>' +
+      '</div>' +
+      '<div class="msppt-modal-actions"><button type="button" class="tool-btn msppt-button" id="mspptMasterCancel">Cancel</button>' +
+      '<button type="button" class="tool-btn msppt-button msppt-primary" id="mspptMasterSave">Apply Slide Master</button></div>';
+    masterModal.appendChild(card);
+    document.body.appendChild(masterModal);
+    const close = () => masterModal.classList.remove('open');
+    $('mspptMasterClose').addEventListener('click', close);
+    $('mspptMasterCancel').addEventListener('click', close);
+    masterModal.addEventListener('click', e => { if (e.target === masterModal) close(); });
+    masterModal.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+    $('mspptMasterSave').addEventListener('click', () => {
+      saveMasterConfig({
+        theme: $('mspptMasterTheme').value,
+        accentColor: $('mspptMasterAccent').value,
+        footerText: $('mspptMasterFooter').value,
+        showSlideNumbers: $('mspptMasterNumbers').checked
+      }, $('mspptMasterApplyTheme').checked);
+      close();
+      notify('Slide Master settings applied');
+    });
+  }
+
   function buildOverlays() {
     buildChartModal();
+    buildSmartArtModal();
+    buildMasterModal();
     buildSorterModal();
     buildPresenterView();
   }
@@ -1616,6 +1921,10 @@
       '.msppt-notes-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:7px;font-size:.8rem;color:var(--text-secondary);}.msppt-notes-head .msppt-button{height:26px;}',
       '.msppt-notes-drawer textarea{width:100%;min-height:82px;resize:vertical;padding:9px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-subtle);color:var(--text-main);font:400 .82rem/1.5 Inter,system-ui,sans-serif;}',
       '.msppt-object{box-sizing:border-box;min-width:48px;min-height:32px;overflow:visible;}.msppt-object-selected{outline:2px solid #f97316!important;outline-offset:3px;}',
+      '.msppt-master-footer{position:absolute;left:28px;right:28px;bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:5px;border-top:1px solid rgba(15,23,42,.08);font-size:11px;pointer-events:none;z-index:12;}',
+      '.msppt-master-footer-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}.msppt-master-footer-num{font-weight:700;flex-shrink:0;}',
+      '.msppt-master-form{display:grid;gap:11px;}.msppt-master-field{display:grid;gap:5px;font-size:.8rem;font-weight:600;color:var(--text-secondary);}',
+      '.msppt-master-check{display:flex;align-items:center;gap:8px;font-size:.82rem;color:var(--text-main);}',
       '.msppt-shape{display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow-sm);}.msppt-shape .floating-box-content{padding:10px;overflow:hidden;word-break:break-word;}',
       '.msppt-shape-arrow-right .floating-box-content{padding-right:28px;}.msppt-shape-divider{border-top:3px solid var(--ppt)!important;box-shadow:none;}.msppt-shape-divider .floating-box-content{height:0!important;}',
       '.msppt-chart-content{display:block!important;width:100%;height:100%;min-width:0!important;padding:0!important;overflow:hidden;}.msppt-chart-content svg{display:block;width:100%;height:100%;}',
@@ -1662,9 +1971,12 @@
       if (typeof paletteItems === 'undefined' || !Array.isArray(paletteItems)) return;
       [
         { label: 'Slide Sorter', run: openSorter },
+        { label: 'Slide Master Settings', run: openMasterModal },
         { label: 'Presenter View', run: startPresenterView },
         { label: 'Insert Shape', run: openShapePopover },
         { label: 'Insert Chart', run: openChartModal },
+        { label: 'Insert SmartArt Diagram', run: openSmartArtModal },
+        { label: 'Insert Styled Slide Table', run: insertStyledSlideTable },
         { label: 'Toggle Speaker Notes', run: () => {
           const notes = $('mspptSpeakerNotes');
           if (!notes) return notify('Select a slide first');
@@ -1685,6 +1997,8 @@
     window.presentStep = stepPresentation;
     window.KaakithamMsPpt = {
       renderChartSvg,
+      renderSmartArtSvg,
+      getMasterConfig,
       getVisibleSlideIndexes: slideShowIndices,
       applyLayout
     };

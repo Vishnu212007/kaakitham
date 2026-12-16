@@ -51,6 +51,15 @@
     '.word-pro-dialog-note{font-size:.78rem;color:var(--text-muted);line-height:1.45;}',
     '.word-pro-field{display:flex;flex-direction:column;gap:6px;font-size:.82rem;font-weight:600;color:var(--text-secondary);}',
     '.page-editable{font-family:Inter,"Noto Sans Tamil","Noto Sans Devanagari",system-ui,sans-serif;}',
+    'body[data-word-style-preset="clean-report"] .doc-page:not(.ppt-slide) .page-editable{font-family:Calibri,Inter,"Noto Sans Tamil","Noto Sans Devanagari",system-ui,sans-serif;line-height:1.45;color:#1e293b;}',
+    'body[data-word-style-preset="clean-report"] .doc-page:not(.ppt-slide) .page-editable h1{color:#312e81;border-bottom:2px solid #4f46e5;padding-bottom:6px;margin-bottom:12px;}',
+    'body[data-word-style-preset="clean-report"] .doc-page:not(.ppt-slide) .page-editable h2{color:#4338ca;margin-top:16px;}',
+    'body[data-word-style-preset="academic-ieee"] .doc-page:not(.ppt-slide) .page-editable{font-family:"Times New Roman",Georgia,"Noto Serif",serif;line-height:1.5;color:#0f172a;text-align:justify;}',
+    'body[data-word-style-preset="academic-ieee"] .doc-page:not(.ppt-slide) .page-editable h1{text-align:center;font-size:1.55rem;letter-spacing:.01em;color:#0f172a;border-bottom:1px solid #94a3b8;padding-bottom:8px;}',
+    'body[data-word-style-preset="academic-ieee"] .doc-page:not(.ppt-slide) .page-editable h2{font-size:1.15rem;text-transform:uppercase;letter-spacing:.04em;color:#1e293b;margin-top:14px;}',
+    'body[data-word-style-preset="executive-memo"] .doc-page:not(.ppt-slide) .page-editable{font-family:"Segoe UI",Inter,"Noto Sans Tamil","Noto Sans Devanagari",system-ui,sans-serif;line-height:1.55;color:#1e293b;}',
+    'body[data-word-style-preset="executive-memo"] .doc-page:not(.ppt-slide) .page-editable h1{color:#0f766e;border-left:4px solid #0d9488;padding-left:10px;}',
+    'body[data-word-style-preset="executive-memo"] .doc-page:not(.ppt-slide) .page-editable h2{color:#0f766e;margin-top:16px;}',
     '.kaakitham-toc{border:1px solid var(--border);border-radius:var(--radius-md);padding:16px 20px;margin:0 0 20px;background:var(--bg-subtle);color:var(--text-main);}',
     '.kaakitham-toc h2{margin:0 0 10px;font-size:1.2em;}',
     '.kaakitham-toc ul{margin:0;padding-left:22px;}',
@@ -73,7 +82,9 @@
       '<button class="tool-btn" type="button" id="wordProOutdent" title="Outdent">Outdent</button>',
       '<button class="tool-btn" type="button" id="wordProClear" title="Clear Formatting">Clear Format</button>',
       '<button class="tool-btn" type="button" id="wordProPageSetup">Page Setup</button>',
-      '<button class="tool-btn" type="button" id="wordProToc">Insert TOC</button>'
+      '<button class="tool-btn" type="button" id="wordProToc">Insert TOC</button>',
+      '<select class="ribbon-select input-sm" id="wordProStylePreset" title="Document Style Preset" aria-label="Document style preset">',
+      '<option value="clean-report">Style: Clean Report</option><option value="academic-ieee">Style: Academic / IEEE</option><option value="executive-memo">Style: Executive Memo</option></select>'
     ].join('');
     ribbon.appendChild(controls);
     $('wordProLineSpacing').addEventListener('change', event => applyLineSpacing(event.target.value));
@@ -85,6 +96,30 @@
     $('wordProClear').addEventListener('click', clearFormatting);
     $('wordProPageSetup').addEventListener('click', openPageSetup);
     $('wordProToc').addEventListener('click', insertTableOfContents);
+    $('wordProStylePreset').addEventListener('change', event => setWordStylePreset(event.target.value, true));
+  }
+
+  const WORD_STYLE_STORAGE_KEY = 'kaakitham_word_style_preset_v1';
+  const VALID_WORD_STYLE_PRESETS = ['clean-report', 'academic-ieee', 'executive-memo'];
+
+  function setWordStylePreset(preset, notifyUser) {
+    const normalized = VALID_WORD_STYLE_PRESETS.includes(preset) ? preset : 'clean-report';
+    if (document.body) document.body.setAttribute('data-word-style-preset', normalized);
+    try { localStorage.setItem(WORD_STYLE_STORAGE_KEY, normalized); } catch (_) {}
+    const sel = $('wordProStylePreset');
+    if (sel && sel.value !== normalized) sel.value = normalized;
+    if (notifyUser) {
+      const label = normalized === 'academic-ieee' ? 'Academic / IEEE' : (normalized === 'executive-memo' ? 'Executive Memo' : 'Clean Report');
+      showToast(`Document style: ${label}`);
+    }
+    return normalized;
+  }
+
+  try {
+    const savedStyle = localStorage.getItem(WORD_STYLE_STORAGE_KEY);
+    setWordStylePreset(savedStyle || 'clean-report', false);
+  } catch (_) {
+    setWordStylePreset('clean-report', false);
   }
 
   function activeEditable() {
@@ -342,7 +377,10 @@
         { label: 'Outdent Selection', run: () => applyCommand('outdent') },
         { label: 'Clear Formatting', run: clearFormatting },
         { label: 'Page Setup', run: openPageSetup },
-        { label: 'Insert Table of Contents', run: insertTableOfContents }
+        { label: 'Insert Table of Contents', run: insertTableOfContents },
+        { label: 'Document Style: Clean Report', run: () => setWordStylePreset('clean-report', true) },
+        { label: 'Document Style: Academic / IEEE', run: () => setWordStylePreset('academic-ieee', true) },
+        { label: 'Document Style: Executive Memo', run: () => setWordStylePreset('executive-memo', true) }
       ];
       commands.forEach(command => {
         if (!paletteItems.some(item => item && item.label === command.label)) paletteItems.push({ kbd: '', ...command });
@@ -370,4 +408,5 @@
   window.setParagraphSpacing = setParagraphSpacing;
   window.getKaakithamPageSetup = pageSetup;
   window.syncKaakithamPageMargins = syncMarginsPreset;
+  window.setKaakithamWordStylePreset = setWordStylePreset;
 })();

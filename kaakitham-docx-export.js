@@ -7,6 +7,23 @@
   const DOCX_CDN_URL = 'https://unpkg.com/docx@8.5.0/build/index.umd.js';
   const DEFAULT_FONT = 'Calibri';
   const CODE_FONT = 'Courier New';
+  const WORD_STYLE_PRESET_MAP = {
+    'clean-report': { font: 'Calibri', h1Color: '312E81', h2Color: '4338CA', justifyParagraphs: false },
+    'academic-ieee': { font: 'Times New Roman', h1Color: '0F172A', h2Color: '1E293B', justifyParagraphs: true },
+    'executive-memo': { font: 'Segoe UI', h1Color: '0F766E', h2Color: '0F766E', justifyParagraphs: false }
+  };
+
+  function getActiveWordStylePreset() {
+    let key = '';
+    try {
+      key = (typeof document !== 'undefined' && document.body && document.body.getAttribute('data-word-style-preset'))
+        || localStorage.getItem('kaakitham_word_style_preset_v1')
+        || 'clean-report';
+    } catch (_) {
+      key = 'clean-report';
+    }
+    return WORD_STYLE_PRESET_MAP[key] || WORD_STYLE_PRESET_MAP['clean-report'];
+  }
 
   let docxLoadPromise = null;
   let exportInProgress = false;
@@ -543,9 +560,10 @@
         continue;
       }
 
+      const styleMeta = getActiveWordStylePreset();
       const runOpts = {
         text: sp.text,
-        font: sp.font || def.font || DEFAULT_FONT,
+        font: sp.font || def.font || styleMeta.font || DEFAULT_FONT,
         size: sp.fontSizePt ? Math.max(2, Math.round(sp.fontSizePt * 2)) : (def.size || 22),
         bold: sp.bold || !!def.bold,
         italics: sp.italics || !!def.italics,
@@ -884,11 +902,13 @@
               ? HeadingLevel.HEADING_2
               : HeadingLevel.HEADING_3;
           const fontSize = lvl === 1 ? 36 : lvl === 2 ? 28 : 24;
+          const styleMeta = getActiveWordStylePreset();
+          const headingColor = lvl === 1 ? styleMeta.h1Color : (lvl === 2 ? styleMeta.h2Color : '334155');
           const specs = extractInlineSpecs(node, { bold: true }, false);
           const children = await buildParagraphChildren(specs, docx, {
             bold: true,
             size: fontSize,
-            color: '0F172A'
+            color: headingColor
           });
           if (children.length) {
             outNodes.push(new Paragraph({
@@ -1140,6 +1160,7 @@
         if (node.classList && node.classList.contains('kt-dropcap') && !node.querySelector('.kt-dropcap')) {
           specs = applyDropCapToSpecs(specs);
         }
+        const styleMeta = getActiveWordStylePreset();
         const children = await buildParagraphChildren(specs, docx, {
           size: 22,
           color: '0F172A'
@@ -1147,7 +1168,7 @@
         if (children.length) {
           outNodes.push(new Paragraph({
             children,
-            alignment: mapAlignment(node, docx),
+            alignment: mapAlignment(node, docx) || (styleMeta.justifyParagraphs ? AlignmentType.JUSTIFIED : undefined),
             spacing: extractParagraphSpacing(node, { after: 120, line: 276 })
           }));
         }

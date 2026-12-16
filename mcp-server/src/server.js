@@ -429,6 +429,13 @@ function createMcpServer() {
         documentId: z.string().min(1).max(120).optional().describe('ID returned when the document was created; required for targeted section revisions'),
         sectionOperations: z.array(wordSectionOperationSchema).min(1).max(30).optional()
           .describe('Ordered targeted operations (append, insert, replace/update, delete/remove) by unique heading or 0-based blockIndex.'),
+        headerText: z.string().max(300).optional().describe('Optional page header text'),
+        footerText: z.string().max(300).optional().describe('Optional page footer text'),
+        includePageNumbers: z.boolean().optional().describe('Set true to render "Page X of Y" in the document footer'),
+        includeToc: z.boolean().optional().describe('Set true to insert an automatic Table of Contents from H1-H3 headings'),
+        pageSize: z.enum(['A4', 'Letter', 'Legal']).optional().describe('Document page size (default A4)'),
+        orientation: z.enum(['portrait', 'landscape']).optional().describe('Page orientation (default portrait)'),
+        stylePreset: z.enum(['clean-report', 'academic-ieee', 'executive-memo']).optional().describe('Document style preset (default clean-report)'),
         ...downloadTtlFields,
         returnBase64: z.boolean().optional().describe('Set true to include base64-encoded DOCX payload in the response')
       }).superRefine((input, context) => {
@@ -449,7 +456,22 @@ function createMcpServer() {
         }
       })
     },
-    async ({ title, content, documentId, sectionOperations, ttlMinutes, ttlHours, returnBase64 }) => {
+    async ({
+      title,
+      content,
+      documentId,
+      sectionOperations,
+      headerText,
+      footerText,
+      includePageNumbers,
+      includeToc,
+      pageSize,
+      orientation,
+      stylePreset,
+      ttlMinutes,
+      ttlHours,
+      returnBase64
+    }) => {
       try {
         cleanExpiredFiles();
         const existingDocument = documentId ? storedWordDocuments.get(documentId) : null;
@@ -458,6 +480,15 @@ function createMcpServer() {
         }
 
         const nextTitle = title ?? existingDocument?.title;
+        const nextOptions = {
+          headerText: headerText !== undefined ? headerText : (existingDocument?.options?.headerText ?? ''),
+          footerText: footerText !== undefined ? footerText : (existingDocument?.options?.footerText ?? ''),
+          includePageNumbers: includePageNumbers !== undefined ? includePageNumbers : (existingDocument?.options?.includePageNumbers ?? false),
+          includeToc: includeToc !== undefined ? includeToc : (existingDocument?.options?.includeToc ?? false),
+          pageSize: pageSize ?? existingDocument?.options?.pageSize ?? 'A4',
+          orientation: orientation ?? existingDocument?.options?.orientation ?? 'portrait',
+          stylePreset: stylePreset ?? existingDocument?.options?.stylePreset ?? 'clean-report'
+        };
         const blocks = content !== undefined
           ? parseWordMarkdown(content)
           : [...existingDocument.blocks];
@@ -465,7 +496,11 @@ function createMcpServer() {
           ? applyWordSectionOperations(blocks, sectionOperations)
           : blocks;
         const resolvedDocumentId = documentId ?? randomBytes(16).toString('base64url');
-        const { buffer, warnings, blockCount } = await buildWordDocumentDetailed({ title: nextTitle, blocks: revisedBlocks });
+        const { buffer, warnings, blockCount } = await buildWordDocumentDetailed({
+          title: nextTitle,
+          blocks: revisedBlocks,
+          ...nextOptions
+        });
         const stored = storeFile({
           buffer,
           fileName: safeFileName(nextTitle, 'docx'),
@@ -479,6 +514,7 @@ function createMcpServer() {
           documentId: resolvedDocumentId,
           title: nextTitle,
           blocks: revisedBlocks,
+          options: nextOptions,
           fileId: stored.fileId,
           updatedAt: Date.now(),
           expiresAt: stored.expiresAt
@@ -521,6 +557,8 @@ function createMcpServer() {
         theme: z.enum(themeNames).optional().describe(`Presentation theme (default "kaakitham-indigo"): ${themeNames.join(', ')}`),
         accentColor: accentColorSchema,
         themeColors: themeColorsSchema,
+        footerText: z.string().max(300).optional().describe('Optional slide master footer text shown across slides'),
+        showSlideNumbers: z.boolean().optional().describe('Show slide numbers (default true)'),
         slides: z.array(slideInputSchema).min(1).max(60).optional().describe('Slides in display order (required when creating without deckId; omit when using slideOperations)'),
         slideOperations: z.array(powerpointSlideOperationSchema).min(1).max(30).optional()
           .describe('Targeted per-slide revisions (update, insert, delete, reorder, update_notes) when revising by deckId'),
@@ -550,7 +588,7 @@ function createMcpServer() {
         }
       })
     },
-    async ({ deckId, title, theme, accentColor, themeColors, slides: inputSlides, slideOperations, slideEdits, ttlMinutes, ttlHours, returnBase64 }) => {
+    async ({ deckId, title, theme, accentColor, themeColors, footerText, showSlideNumbers, slides: inputSlides, slideOperations, slideEdits, ttlMinutes, ttlHours, returnBase64 }) => {
       try {
         cleanExpiredFiles();
         const existingDeck = deckId ? storedDecks.get(deckId) : null;
@@ -562,6 +600,8 @@ function createMcpServer() {
         const resolvedThemeName = theme ?? existingDeck?.theme ?? 'kaakitham-indigo';
         const nextThemeColors = themeColors ?? existingDeck?.themeColors;
         const nextAccentColor = accentColor ?? existingDeck?.accentColor;
+        const nextFooterText = footerText !== undefined ? footerText : (existingDeck?.footerText ?? '');
+        const nextShowSlideNumbers = showSlideNumbers !== undefined ? showSlideNumbers : (existingDeck?.showSlideNumbers ?? true);
         const ops = slideOperations ?? slideEdits;
 
         let nextSlides;
@@ -582,6 +622,8 @@ function createMcpServer() {
           theme: resolvedThemeName,
           themeColors: nextThemeColors,
           accentColor: nextAccentColor,
+          footerText: nextFooterText,
+          showSlideNumbers: nextShowSlideNumbers,
           slides: nextSlides
         });
         const resolvedDeckId = deckId ?? randomBytes(16).toString('base64url');
@@ -600,6 +642,8 @@ function createMcpServer() {
           theme: resolvedThemeName,
           themeColors: nextThemeColors,
           accentColor: nextAccentColor,
+          footerText: nextFooterText,
+          showSlideNumbers: nextShowSlideNumbers,
           slides: nextSlides,
           fileId: stored.fileId,
           updatedAt: Date.now(),
@@ -656,6 +700,7 @@ function createMcpServer() {
               documentId: doc.documentId,
               title: doc.title,
               blockCount: doc.blocks.length,
+              ...(doc.options || {}),
               fileId: doc.fileId,
               updatedAt: new Date(doc.updatedAt).toISOString(),
               expiresAt: new Date(doc.expiresAt).toISOString(),
@@ -695,6 +740,9 @@ function createMcpServer() {
                 title: deck.title,
                 theme: deck.theme,
                 themeColors: deck.themeColors ?? null,
+                accentColor: deck.accentColor ?? null,
+                footerText: deck.footerText ?? '',
+                showSlideNumbers: deck.showSlideNumbers !== false,
                 slideCount: deck.slides.length,
                 updatedAt: new Date(deck.updatedAt).toISOString(),
                 expiresAt: new Date(deck.expiresAt).toISOString(),
@@ -802,6 +850,8 @@ function createMcpServer() {
           theme: nextTheme,
           themeColors: nextThemeColors,
           accentColor: nextAccentColor,
+          footerText: deck.footerText ?? '',
+          showSlideNumbers: deck.showSlideNumbers !== false,
           slides: nextSlides
         });
 
@@ -939,6 +989,8 @@ function createMcpServer() {
             theme: deck.theme,
             themeColors: deck.themeColors,
             accentColor: deck.accentColor,
+            footerText: deck.footerText ?? '',
+            showSlideNumbers: deck.showSlideNumbers !== false,
             slides: deck.slides
           });
           const stored = storeFile({
@@ -1004,7 +1056,8 @@ function createMcpServer() {
 
           const { buffer, warnings, blockCount } = await buildWordDocumentDetailed({
             title: document.title,
-            blocks: document.blocks
+            blocks: document.blocks,
+            ...(document.options || {})
           });
           const stored = storeFile({
             buffer,
@@ -1054,9 +1107,11 @@ function createMcpServer() {
       inputSchema: z.object({
         deckId: z.string().min(1).max(120).optional().describe('Optional stored deckId to export'),
         title: z.string().min(1).max(180).optional().describe('Presentation title (required if deckId is omitted)'),
-        theme: z.string().min(1).max(60).optional(),
+        theme: z.enum(themeNames).optional(),
         accentColor: accentColorSchema,
         themeColors: themeColorsSchema,
+        footerText: z.string().max(300).optional().describe('Optional slide footer text'),
+        showSlideNumbers: z.boolean().optional().describe('Show slide numbers (default true)'),
         slides: z.array(slideInputSchema).min(1).max(60).optional().describe('Inline slides (required if deckId is omitted)'),
         ...downloadTtlFields,
         returnBase64: z.boolean().optional()
@@ -1066,13 +1121,15 @@ function createMcpServer() {
         }
       })
     },
-    async ({ deckId, title, theme, accentColor, themeColors, slides: inputSlides, ttlMinutes, ttlHours, returnBase64 }) => {
+    async ({ deckId, title, theme, accentColor, themeColors, footerText, showSlideNumbers, slides: inputSlides, ttlMinutes, ttlHours, returnBase64 }) => {
       try {
         cleanExpiredFiles();
         let targetTitle = title;
         let targetTheme = theme;
         let targetThemeColors = themeColors;
         let targetAccentColor = accentColor;
+        let targetFooterText = footerText;
+        let targetShowSlideNumbers = showSlideNumbers;
         let targetSlides = inputSlides ? inputSlides.map(normalizeSlideInput) : null;
 
         if (deckId) {
@@ -1084,6 +1141,8 @@ function createMcpServer() {
           targetTheme = targetTheme ?? deck.theme;
           targetThemeColors = targetThemeColors ?? deck.themeColors;
           targetAccentColor = targetAccentColor ?? deck.accentColor;
+          targetFooterText = targetFooterText !== undefined ? targetFooterText : deck.footerText;
+          targetShowSlideNumbers = targetShowSlideNumbers !== undefined ? targetShowSlideNumbers : deck.showSlideNumbers;
           targetSlides = targetSlides ?? deck.slides;
         }
 
@@ -1098,6 +1157,8 @@ function createMcpServer() {
           theme: targetTheme,
           themeColors: targetThemeColors,
           accentColor: targetAccentColor,
+          footerText: targetFooterText ?? '',
+          showSlideNumbers: targetShowSlideNumbers !== false,
           slides: targetSlides
         });
         const stored = storeFile({

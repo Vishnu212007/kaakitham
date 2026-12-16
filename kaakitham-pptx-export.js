@@ -722,6 +722,13 @@
       return;
     }
 
+    if (box.kind === 'smartart' && box.smartart && window.KaakithamMsPpt && typeof window.KaakithamMsPpt.renderSmartArtSvg === 'function') {
+      const svg = window.KaakithamMsPpt.renderSmartArtSvg(box.smartart);
+      const data = await svgToPngData(svg, 1520, Math.max(520, Math.round(1520 * h / w)));
+      slide.addImage({ data, x, y, w, h });
+      return;
+    }
+
     if (box.kind === 'shape') {
       const shapes = pptx.ShapeType || {};
       const typeByName = {
@@ -782,11 +789,18 @@
     });
   }
 
-  async function renderPageToSlides(pptx, page) {
+  async function renderPageToSlides(pptx, page, slideIndex) {
     const slideH = slideHeight(page);
-    const maxY = slideH - 0.4;
+    const master = window.KaakithamMsPpt && typeof window.KaakithamMsPpt.getMasterConfig === 'function'
+      ? window.KaakithamMsPpt.getMasterConfig()
+      : null;
+    const hasFooter = !!(master && (master.footerText || master.showSlideNumbers));
+    const maxY = slideH - (hasFooter ? 0.55 : 0.4);
     const themeKey = page.isSlide && SLIDE_THEMES[page.theme] ? page.theme : 'clean';
-    const theme = SLIDE_THEMES[themeKey];
+    const baseTheme = SLIDE_THEMES[themeKey];
+    const theme = master && master.accentColor
+      ? { ...baseTheme, accentColor: normalizedColor(master.accentColor, baseTheme.accentColor) }
+      : baseTheme;
     const customBackground = await resolveSlideBackground(page, slideH);
 
     const tmp = document.createElement('div');
@@ -801,6 +815,46 @@
         s.addImage({ data: customBackground.data, x: 0, y: 0, w: SLIDE_W, h: slideH });
       } else {
         s.background = { color: theme.bg };
+      }
+      if (master && master.accentColor) {
+        s.addShape(pptx.ShapeType.rect || 'rect', {
+          x: 0,
+          y: 0,
+          w: SLIDE_W,
+          h: 0.06,
+          fill: { color: theme.accentColor },
+          line: { color: theme.accentColor, width: 0 }
+        });
+      }
+      if (hasFooter) {
+        const footerY = slideH - 0.36;
+        if (master.footerText) {
+          s.addText(master.footerText, {
+            x: MARGIN_X,
+            y: footerY,
+            w: CONTENT_W - 1.0,
+            h: 0.24,
+            fontFace: DEFAULT_FONT,
+            fontSize: 9.5,
+            color: theme.mutedColor,
+            align: 'left',
+            margin: 0
+          });
+        }
+        if (master.showSlideNumbers && Number.isFinite(slideIndex)) {
+          s.addText(String(slideIndex), {
+            x: SLIDE_W - MARGIN_X - 0.8,
+            y: footerY,
+            w: 0.8,
+            h: 0.24,
+            fontFace: DEFAULT_FONT,
+            fontSize: 9.5,
+            bold: true,
+            color: theme.mutedColor,
+            align: 'right',
+            margin: 0
+          });
+        }
       }
       if (typeof page.notes === 'string' && page.notes.trim()) {
         if (typeof s.addNotes !== 'function') throw new Error('This PowerPoint library does not support slide speaker notes');
@@ -1159,7 +1213,7 @@
       pptx.author = 'Kaakitham Studio';
 
       for (let i = 0; i < currentPages.length; i++) {
-        await renderPageToSlides(pptx, currentPages[i] || {});
+        await renderPageToSlides(pptx, currentPages[i] || {}, i + 1);
       }
 
       await pptx.writeFile({ fileName: `${docTitle}.pptx` });
