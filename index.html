@@ -3512,6 +3512,9 @@
       }
       if (name.endsWith('.pptx')) {
         const buf = await file.arrayBuffer();
+        if (typeof window.extractKaakithamPptxSlides === 'function') {
+          return await window.extractKaakithamPptxSlides(buf, file.name);
+        }
         const zip = await JSZip.loadAsync(buf);
         const slideFiles = Object.keys(zip.files)
           .filter(k => k.startsWith('ppt/slides/slide') && k.endsWith('.xml'))

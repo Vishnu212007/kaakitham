@@ -3098,12 +3098,519 @@
     };
   }
 
+  async function extractKaakithamPptxSlides(arrayBuffer, fileName) {
+    if (typeof window.JSZip !== 'function') {
+      throw new Error('JSZip library is not loaded');
+    }
+    const zip = await window.JSZip.loadAsync(arrayBuffer);
+    const parser = new DOMParser();
+    const parseXml = text => parser.parseFromString(String(text || ''), 'text/xml');
+    const byLocal = (root, name) => {
+      if (!root) return [];
+      const out = [];
+      const walk = node => {
+        const kids = node.children || [];
+        for (let i = 0; i < kids.length; i++) {
+          if (kids[i].localName === name) out.push(kids[i]);
+          walk(kids[i]);
+        }
+      };
+      walk(root);
+      return out;
+    };
+    const firstChildLocal = (root, name) => {
+      if (!root || !root.children) return null;
+      for (let i = 0; i < root.children.length; i++) {
+        if (root.children[i].localName === name) return root.children[i];
+      }
+      return null;
+    };
+    const resolveRelPath = (baseFile, target) => {
+      const cleanT = String(target || '').replace(/\\/g, '/');
+      if (!cleanT) return '';
+      if (cleanT.startsWith('/')) return cleanT.replace(/^\/+/, '');
+      const dir = baseFile.split('/').slice(0, -1);
+      cleanT.split('/').forEach(part => {
+        if (!part || part === '.') return;
+        if (part === '..') dir.pop();
+        else dir.push(part);
+      });
+      return dir.join('/');
+    };
+    const readRelsMap = async (partPath) => {
+      const idx = partPath.lastIndexOf('/');
+      const relPath = `${partPath.slice(0, idx + 1)}_rels/${partPath.slice(idx + 1)}.rels`;
+      const relFile = zip.file(relPath);
+      const map = new Map();
+      if (!relFile) return map;
+      const relDoc = parseXml(await relFile.async('string'));
+      byLocal(relDoc.documentElement, 'Relationship').forEach(rel => {
+        map.set(rel.getAttribute('Id') || '', {
+          type: rel.getAttribute('Type') || '',
+          target: resolveRelPath(partPath, rel.getAttribute('Target') || '')
+        });
+      });
+      return map;
+    };
+    const readZipImageDataUrl = async (imgPath) => {
+      if (!imgPath) return '';
+      const entry = zip.file(imgPath);
+      if (!entry) return '';
+      const ext = (imgPath.split('.').pop() || 'png').toLowerCase();
+      const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg'
+        : ext === 'webp' ? 'image/webp'
+          : ext === 'gif' ? 'image/gif'
+            : ext === 'svg' ? 'image/svg+xml'
+              : 'image/png';
+      const b64 = await entry.async('base64');
+      return b64 ? `data:${mime};base64,${b64}` : '';
+    };
+
+    /* 1. Slide dimensions */
+    let sldW = 12192000;
+    let sldH = 6858000;
+    const presEntry = zip.file('ppt/presentation.xml');
+    if (presEntry) {
+      const presDoc = parseXml(await presEntry.async('string'));
+      const sldSz = byLocal(presDoc.documentElement, 'sldSz')[0];
+      if (sldSz) {
+        const cx = Number(sldSz.getAttribute('cx'));
+        const cy = Number(sldSz.getAttribute('cy'));
+        if (cx > 0 && cy > 0) { sldW = cx; sldH = cy; }
+      }
+    }
+    const isStandard = (sldW / sldH) < 1.5;
+    const canvasW = PAGE_W;
+    const canvasH = isStandard ? STANDARD_H : WIDE_H;
+
+    /* 2. Theme colors (ppt/theme/theme1.xml) */
+    const themeColors = {
+      dk1: '#0f172a', lt1: '#ffffff', dk2: '#1e293b', lt2: '#f8fafc',
+      accent1: '#4f46e5', accent2: '#0ea5e9', accent3: '#10b981',
+      accent4: '#f59e0b', accent5: '#ef4444', accent6: '#8b5cf6',
+      hlink: '#2563eb', folHlink: '#7c3aed'
+    };
+    const themePath = Object.keys(zip.files).find(k => /^ppt\/theme\/theme\d*\.xml$/i.test(k));
+    if (themePath) {
+      const themeDoc = parseXml(await zip.file(themePath).async('string'));
+      const clrScheme = byLocal(themeDoc.documentElement, 'clrScheme')[0];
+      if (clrScheme && clrScheme.children) {
+        Array.from(clrScheme.children).forEach(slot => {
+          const srgb = byLocal(slot, 'srgbClr')[0];
+          const sys = byLocal(slot, 'sysClr')[0];
+          const hex = srgb ? srgb.getAttribute('val') : (sys ? sys.getAttribute('lastClr') : '');
+          if (hex && /^[0-9a-f]{6}$/i.test(hex)) {
+            themeColors[slot.localName] = `#${hex.toLowerCase()}`;
+          }
+        });
+      }
+    }
+    themeColors.tx1 = themeColors.dk1;
+    themeColors.bg1 = themeColors.lt1;
+    themeColors.tx2 = themeColors.dk2;
+    themeColors.bg2 = themeColors.lt2;
+
+    const hexToLuma = hex => {
+      const c = String(hex || '').replace('#', '');
+      if (c.length !== 6) return 255;
+      const r = parseInt(c.slice(0, 2), 16);
+      const g = parseInt(c.slice(2, 4), 16);
+      const b = parseInt(c.slice(4, 6), 16);
+      return 0.299 * r + 0.587 * g + 0.114 * b;
+    };
+
+    const resolveColorEl = (container) => {
+      if (!container) return null;
+      const srgb = firstChildLocal(container, 'srgbClr') || byLocal(container, 'srgbClr')[0];
+      if (srgb) {
+        const v = srgb.getAttribute('val');
+        if (v && /^[0-9a-f]{6}$/i.test(v)) return `#${v.toLowerCase()}`;
+      }
+      const scheme = firstChildLocal(container, 'schemeClr') || byLocal(container, 'schemeClr')[0];
+      if (scheme) {
+        const base = themeColors[scheme.getAttribute('val')] || null;
+        if (!base) return null;
+        const lumMod = byLocal(scheme, 'lumMod')[0];
+        const lumOff = byLocal(scheme, 'lumOff')[0];
+        if (!lumMod && !lumOff) return base;
+        const c = base.replace('#', '');
+        const mod = lumMod ? (Number(lumMod.getAttribute('val')) || 100000) / 100000 : 1;
+        const off = lumOff ? (Number(lumOff.getAttribute('val')) || 0) / 100000 : 0;
+        const clamp = n => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+        const r = clamp(parseInt(c.slice(0, 2), 16) * mod + 255 * off);
+        const g = clamp(parseInt(c.slice(2, 4), 16) * mod + 255 * off);
+        const b = clamp(parseInt(c.slice(4, 6), 16) * mod + 255 * off);
+        return `#${r}${g}${b}`;
+      }
+      return null;
+    };
+
+    const parseBackgroundFromXml = async (docRoot, relsMap) => {
+      const bgNode = firstChildLocal(firstChildLocal(docRoot, 'cSld') || docRoot, 'bg');
+      if (!bgNode) return null;
+      const bgPr = firstChildLocal(bgNode, 'bgPr');
+      if (bgPr) {
+        const solid = firstChildLocal(bgPr, 'solidFill');
+        if (solid) {
+          const c = resolveColorEl(solid);
+          if (c) return { type: 'solid', color: c };
+        }
+        const grad = firstChildLocal(bgPr, 'gradFill');
+        if (grad) {
+          const gsList = byLocal(grad, 'gs');
+          const c1 = gsList[0] ? resolveColorEl(gsList[0]) : null;
+          const c2 = gsList[gsList.length - 1] ? resolveColorEl(gsList[gsList.length - 1]) : null;
+          if (c1 && c2) return { type: 'gradient', from: c1, to: c2, angle: 135 };
+        }
+        const blipFill = firstChildLocal(bgPr, 'blipFill');
+        if (blipFill) {
+          const blip = byLocal(blipFill, 'blip')[0];
+          const rId = blip ? (blip.getAttribute('r:embed') || blip.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'embed')) : '';
+          const rel = rId ? relsMap.get(rId) : null;
+          if (rel && rel.target) {
+            const dataUrl = await readZipImageDataUrl(rel.target);
+            if (dataUrl) return { type: 'image', dataUrl };
+          }
+        }
+      }
+      const bgRef = firstChildLocal(bgNode, 'bgRef');
+      if (bgRef) {
+        const c = resolveColorEl(bgRef);
+        if (c) return { type: 'solid', color: c };
+      }
+      return null;
+    };
+
+    const parseTransition = (slideRoot) => {
+      const tr = firstChildLocal(slideRoot, 'transition');
+      if (!tr) return { transition: 'none', transitionDuration: 0.5, advanceAfter: 0 };
+      let effect = 'none';
+      if (firstChildLocal(tr, 'fade')) effect = 'fade';
+      else if (firstChildLocal(tr, 'push')) effect = 'push';
+      else if (firstChildLocal(tr, 'wipe')) effect = 'wipe';
+      else if (firstChildLocal(tr, 'zoom')) effect = 'zoom';
+      else if (firstChildLocal(tr, 'split')) effect = 'split';
+      else if (firstChildLocal(tr, 'cover')) effect = 'slide-left';
+      else if (firstChildLocal(tr, 'dissolve')) effect = 'dissolve';
+      else if (firstChildLocal(tr, 'wedge')) effect = 'flip';
+      const spd = tr.getAttribute('spd') || 'med';
+      const dur = spd === 'fast' ? 0.3 : (spd === 'slow' ? 1.0 : 0.5);
+      const advTm = Number(tr.getAttribute('advTm'));
+      const adv = Number.isFinite(advTm) && advTm > 0 ? Math.max(1, Math.round(advTm / 1000)) : 0;
+      return { transition: effect, transitionDuration: dur, advanceAfter: adv };
+    };
+
+    const parseAnimation = (slideRoot) => {
+      const timing = firstChildLocal(slideRoot, 'timing');
+      if (!timing) return { animation: 'none', staggerBullets: false };
+      const ctnNodes = byLocal(timing, 'cTn');
+      const entrNode = ctnNodes.find(n => n.getAttribute('presetClass') === 'entr');
+      const presetId = entrNode ? entrNode.getAttribute('presetID') : '';
+      const effects = byLocal(timing, 'animEffect');
+      const filter = effects[0] ? (effects[0].getAttribute('filter') || '') : '';
+      const blds = byLocal(timing, 'bldP');
+      const clickNodes = ctnNodes.filter(n => n.getAttribute('nodeType') === 'clickEffect');
+      const stagger = blds.some(b => {
+        const build = b.getAttribute('build') || '';
+        return build === 'byParagraph' || build === 'byLevel' || build === 'p';
+      }) || clickNodes.length > 1;
+      let animation = 'fade-in';
+      if (presetId === '2' || filter.includes('wipe(up)')) animation = 'fly-in';
+      else if (presetId === '23' || filter.includes('dissolve') || filter.includes('box(in)')) animation = 'zoom-in';
+      else if (presetId === '22' || filter.includes('wipe(right)')) animation = 'wipe';
+      else if (presetId === '26' || filter.includes('plus(')) animation = 'bounce';
+      return { animation, staggerBullets: stagger };
+    };
+
+    const mapOoxmlShape = (prst) => {
+      const key = String(prst || '').toLowerCase();
+      if (key === 'roundrect') return 'rounded-card';
+      if (key === 'ellipse') return 'circle';
+      if (key === 'chord' || key === 'pie') return 'semi-circle';
+      if (key === 'triangle' || key === 'isotriangle') return 'triangle';
+      if (key === 'diamond') return 'diamond';
+      if (key === 'pentagon') return 'pentagon';
+      if (key === 'hexagon') return 'hexagon';
+      if (key.startsWith('star')) return 'star';
+      if (key === 'mathplus' || key === 'plus') return 'plus';
+      if (key === 'rightarrow') return 'arrow-right';
+      if (key.includes('callout')) return 'callout';
+      if (key === 'line') return 'divider';
+      return 'rectangle';
+    };
+
+    const readXfrmBox = (container) => {
+      const xfrm = byLocal(container, 'xfrm')[0];
+      if (!xfrm) return null;
+      const off = firstChildLocal(xfrm, 'off');
+      const ext = firstChildLocal(xfrm, 'ext');
+      if (!off || !ext) return null;
+      const x = Number(off.getAttribute('x')) || 0;
+      const y = Number(off.getAttribute('y')) || 0;
+      const cx = Number(ext.getAttribute('cx')) || 0;
+      const cy = Number(ext.getAttribute('cy')) || 0;
+      return {
+        left: Math.round(x * (canvasW / sldW)),
+        top: Math.round(y * (canvasH / sldH)),
+        width: Math.max(24, Math.round(cx * (canvasW / sldW))),
+        height: Math.max(16, Math.round(cy * (canvasH / sldH)))
+      };
+    };
+
+    const renderParagraphsHtml = (parentNode, fallbackColor) => {
+      const pNodes = byLocal(parentNode, 'p');
+      const out = [];
+      let listOpen = false;
+      pNodes.forEach(pn => {
+        const pPr = firstChildLocal(pn, 'pPr');
+        const hasBullet = !!(pPr && (firstChildLocal(pPr, 'buChar') || firstChildLocal(pPr, 'buAutoNum')) && !firstChildLocal(pPr, 'buNone'));
+        const algn = pPr ? pPr.getAttribute('algn') : '';
+        const alignCss = algn === 'ctr' ? 'center' : (algn === 'r' ? 'right' : (algn === 'just' ? 'justify' : ''));
+        const runs = [];
+        let maxSz = 0;
+        Array.from(pn.children || []).forEach(child => {
+          if (child.localName === 'r') {
+            const rPr = firstChildLocal(child, 'rPr');
+            const tNode = firstChildLocal(child, 't');
+            const txt = tNode ? (tNode.textContent || '') : '';
+            if (!txt) return;
+            const szAttr = rPr ? Number(rPr.getAttribute('sz')) : 0;
+            const szPt = szAttr > 0 ? Math.round(szAttr / 100) : 0;
+            if (szPt > maxSz) maxSz = szPt;
+            const bold = !!(rPr && rPr.getAttribute('b') === '1');
+            const italic = !!(rPr && rPr.getAttribute('i') === '1');
+            const underline = !!(rPr && rPr.getAttribute('u') && rPr.getAttribute('u') !== 'none');
+            const solid = rPr ? firstChildLocal(rPr, 'solidFill') : null;
+            const col = resolveColorEl(solid) || null;
+            let span = escapeHtml(txt);
+            if (bold) span = `<strong>${span}</strong>`;
+            if (italic) span = `<em>${span}</em>`;
+            if (underline) span = `<u>${span}</u>`;
+            const st = [];
+            if (col) st.push(`color:${col}`);
+            if (szPt >= 8 && szPt < 22) st.push(`font-size:${szPt}pt`);
+            if (st.length) span = `<span style="${st.join(';')}">${span}</span>`;
+            runs.push(span);
+          } else if (child.localName === 'br') {
+            runs.push('<br>');
+          }
+        });
+        const joined = runs.join('').trim();
+        if (!joined) return;
+        const pStyle = [];
+        if (alignCss) pStyle.push(`text-align:${alignCss}`);
+        if (fallbackColor && !joined.includes('color:')) pStyle.push(`color:${fallbackColor}`);
+        const stAttr = pStyle.length ? ` style="${pStyle.join(';')}"` : '';
+        if (hasBullet) {
+          if (!listOpen) { out.push('<ul>'); listOpen = true; }
+          out.push(`<li${stAttr}>${joined}</li>`);
+        } else {
+          if (listOpen) { out.push('</ul>'); listOpen = false; }
+          out.push({ html: joined, maxSz, stAttr });
+        }
+      });
+      if (listOpen) out.push('</ul>');
+      return out;
+    };
+
+    const slideFiles = Object.keys(zip.files)
+      .filter(k => /^ppt\/slides\/slide\d+\.xml$/i.test(k))
+      .sort((a, b) => {
+        const ma = a.match(/\d+/);
+        const mb = b.match(/\d+/);
+        return (ma ? parseInt(ma[0], 10) : 0) - (mb ? parseInt(mb[0], 10) : 0);
+      });
+
+    /* Check fallback master background once */
+    let masterBg = null;
+    const masterPath = Object.keys(zip.files).find(k => /^ppt\/slideMasters\/slideMaster\d*\.xml$/i.test(k));
+    if (masterPath) {
+      const mRels = await readRelsMap(masterPath);
+      const mDoc = parseXml(await zip.file(masterPath).async('string'));
+      masterBg = await parseBackgroundFromXml(mDoc.documentElement, mRels);
+    }
+
+    const slides = [];
+    for (let i = 0; i < slideFiles.length; i++) {
+      const slidePath = slideFiles[i];
+      const xmlText = await zip.files[slidePath].async('string');
+      const xmlDoc = parseXml(xmlText);
+      const slideRoot = xmlDoc.documentElement;
+      const relsMap = await readRelsMap(slidePath);
+
+      let bgStyle = await parseBackgroundFromXml(slideRoot, relsMap);
+      if (!bgStyle && masterBg) bgStyle = { ...masterBg };
+      const isDarkBg = !!(bgStyle && bgStyle.type === 'solid' && hexToLuma(bgStyle.color) < 128)
+        || !!(bgStyle && bgStyle.type === 'gradient' && hexToLuma(bgStyle.from) < 128);
+      const themeName = isDarkBg ? 'midnight' : 'clean';
+      const { transition, transitionDuration, advanceAfter } = parseTransition(slideRoot);
+      const { animation, staggerBullets } = parseAnimation(slideRoot);
+
+      const cSld = firstChildLocal(slideRoot, 'cSld');
+      const spTree = cSld ? firstChildLocal(cSld, 'spTree') : null;
+      const htmlParts = [];
+      const boxes = [];
+      let hasTitle = false;
+
+      const children = spTree ? Array.from(spTree.children || []) : [];
+      for (let cIdx = 0; cIdx < children.length; cIdx++) {
+        const node = children[cIdx];
+        const tag = node.localName;
+
+        if (tag === 'pic') {
+          const blip = byLocal(node, 'blip')[0];
+          const rId = blip ? (blip.getAttribute('r:embed') || blip.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'embed')) : '';
+          const rel = rId ? relsMap.get(rId) : null;
+          if (rel && rel.target) {
+            const dataUrl = await readZipImageDataUrl(rel.target);
+            if (dataUrl) {
+              const rect = readXfrmBox(node);
+              if (rect && rect.width >= canvasW * 0.92 && rect.height >= canvasH * 0.9 && rect.left <= 30 && rect.top <= 30 && !bgStyle) {
+                bgStyle = { type: 'image', dataUrl };
+              } else {
+                const wPx = rect ? Math.min(480, Math.max(80, rect.width)) : 320;
+                const alignFloat = rect && rect.left > canvasW * 0.45 ? 'float:right;margin:4px 0 12px 16px;' : 'display:block;margin:8px 0;';
+                htmlParts.push(`<img src="${dataUrl}" alt="Slide picture" style="width:${wPx}px;max-width:100%;height:auto;border-radius:6px;${alignFloat}" />`);
+              }
+            }
+          }
+          continue;
+        }
+
+        if (tag === 'graphicFrame') {
+          const tbl = byLocal(node, 'tbl')[0];
+          if (tbl) {
+            const trs = byLocal(tbl, 'tr');
+            const rowsHtml = trs.map((tr, rIdx) => {
+              const cells = byLocal(tr, 'tc').map(tc => {
+                const tcPr = firstChildLocal(tc, 'tcPr');
+                const fill = tcPr ? resolveColorEl(firstChildLocal(tcPr, 'solidFill')) : null;
+                const text = byLocal(tc, 't').map(t => t.textContent || '').join('').trim();
+                const cellTag = rIdx === 0 ? 'th' : 'td';
+                const cellColor = fill && hexToLuma(fill) < 128 ? '#ffffff' : '';
+                const bgAttr = fill ? `background:${fill};` : '';
+                const cAttr = cellColor ? `color:${cellColor};` : '';
+                return `<${cellTag} style="padding:7px 9px;border:1px solid #cbd5e1;text-align:left;${bgAttr}${cAttr}">${escapeHtml(text)}</${cellTag}>`;
+              }).join('');
+              return `<tr>${cells}</tr>`;
+            }).join('');
+            htmlParts.push(`<table style="width:100%;border-collapse:collapse;margin:10px 0;font-size:.92rem;">${rowsHtml}</table>`);
+          }
+          continue;
+        }
+
+        if (tag !== 'sp') continue;
+        const nvSpPr = firstChildLocal(node, 'nvSpPr');
+        const nvPr = nvSpPr ? firstChildLocal(nvSpPr, 'nvPr') : null;
+        const ph = nvPr ? firstChildLocal(nvPr, 'ph') : null;
+        const phType = ph ? (ph.getAttribute('type') || '') : '';
+        if (phType === 'sldNum') continue;
+
+        const spPr = firstChildLocal(node, 'spPr');
+        const rect = readXfrmBox(spPr || node);
+        const solidFill = spPr ? firstChildLocal(spPr, 'solidFill') : null;
+        const ln = spPr ? firstChildLocal(spPr, 'ln') : null;
+        const prstGeom = spPr ? firstChildLocal(spPr, 'prstGeom') : null;
+        const prst = prstGeom ? prstGeom.getAttribute('prst') : '';
+        const fillHex = solidFill ? resolveColorEl(solidFill) : null;
+        const lineHex = ln ? resolveColorEl(firstChildLocal(ln, 'solidFill')) : null;
+
+        /* Skip tiny decorative accent bar / divider line chrome so imported slides stay clean */
+        const txBody = firstChildLocal(node, 'txBody');
+        const plainTxt = txBody ? byLocal(txBody, 't').map(t => t.textContent || '').join('').trim() : '';
+        if (!plainTxt && rect && (rect.width <= 24 || rect.height <= 12)) continue;
+        if (rect && rect.top >= canvasH * 0.86 && plainTxt && plainTxt.length < 120) continue;
+
+        /* Colored decorative shape or standalone shape box (without being main text slide body) */
+        const isCalloutOrCard = fillHex && rect && (!phType || phType === 'body' && rect.height < canvasH * 0.45 && rect.left > 0) && prst && prst !== 'rect' || (fillHex && !plainTxt);
+        if (isCalloutOrCard && rect) {
+          boxes.push({
+            id: `msppt-imp-${i}-${cIdx}-${Date.now().toString(36)}`,
+            kind: 'shape',
+            shapeType: mapOoxmlShape(prst),
+            left: rect.left,
+            top: rect.top,
+            width: rect.width,
+            height: rect.height,
+            fill: fillHex || '#eef2ff',
+            border: lineHex || fillHex || '#4f46e5',
+            textColor: fillHex && hexToLuma(fillHex) < 128 ? '#ffffff' : '#0f172a',
+            html: plainTxt ? `<p>${escapeHtml(plainTxt)}</p>` : '',
+            zIndex: 16 + boxes.length
+          });
+          continue;
+        }
+
+        if (!txBody || !plainTxt) continue;
+        const defaultRunColor = isDarkBg ? '#f8fafc' : null;
+        const items = renderParagraphsHtml(txBody, defaultRunColor);
+        items.forEach(item => {
+          if (typeof item === 'string') {
+            htmlParts.push(item);
+          } else {
+            const isTitle = !hasTitle && (phType === 'title' || phType === 'ctrTitle' || item.maxSz >= 22);
+            if (isTitle) {
+              hasTitle = true;
+              htmlParts.push(`<h1${item.stAttr}>${item.html}</h1>`);
+            } else {
+              const cardBg = fillHex ? `background:${fillHex};padding:12px 16px;border-radius:8px;` : '';
+              const extraStyle = cardBg ? ` style="${cardBg}${fillHex && hexToLuma(fillHex) < 128 ? 'color:#ffffff;' : ''}"` : item.stAttr;
+              htmlParts.push(`<p${extraStyle}>${item.html}</p>`);
+            }
+          }
+        });
+      }
+
+      /* 3. Speaker Notes */
+      let notes = '';
+      for (const rel of relsMap.values()) {
+        if (/notesSlide/i.test(rel.type) && rel.target && zip.file(rel.target)) {
+          const nDoc = parseXml(await zip.file(rel.target).async('string'));
+          const noteParas = [];
+          byLocal(nDoc.documentElement, 'sp').forEach(sp => {
+            const ph = byLocal(sp, 'ph')[0];
+            if (ph && ph.getAttribute('type') === 'sldNum') return;
+            byLocal(sp, 'p').forEach(pn => {
+              const txt = byLocal(pn, 't').map(t => t.textContent || '').join('').trim();
+              if (txt) noteParas.push(txt);
+            });
+          });
+          notes = noteParas.join('\n');
+          break;
+        }
+      }
+
+      if (htmlParts.some(h => h.includes('float:right'))) {
+        htmlParts.push('<div style="clear:both;"></div>');
+      }
+
+      slides.push({
+        html: htmlParts.join('') || `<h1>Slide ${i + 1}</h1><p></p>`,
+        isSlide: true,
+        theme: themeName,
+        slideSize: isStandard ? 'standard' : 'wide',
+        ...(bgStyle ? { bgStyle } : {}),
+        transition,
+        transitionDuration,
+        ...(advanceAfter > 0 ? { advanceAfter } : {}),
+        animation,
+        staggerBullets,
+        notes,
+        drawing: null,
+        boxes
+      });
+    }
+
+    return slides.length ? slides : [{ html: `<h1>${escapeHtml(fileName || 'Presentation')}</h1><p></p>`, isSlide: true, theme: 'clean', drawing: null, boxes: [] }];
+  }
+
   function installPresentations() {
     const previousStop = window.stopPresentation;
     window.startPresentation = startFromStart;
     window.startPresentationFromCurrent = startFromCurrent;
     window.stopPresentation = stopShow;
     window.presentStep = stepPresentation;
+    window.extractKaakithamPptxSlides = extractKaakithamPptxSlides;
     window.KaakithamMsPpt = {
       renderChartSvg,
       renderSmartArtSvg,
