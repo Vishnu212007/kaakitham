@@ -435,9 +435,14 @@ function createMcpServer() {
         footerText: z.string().max(300).optional().describe('Optional page footer text'),
         includePageNumbers: z.boolean().optional().describe('Set true to render "Page X of Y" in the document footer'),
         includeToc: z.boolean().optional().describe('Set true to insert an automatic Table of Contents from H1-H3 headings'),
-        pageSize: z.enum(['A4', 'Letter', 'Legal']).optional().describe('Document page size (default A4)'),
+        pageSize: z.enum(['A4', 'Letter', 'Legal', 'A5']).optional().describe('Document page size (default A4)'),
         orientation: z.enum(['portrait', 'landscape']).optional().describe('Page orientation (default portrait)'),
-        stylePreset: z.enum(['clean-report', 'academic-ieee', 'executive-memo']).optional().describe('Document style preset (default clean-report)'),
+        stylePreset: z.enum(['clean-report', 'classic-letter', 'academic-ieee', 'executive-memo']).optional().describe('Document style preset (default clean-report; classic-letter & academic-ieee use Times New Roman)'),
+        fontFamily: z.string().min(1).max(80).optional().describe('Optional default font / letter type (e.g. "Times New Roman", "Calibri", "Arial", "Georgia", "Garamond", "Book Antiqua", "Cambria")'),
+        fontSizePt: z.number().min(8).max(36).optional().describe('Optional body font size in points (8-36pt, e.g. 12)'),
+        margins: z.enum(['normal', 'narrow', 'wide']).optional().describe('Page margin preset (default normal)'),
+        lineSpacing: z.number().min(1).max(3).optional().describe('Optional paragraph line spacing multiplier (e.g. 1.0, 1.15, 1.5, 2.0)'),
+        letterSpacingPt: z.number().min(-2).max(10).optional().describe('Optional character / letter spacing in points (negative condenses, positive expands)'),
         ...downloadTtlFields,
         returnBase64: z.boolean().optional().describe('Set true to include base64-encoded DOCX payload in the response')
       }).superRefine((input, context) => {
@@ -470,6 +475,11 @@ function createMcpServer() {
       pageSize,
       orientation,
       stylePreset,
+      fontFamily,
+      fontSizePt,
+      margins,
+      lineSpacing,
+      letterSpacingPt,
       ttlMinutes,
       ttlHours,
       returnBase64
@@ -489,7 +499,12 @@ function createMcpServer() {
           includeToc: includeToc !== undefined ? includeToc : (existingDocument?.options?.includeToc ?? false),
           pageSize: pageSize ?? existingDocument?.options?.pageSize ?? 'A4',
           orientation: orientation ?? existingDocument?.options?.orientation ?? 'portrait',
-          stylePreset: stylePreset ?? existingDocument?.options?.stylePreset ?? 'clean-report'
+          stylePreset: stylePreset ?? existingDocument?.options?.stylePreset ?? 'clean-report',
+          fontFamily: fontFamily !== undefined ? fontFamily : (existingDocument?.options?.fontFamily ?? undefined),
+          fontSizePt: fontSizePt !== undefined ? fontSizePt : (existingDocument?.options?.fontSizePt ?? undefined),
+          margins: margins ?? existingDocument?.options?.margins ?? 'normal',
+          lineSpacing: lineSpacing !== undefined ? lineSpacing : (existingDocument?.options?.lineSpacing ?? undefined),
+          letterSpacingPt: letterSpacingPt !== undefined ? letterSpacingPt : (existingDocument?.options?.letterSpacingPt ?? undefined)
         };
         const blocks = content !== undefined
           ? parseWordMarkdown(content)

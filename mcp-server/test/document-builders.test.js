@@ -461,3 +461,38 @@ test('PowerPoint builder supports extended OOXML slide transitions (split, cover
   assert.equal(reparsed.slides[2].transition, 'dissolve');
   assert.equal(reparsed.slides[3].transition, 'flip');
 });
+
+test('Word document builder supports classic-letter Times New Roman fontFamily, fontSizePt, narrow margins, letterSpacingPt, and A4/A5 page sizes', async () => {
+  const { buffer, warnings } = await buildWordDocumentDetailed({
+    title: 'Formal A4 Letter',
+    blocks: parseWordMarkdown('## Greeting\n\nPlease find the enclosed A4 document in **Times New Roman**.\n\n- First item'),
+    pageSize: 'A4',
+    orientation: 'portrait',
+    stylePreset: 'classic-letter',
+    fontFamily: 'Times New Roman',
+    fontSizePt: 12,
+    margins: 'narrow',
+    lineSpacing: 1.5,
+    letterSpacingPt: 0.5
+  });
+  assert.equal(warnings.length, 0);
+
+  const zip = await JSZip.loadAsync(buffer);
+  const docXml = await zip.file('word/document.xml').async('string');
+  const stylesXml = await zip.file('word/styles.xml').async('string');
+  assert.match(docXml, /w:pgSz[^>]*w:w="11906"[^>]*w:h="16838"/);
+  assert.match(docXml, /w:pgMar[^>]*w:left="720"/);
+  assert.match(docXml, /Times New Roman/);
+  assert.match(docXml, /w:sz w:val="24"/);
+  assert.match(docXml, /w:spacing w:val="10"/);
+  assert.match(stylesXml, /Times New Roman/);
+
+  const { buffer: a5Buf } = await buildWordDocumentDetailed({
+    title: 'A5 Booklet',
+    blocks: parseWordMarkdown('Compact page.'),
+    pageSize: 'A5'
+  });
+  const a5Zip = await JSZip.loadAsync(a5Buf);
+  const a5Xml = await a5Zip.file('word/document.xml').async('string');
+  assert.match(a5Xml, /w:pgSz[^>]*w:w="8391"[^>]*w:h="11906"/);
+});
