@@ -1,10 +1,69 @@
-import { Document, HeadingLevel, Packer, Paragraph } from 'docx';
+import {
+  BorderStyle,
+  Document,
+  HeadingLevel,
+  Packer,
+  Paragraph,
+  ShadingType,
+  Table,
+  TableCell,
+  TableRow,
+  TextRun,
+  WidthType
+} from 'docx';
+import JSZip from 'jszip';
 import pptxgen from 'pptxgenjs';
+import {
+  PRESENTATION_THEMES,
+  SLIDE_LAYOUTS,
+  SLIDE_TRANSITIONS,
+  detectTextScripts,
+  normalizeHex,
+  resolveFontForText,
+  resolveSlideImage,
+  resolveTheme
+} from './presentation-themes.js';
+
+export { PRESENTATION_THEMES, SLIDE_LAYOUTS, SLIDE_TRANSITIONS };
 
 const MAX_WORD_BLOCKS = 300;
 const MAX_WORD_TEXT_LENGTH = 180000;
 const MAX_SLIDES = 60;
 const MAX_SLIDE_TEXT_LENGTH = 70000;
+const SLIDE_W = 13.333;
+const SLIDE_H = 7.5;
+
+function splitPipeRow(line) {
+  let trimmed = String(line ?? '').trim();
+  if (trimmed.startsWith('|')) trimmed = trimmed.slice(1);
+  if (trimmed.endsWith('|')) trimmed = trimmed.slice(0, -1);
+  const cells = [];
+  let cur = '';
+  for (let i = 0; i < trimmed.length; i++) {
+    if (trimmed[i] === '\\' && trimmed[i + 1] === '|') {
+      cur += '|';
+      i++;
+    } else if (trimmed[i] === '|') {
+      cells.push(cur.trim());
+      cur = '';
+    } else {
+      cur += trimmed[i];
+    }
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
+function isMarkdownTableSeparator(line) {
+  return /^\s*\|?\s*:?-{3,}:?(?:\s*\|\s*:?-{3,}:?)+\s*\|?\s*$/.test(String(line ?? ''));
+}
+
+function normalizeCalloutVariant(raw) {
+  const v = String(raw || '').trim().toLowerCase();
+  if (v === 'tip' || v === 'important' || v === 'warning' || v === 'note') return v;
+  if (v === 'caution') return 'warning';
+  return 'note';
+}
 
 export function parseWordMarkdown(markdown) {
   const blocks = [];
@@ -16,7 +75,84 @@ export function parseWordMarkdown(markdown) {
     }
   };
 
-  for (const line of markdown.replace(/\r\n?/g, '\n').split('\n')) {
+  const lines = String(markdown ?? '').replace(/\r\n?/g, '\n').split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+
+    /* Fenced callout: :::callout [title] / :::note / :::tip / :::important / :::warning */
+    const fenceStart = line.match(/^\s*:::\s*(callout|note|tip|important|warning|caution)(?:\s+(.+?))?\s*$/i);
+    if (fenceStart) {
+      flushParagraph();
+      const tagKind = fenceStart[1].toLowerCase();
+      const variant = tagKind === 'callout' ? 'note' : normalizeCalloutVariant(tagKind);
+      let title = (fenceStart[2] || '').trim();
+      const bodyLines = [];
+      let j = i + 1;
+      while (j < lines.length && !/^\s*:::\s*$/.test(lines[j])) {
+        bodyLines.push(lines[j].trim());
+        j++;
+      }
+      if (!title && variant !== 'note') {
+        title = variant.charAt(0).toUpperCase() + variant.slice(1);
+      }
+      blocks.push({
+        type: 'callout',
+        variant,
+        title,
+        text: bodyLines.filter(Boolean).join('\n')
+      });
+      i = j;
+      continue;
+    }
+
+    /* Markdown pipe table */
+    if (
+      line.includes('|') &&
+      i + 1 < lines.length &&
+      isMarkdownTableSeparator(lines[i + 1])
+    ) {
+      flushParagraph();
+      const headers = splitPipeRow(line);
+      const rows = [];
+      let j = i + 2;
+      while (j < lines.length && lines[j].trim() && lines[j].includes('|')) {
+        rows.push(splitPipeRow(lines[j]));
+        j++;
+      }
+      blocks.push({ type: 'table', headers, rows });
+      i = j - 1;
+      continue;
+    }
+
+    /* Blockquote / GitHub-style callout (> [!NOTE], > [!TIP], > [!IMPORTANT], > [!WARNING], > text) */
+    if (/^\s*>\s?/.test(line)) {
+      flushParagraph();
+      const quoteLines = [];
+      let j = i;
+      while (j < lines.length && /^\s*>\s?/.test(lines[j])) {
+        quoteLines.push(lines[j].replace(/^\s*>\s?/, '').trim());
+        j++;
+      }
+      let variant = 'note';
+      let title = '';
+      if (quoteLines.length) {
+        const tagMatch = quoteLines[0].match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\s+(.*))?$/i);
+        if (tagMatch) {
+          variant = normalizeCalloutVariant(tagMatch[1]);
+          title = (tagMatch[2] || '').trim() || (variant.charAt(0).toUpperCase() + variant.slice(1));
+          quoteLines.shift();
+        }
+      }
+      blocks.push({
+        type: 'callout',
+        variant,
+        title,
+        text: quoteLines.filter(Boolean).join('\n')
+      });
+      i = j - 1;
+      continue;
+    }
+
     const heading = line.match(/^\s*(#{1,3})\s+(.+?)\s*#*\s*$/);
     if (heading) {
       flushParagraph();
@@ -46,71 +182,635 @@ export function parseWordMarkdown(markdown) {
 }
 
 export function parseSlideContent(content) {
-  return content
+  return String(content ?? '')
     .split(/\r\n?|\n/)
     .map((line) => line.replace(/^\s*(?:[-*]|\d+[.)])\s+/, '').trim())
     .filter(Boolean);
 }
 
 function assertTextBudget(texts, limit, label) {
-  const total = texts.reduce((sum, text) => sum + text.length, 0);
+  const total = texts.reduce((sum, text) => sum + String(text ?? '').length, 0);
   if (total > limit) {
     throw new Error(`${label} is too long. Limit: ${limit.toLocaleString()} characters.`);
   }
 }
 
-export async function buildWordDocument({ title, blocks }) {
+function trackScripts(text, tracker) {
+  const s = detectTextScripts(text);
+  if (s.hasTamil) tracker.hasTamil = true;
+  if (s.hasHindi) tracker.hasHindi = true;
+}
+
+function appendScriptWarnings(warnings, tracker) {
+  const notes = [];
+  if (tracker.hasTamil) notes.push('Tamil (Noto Sans Tamil)');
+  if (tracker.hasHindi) notes.push('Hindi (Noto Sans Devanagari)');
+  if (notes.length) {
+    warnings.push(`Non-Latin script detected (${notes.join(', ')}); applied appropriate Unicode font hints.`);
+  }
+}
+
+function collectWordBlockTexts(block) {
+  if (!block || typeof block !== 'object') return [];
+  if (block.type === 'table') {
+    const headers = Array.isArray(block.headers) ? block.headers.map((h) => String(h ?? '')) : [];
+    const rows = Array.isArray(block.rows)
+      ? block.rows.flatMap((r) => (Array.isArray(r) ? r.map((c) => String(c ?? '')) : [String(r ?? '')]))
+      : [];
+    return [...headers, ...rows];
+  }
+  if (block.type === 'callout') {
+    return [String(block.title ?? ''), String(block.text ?? '')];
+  }
+  return [String(block.text ?? '')];
+}
+
+function parseInlineMarkdownRuns(rawText, tracker, opts = {}) {
+  const text = String(rawText ?? '');
+  const defaultFont = opts.defaultFont || 'Calibri';
+  const baseBold = !!opts.bold;
+  const baseItalics = !!opts.italics;
+  const baseColor = opts.color || undefined;
+  const baseSize = opts.size || undefined;
+  const tokenRe = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g;
+
+  const runs = [];
+  let lastIndex = 0;
+  let match;
+
+  const pushSegment = (segText, style = {}) => {
+    if (!segText) return;
+    trackScripts(segText, tracker);
+    const fontInfo = resolveFontForText(segText, style.code ? 'Courier New' : defaultFont);
+    const runOpts = {
+      text: segText,
+      bold: baseBold || !!style.bold,
+      italics: baseItalics || !!style.italics
+    };
+    if (style.code || fontInfo.hasTamil || fontInfo.hasHindi) {
+      runOpts.font = fontInfo.font;
+    }
+    if (style.code) {
+      runOpts.shading = { type: ShadingType.CLEAR, color: 'auto', fill: 'F1F5F9' };
+    }
+    if (baseColor) runOpts.color = baseColor;
+    if (baseSize) runOpts.size = baseSize;
+    runs.push(new TextRun(runOpts));
+  };
+
+  while ((match = tokenRe.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      pushSegment(text.slice(lastIndex, match.index));
+    }
+    const token = match[0];
+    if (token.startsWith('**') && token.endsWith('**')) {
+      pushSegment(token.slice(2, -2), { bold: true });
+    } else if (token.startsWith('`') && token.endsWith('`')) {
+      pushSegment(token.slice(1, -1), { code: true });
+    } else if (token.startsWith('*') && token.endsWith('*')) {
+      pushSegment(token.slice(1, -1), { italics: true });
+    }
+    lastIndex = tokenRe.lastIndex;
+  }
+
+  if (lastIndex < text.length) {
+    pushSegment(text.slice(lastIndex));
+  }
+  if (!runs.length) {
+    runs.push(new TextRun({ text: '' }));
+  }
+  return runs;
+}
+
+const CALLOUT_STYLES = {
+  note: { fill: 'EEF2FF', accent: '4F46E5', titleColor: '312E81' },
+  tip: { fill: 'ECFDF5', accent: '059669', titleColor: '065F46' },
+  important: { fill: 'F5F3FF', accent: '7C3AED', titleColor: '4C1D95' },
+  warning: { fill: 'FFF7ED', accent: 'EA580C', titleColor: '9A3412' }
+};
+
+export async function buildWordDocumentDetailed({ title, blocks }) {
+  if (!Array.isArray(blocks)) {
+    throw new Error('Word blocks must be an array.');
+  }
   if (blocks.length > MAX_WORD_BLOCKS) {
     throw new Error(`A Word document can contain at most ${MAX_WORD_BLOCKS} content blocks.`);
   }
-  assertTextBudget([title, ...blocks.map((block) => block.text)], MAX_WORD_TEXT_LENGTH, 'Word content');
+  const allWordTexts = [String(title ?? ''), ...blocks.flatMap(collectWordBlockTexts)];
+  assertTextBudget(allWordTexts, MAX_WORD_TEXT_LENGTH, 'Word content');
 
-  const children = [
-    new Paragraph({ text: title, heading: HeadingLevel.TITLE }),
-    ...blocks.map((block) => {
-      if (block.type === 'heading') {
-        const heading = {
-          1: HeadingLevel.HEADING_1,
-          2: HeadingLevel.HEADING_2,
-          3: HeadingLevel.HEADING_3
-        }[block.level];
-        return new Paragraph({ text: block.text, heading });
+  const warnings = [];
+  const scripts = { hasTamil: false, hasHindi: false };
+  trackScripts(title, scripts);
+
+  const titleFont = resolveFontForText(title, 'Calibri');
+  const titleParagraph = titleFont.hasTamil || titleFont.hasHindi
+    ? new Paragraph({
+        heading: HeadingLevel.TITLE,
+        children: [new TextRun({ text: title, font: titleFont.font })]
+      })
+    : new Paragraph({ text: title, heading: HeadingLevel.TITLE });
+
+  const children = [titleParagraph];
+
+  for (const block of blocks) {
+    if (block.type === 'heading') {
+      const heading = {
+        1: HeadingLevel.HEADING_1,
+        2: HeadingLevel.HEADING_2,
+        3: HeadingLevel.HEADING_3
+      }[block.level] || HeadingLevel.HEADING_1;
+      children.push(new Paragraph({
+        heading,
+        children: parseInlineMarkdownRuns(block.text ?? '', scripts)
+      }));
+      continue;
+    }
+
+    if (block.type === 'bullet') {
+      children.push(new Paragraph({
+        bullet: { level: 0 },
+        children: parseInlineMarkdownRuns(block.text ?? '', scripts)
+      }));
+      continue;
+    }
+
+    if (block.type === 'table') {
+      const headers = Array.isArray(block.headers) ? block.headers : [];
+      const rows = Array.isArray(block.rows) ? block.rows : [];
+      const maxCols = Math.max(1, headers.length, ...rows.map((r) => (Array.isArray(r) ? r.length : 1)));
+      const borderDef = { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' };
+      const cellBorders = { top: borderDef, bottom: borderDef, left: borderDef, right: borderDef };
+      const colTwip = Math.max(900, Math.floor(9000 / maxCols));
+      const tableRows = [];
+
+      if (headers.length) {
+        tableRows.push(new TableRow({
+          tableHeader: true,
+          children: Array.from({ length: maxCols }, (_, cIdx) => new TableCell({
+            borders: cellBorders,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'EEF2FF' },
+            margins: { top: 100, bottom: 100, left: 140, right: 140 },
+            children: [
+              new Paragraph({
+                children: parseInlineMarkdownRuns(headers[cIdx] ?? '', scripts, { bold: true, color: '1E1B4B', size: 21 })
+              })
+            ]
+          }))
+        }));
       }
 
-      if (block.type === 'bullet') {
-        return new Paragraph({ text: block.text, bullet: { level: 0 } });
+      rows.forEach((rawRow, rIdx) => {
+        const rowArr = Array.isArray(rawRow) ? rawRow : [rawRow];
+        const fill = rIdx % 2 === 1 ? 'F8FAFC' : 'FFFFFF';
+        tableRows.push(new TableRow({
+          children: Array.from({ length: maxCols }, (_, cIdx) => new TableCell({
+            borders: cellBorders,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill },
+            margins: { top: 90, bottom: 90, left: 140, right: 140 },
+            children: [
+              new Paragraph({
+                children: parseInlineMarkdownRuns(rowArr[cIdx] ?? '', scripts, { color: '0F172A', size: 21 })
+              })
+            ]
+          }))
+        }));
+      });
+
+      if (tableRows.length) {
+        children.push(new Table({
+          rows: tableRows,
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          columnWidths: Array(maxCols).fill(colTwip)
+        }));
+        children.push(new Paragraph({ children: [], spacing: { after: 120 } }));
+      }
+      continue;
+    }
+
+    if (block.type === 'callout') {
+      const style = CALLOUT_STYLES[normalizeCalloutVariant(block.variant)] || CALLOUT_STYLES.note;
+      const cellParagraphs = [];
+      if (block.title) {
+        cellParagraphs.push(new Paragraph({
+          spacing: { after: 60 },
+          children: parseInlineMarkdownRuns(block.title, scripts, { bold: true, color: style.titleColor, size: 22 })
+        }));
+      }
+      const bodyLines = String(block.text ?? '').split('\n').filter(Boolean);
+      if (bodyLines.length) {
+        bodyLines.forEach((line, lIdx) => {
+          cellParagraphs.push(new Paragraph({
+            spacing: { after: lIdx < bodyLines.length - 1 ? 60 : 0 },
+            children: parseInlineMarkdownRuns(line, scripts, { color: '1E293B', size: 21 })
+          }));
+        });
+      } else if (!cellParagraphs.length) {
+        cellParagraphs.push(new Paragraph({ children: [new TextRun('')] }));
       }
 
-      return new Paragraph({ text: block.text, spacing: { after: 160 } });
-    })
-  ];
+      const subtle = { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' };
+      children.push(new Table({
+        width: { size: 100, type: WidthType.PERCENTAGE },
+        columnWidths: [9000],
+        rows: [
+          new TableRow({
+            children: [
+              new TableCell({
+                children: cellParagraphs,
+                shading: { type: ShadingType.CLEAR, color: 'auto', fill: style.fill },
+                borders: {
+                  top: subtle,
+                  bottom: subtle,
+                  right: subtle,
+                  left: { style: BorderStyle.SINGLE, size: 24, color: style.accent }
+                },
+                margins: { top: 140, bottom: 140, left: 200, right: 180 }
+              })
+            ]
+          })
+        ]
+      }));
+      children.push(new Paragraph({ children: [], spacing: { after: 140 } }));
+      continue;
+    }
+
+    children.push(new Paragraph({
+      spacing: { after: 160 },
+      children: parseInlineMarkdownRuns(block.text ?? '', scripts)
+    }));
+  }
+
+  appendScriptWarnings(warnings, scripts);
 
   const document = new Document({
     creator: 'Kaakitham MCP',
     title,
     sections: [{ children }]
   });
-  return Packer.toBuffer(document);
+  const buffer = await Packer.toBuffer(document);
+  return { buffer, warnings, blockCount: blocks.length };
 }
 
-export async function buildPowerPoint({ title, slides }) {
+export async function buildWordDocument({ title, blocks }) {
+  const { buffer } = await buildWordDocumentDetailed({ title, blocks });
+  return buffer;
+}
+
+function normalizeStringList(val) {
+  if (Array.isArray(val)) {
+    return val.map((item) => String(item ?? '').trim()).filter(Boolean);
+  }
+  if (typeof val === 'string') {
+    return parseSlideContent(val);
+  }
+  return [];
+}
+
+function getTransitionXml(transitionName) {
+  switch (transitionName) {
+    case 'fade':
+      return '<p:transition spd="med"><p:fade/></p:transition>';
+    case 'push':
+      return '<p:transition spd="med"><p:push dir="l"/></p:transition>';
+    case 'wipe':
+      return '<p:transition spd="med"><p:wipe dir="r"/></p:transition>';
+    case 'zoom':
+      return '<p:transition spd="med"><p:zoom dir="out"/></p:transition>';
+    default:
+      return null;
+  }
+}
+
+function fitImageToBox(imgW, imgH, box) {
+  const safeW = Math.max(1, Number(imgW) || 800);
+  const safeH = Math.max(1, Number(imgH) || 600);
+  const scale = Math.min(box.w / safeW, box.h / safeH);
+  const w = +(safeW * scale).toFixed(3);
+  const h = +(safeH * scale).toFixed(3);
+  const x = +(box.x + (box.w - w) / 2).toFixed(3);
+  const y = +(box.y + (box.h - h) / 2).toFixed(3);
+  return { x, y, w, h };
+}
+
+function addSlideChrome(slide, theme, bgHex, isBlank) {
+  slide.background = { color: bgHex };
+  if (isBlank) return;
+  slide.addShape('rect', {
+    x: 0,
+    y: 0,
+    w: 0.16,
+    h: SLIDE_H,
+    fill: { color: theme.primary },
+    line: { color: theme.primary, transparency: 100 }
+  });
+  slide.addShape('line', {
+    x: 0.72,
+    y: 6.93,
+    w: 11.86,
+    h: 0,
+    line: { color: theme.border, width: 0.7 }
+  });
+  slide.slideNumber = {
+    x: 12.15,
+    y: 7.05,
+    color: theme.muted,
+    fontFace: 'Aptos',
+    fontSize: 9
+  };
+}
+
+function addBulletsText(slide, items, box, theme, fontSize, tracker) {
+  if (!items || !items.length) return;
+  const runs = [];
+  items.forEach((line, idx) => {
+    trackScripts(line, tracker);
+    const { font } = resolveFontForText(line, 'Aptos');
+    runs.push({
+      text: line,
+      options: {
+        fontFace: font,
+        fontSize,
+        color: theme.text,
+        bullet: { indent: 18 },
+        breakLine: idx < items.length - 1
+      }
+    });
+  });
+
+  slide.addText(runs, {
+    x: box.x,
+    y: box.y,
+    w: box.w,
+    h: box.h,
+    hanging: 4,
+    paraSpaceAfter: 12,
+    valign: 'top',
+    margin: 0.04,
+    fit: 'shrink'
+  });
+}
+
+function addSlideTitle(slide, titleText, box, theme, fontSize, align, tracker) {
+  if (!titleText) return;
+  trackScripts(titleText, tracker);
+  const { font } = resolveFontForText(titleText, 'Aptos Display');
+  slide.addText(titleText, {
+    x: box.x,
+    y: box.y,
+    w: box.w,
+    h: box.h,
+    fontFace: font,
+    fontSize,
+    bold: true,
+    color: theme.text,
+    align: align || 'left',
+    valign: 'mid',
+    margin: 0,
+    fit: 'shrink'
+  });
+}
+
+function addSlideTable(slide, tableSpec, box, theme, tracker, warnings) {
+  const headers = Array.isArray(tableSpec?.headers) ? tableSpec.headers.map((h) => String(h ?? '')) : [];
+  const rawRows = Array.isArray(tableSpec?.rows) ? tableSpec.rows : [];
+  const allRows = [];
+
+  if (headers.length) {
+    allRows.push(headers.map((text) => {
+      trackScripts(text, tracker);
+      const { font } = resolveFontForText(text, 'Aptos');
+      return {
+        text,
+        options: {
+          bold: true,
+          fontFace: font,
+          fontSize: 13,
+          color: 'FFFFFF',
+          fill: { color: theme.primary },
+          border: { type: 'solid', pt: 1, color: theme.border },
+          valign: 'middle',
+          margin: [5, 7, 5, 7]
+        }
+      };
+    }));
+  }
+
+  rawRows.forEach((row, rIdx) => {
+    const cells = Array.isArray(row) ? row : [row];
+    const rowFill = rIdx % 2 === 0 ? theme.surface : theme.background;
+    allRows.push(cells.map((cell) => {
+      const text = String(cell ?? '');
+      trackScripts(text, tracker);
+      const { font } = resolveFontForText(text, 'Aptos');
+      return {
+        text,
+        options: {
+          fontFace: font,
+          fontSize: 12.5,
+          color: theme.text,
+          fill: { color: rowFill },
+          border: { type: 'solid', pt: 1, color: theme.border },
+          valign: 'middle',
+          margin: [5, 7, 5, 7]
+        }
+      };
+    }));
+  });
+
+  if (!allRows.length) {
+    warnings.push('Table slide had no headers or rows.');
+    return;
+  }
+
+  const maxCols = Math.max(1, ...allRows.map((r) => r.length));
+  allRows.forEach((r) => {
+    while (r.length < maxCols) {
+      r.push({
+        text: '',
+        options: {
+          fill: { color: theme.surface },
+          border: { type: 'solid', pt: 1, color: theme.border }
+        }
+      });
+    }
+  });
+
+  let colW;
+  if (Array.isArray(tableSpec?.colWidths) && tableSpec.colWidths.length === maxCols) {
+    const sum = tableSpec.colWidths.reduce((acc, v) => acc + (Number(v) || 0), 0);
+    colW = sum > 0
+      ? tableSpec.colWidths.map((v) => +(((Number(v) || 1) / sum) * box.w).toFixed(3))
+      : Array(maxCols).fill(+(box.w / maxCols).toFixed(3));
+  } else {
+    colW = Array(maxCols).fill(+(box.w / maxCols).toFixed(3));
+  }
+
+  slide.addTable(allRows, {
+    x: box.x,
+    y: box.y,
+    w: box.w,
+    colW,
+    border: { type: 'solid', pt: 1, color: theme.border }
+  });
+}
+
+function addSlideChart(slide, presentation, chartSpec, box, theme, tracker, warnings) {
+  const typeKey = String(chartSpec?.type || 'bar').toLowerCase();
+  const chartType = presentation.ChartType[typeKey] || presentation.ChartType.bar;
+  if (!presentation.ChartType[typeKey]) {
+    warnings.push(`Unsupported chart type "${chartSpec?.type}", defaulted to bar chart.`);
+  }
+
+  const categories = Array.isArray(chartSpec?.categories) ? chartSpec.categories.map((c) => String(c ?? '')) : [];
+  categories.forEach((c) => trackScripts(c, tracker));
+
+  const seriesList = Array.isArray(chartSpec?.series) ? chartSpec.series : [];
+  if (!categories.length || !seriesList.length) {
+    warnings.push('Chart slide is missing categories or series data.');
+    return;
+  }
+
+  const chartData = seriesList.map((s) => {
+    const name = String(s?.name ?? 'Series');
+    trackScripts(name, tracker);
+    const values = categories.map((_, idx) => {
+      const n = Number(Array.isArray(s?.values) ? s.values[idx] : 0);
+      return Number.isFinite(n) ? n : 0;
+    });
+    return { name, labels: categories, values };
+  });
+
+  const colors = typeKey === 'pie'
+    ? categories.map((_, idx) => theme.chartColors[idx % theme.chartColors.length])
+    : seriesList.map((s, idx) => normalizeHex(s?.color) || theme.chartColors[idx % theme.chartColors.length]);
+
+  const chartTitle = chartSpec?.title ? String(chartSpec.title) : '';
+  if (chartTitle) trackScripts(chartTitle, tracker);
+  const titleFont = resolveFontForText(chartTitle || categories.join(' '), 'Aptos').font;
+
+  slide.addShape('roundRect', {
+    x: box.x,
+    y: box.y,
+    w: box.w,
+    h: box.h,
+    rectRadius: 0.08,
+    fill: { color: theme.surface },
+    line: { color: theme.border, width: 1 }
+  });
+
+  slide.addChart(chartType, chartData, {
+    x: +(box.x + 0.18).toFixed(3),
+    y: +(box.y + 0.16).toFixed(3),
+    w: +(box.w - 0.36).toFixed(3),
+    h: +(box.h - 0.32).toFixed(3),
+    chartColors: colors,
+    showTitle: !!chartTitle,
+    title: chartTitle,
+    titleColor: theme.text,
+    titleFontFace: titleFont,
+    titleFontSize: 13,
+    showLegend: seriesList.length > 1 || typeKey === 'pie',
+    legendPos: 'b',
+    legendColor: theme.muted,
+    legendFontFace: 'Aptos',
+    legendFontSize: 10,
+    catAxisLabelColor: theme.muted,
+    valAxisLabelColor: theme.muted,
+    catAxisLabelFontFace: titleFont,
+    valAxisLabelFontFace: 'Aptos',
+    dataLabelColor: theme.text,
+    showValue: typeKey !== 'line'
+  });
+}
+
+function collectSlideTexts(slideInput, bullets, leftCol, rightCol) {
+  const texts = [
+    slideInput.title ?? '',
+    ...bullets,
+    ...leftCol,
+    ...rightCol,
+    slideInput.leftTitle ?? '',
+    slideInput.rightTitle ?? '',
+    slideInput.takeaway ?? '',
+    slideInput.calloutText ?? '',
+    slideInput.callout ?? '',
+    slideInput.statement ?? '',
+    slideInput.highlight ?? '',
+    slideInput.summary ?? '',
+    slideInput.image?.caption ?? '',
+    slideInput.notes ?? ''
+  ];
+  if (slideInput.table) {
+    if (Array.isArray(slideInput.table.headers)) {
+      texts.push(...slideInput.table.headers.map((h) => String(h ?? '')));
+    }
+    if (Array.isArray(slideInput.table.rows)) {
+      slideInput.table.rows.forEach((row) => {
+        if (Array.isArray(row)) row.forEach((c) => texts.push(String(c ?? '')));
+      });
+    }
+  }
+  if (slideInput.chart) {
+    texts.push(slideInput.chart.title ?? '');
+    if (Array.isArray(slideInput.chart.categories)) {
+      texts.push(...slideInput.chart.categories.map((c) => String(c ?? '')));
+    }
+    if (Array.isArray(slideInput.chart.series)) {
+      slideInput.chart.series.forEach((s) => texts.push(String(s?.name ?? '')));
+    }
+  }
+  return texts;
+}
+
+export async function buildPowerPointDetailed({
+  title,
+  theme: themeName = 'kaakitham-indigo',
+  themeColors = null,
+  accentColor = null,
+  slides
+}) {
+  if (!Array.isArray(slides) || slides.length === 0) {
+    throw new Error('Presentation must contain at least 1 slide.');
+  }
   if (slides.length > MAX_SLIDES) {
     throw new Error(`A PowerPoint file can contain at most ${MAX_SLIDES} slides.`);
   }
-  const texts = [title];
-  for (const slide of slides) {
-    if (slide.bullets.length > 12) {
+
+  const normalizedSlides = slides.map((slideInput) => {
+    const bullets = Array.isArray(slideInput?.bullets)
+      ? slideInput.bullets.map((b) => String(b ?? '').trim()).filter(Boolean)
+      : parseSlideContent(slideInput?.content ?? '');
+    if (bullets.length > 12) {
       throw new Error('Each slide can contain at most 12 bullet points.');
     }
-    texts.push(slide.title, ...slide.bullets, slide.notes ?? '');
-  }
-  assertTextBudget(texts, MAX_SLIDE_TEXT_LENGTH, 'PowerPoint content');
+    const leftColumn = normalizeStringList(slideInput?.leftColumn ?? slideInput?.leftContent);
+    const rightColumn = normalizeStringList(slideInput?.rightColumn ?? slideInput?.rightContent);
+    return {
+      ...slideInput,
+      title: String(slideInput?.title ?? ''),
+      bullets,
+      leftColumn,
+      rightColumn
+    };
+  });
+
+  const allTexts = [title];
+  normalizedSlides.forEach((s) => {
+    allTexts.push(...collectSlideTexts(s, s.bullets, s.leftColumn, s.rightColumn));
+  });
+  assertTextBudget(allTexts, MAX_SLIDE_TEXT_LENGTH, 'PowerPoint content');
+
+  const { theme: resolvedTheme, warnings: themeWarnings } = resolveTheme(themeName, themeColors, accentColor);
+  const warnings = [...themeWarnings];
+  const scripts = { hasTamil: false, hasHindi: false };
+  trackScripts(title, scripts);
 
   const presentation = new pptxgen();
   presentation.layout = 'LAYOUT_WIDE';
   presentation.author = 'Kaakitham MCP';
   presentation.subject = 'AI-generated or revised presentation';
-  presentation.title = title;
+  presentation.title = String(title ?? 'Kaakitham Presentation');
   presentation.company = 'Kaakitham';
   presentation.lang = 'en-US';
   presentation.theme = {
@@ -118,57 +818,419 @@ export async function buildPowerPoint({ title, slides }) {
     bodyFontFace: 'Aptos',
     lang: 'en-US'
   };
-  presentation.defineSlideMaster({
-    title: 'KAAKITHAM',
-    background: { color: 'F7F8FC' },
-    objects: [
-      { rect: { x: 0, y: 0, w: 0.16, h: 7.5, line: { color: '5948D6', transparency: 100 }, fill: { color: '5948D6' } } },
-      { line: { x: 0.72, y: 6.93, w: 11.86, h: 0, line: { color: 'DDE1EC', width: 0.7 } } }
-    ],
-    slideNumber: { x: 12.15, y: 7.05, color: '667085', fontFace: 'Aptos', fontSize: 9 }
-  });
 
-  slides.forEach((content, index) => {
-    const slide = presentation.addSlide('KAAKITHAM');
-    const isCover = index === 0;
-    slide.addText(content.title, {
-      x: 0.9,
-      y: isCover ? 2.05 : 0.82,
-      w: 11.2,
-      h: isCover ? 1.15 : 0.8,
-      fontFace: 'Aptos Display',
-      fontSize: isCover ? 34 : 27,
-      bold: true,
-      color: '182230',
-      breakLine: false,
-      margin: 0,
-      valign: 'mid',
-      fit: 'shrink'
-    });
+  const slideTransitions = [];
 
-    if (content.bullets.length) {
-      slide.addText(content.bullets.join('\n'), {
-        x: 1.02,
-        y: isCover ? 3.48 : 1.95,
-        w: 10.55,
-        h: isCover ? 2.15 : 4.55,
-        fontFace: 'Aptos',
-        fontSize: isCover ? 21 : 20,
-        color: '344054',
-        bullet: { indent: 21 },
-        hanging: 5,
-        paraSpaceAfterPt: 15,
-        breakLine: false,
-        valign: 'top',
-        margin: 0.06,
-        fit: 'shrink'
+  for (let index = 0; index < normalizedSlides.length; index++) {
+    const s = normalizedSlides[index];
+    const slide = presentation.addSlide();
+
+    const supportedLayouts = new Set([...SLIDE_LAYOUTS, 'title-and-bullets', 'key-takeaway', 'callout']);
+    let layout = s.layout;
+    if (layout && !supportedLayouts.has(layout)) {
+      warnings.push(`Slide ${index + 1}: unknown layout "${layout}", falling back to "title-bullets".`);
+      layout = null;
+    }
+    if (layout === 'title-and-bullets') layout = 'title-bullets';
+    if (!layout) {
+      if (s.chart) layout = 'chart';
+      else if (s.table) layout = 'table';
+      else if (s.image) layout = 'image-plus-text';
+      else if (s.leftColumn.length || s.rightColumn.length) layout = 'two-column';
+      else if (index === 0 && s.bullets.length <= 3) layout = 'title';
+      else layout = 'title-bullets';
+    }
+
+    let bgHex = resolvedTheme.background;
+    if (s.background) {
+      const customBg = normalizeHex(s.background);
+      if (customBg) bgHex = customBg;
+      else warnings.push(`Slide ${index + 1}: invalid background hex "${s.background}".`);
+    }
+
+    let transition = s.transition || 'none';
+    if (!SLIDE_TRANSITIONS.includes(transition)) {
+      warnings.push(`Slide ${index + 1}: unknown transition "${transition}", ignored.`);
+      transition = 'none';
+    }
+    slideTransitions.push(transition);
+
+    const isBlank = layout === 'blank';
+    addSlideChrome(slide, resolvedTheme, bgHex, isBlank);
+
+    let resolvedImage = null;
+    if (s.image) {
+      resolvedImage = await resolveSlideImage(s.image);
+      if (resolvedImage.warning) {
+        warnings.push(`Slide ${index + 1} image: ${resolvedImage.warning}`);
+        resolvedImage = null;
+      } else if (Array.isArray(resolvedImage.warnings) && resolvedImage.warnings.length) {
+        resolvedImage.warnings.forEach((w) => warnings.push(`Slide ${index + 1} image: ${w}`));
+      }
+    }
+
+    const imgPos = String(s.image?.position || 'right').toLowerCase();
+    if (resolvedImage && imgPos === 'background') {
+      slide.addImage({
+        data: resolvedImage.dataUri,
+        x: 0,
+        y: 0,
+        w: SLIDE_W,
+        h: SLIDE_H
       });
+      if (!isBlank) {
+        slide.addShape('rect', {
+          x: 0.65,
+          y: 0.48,
+          w: 12.0,
+          h: 6.35,
+          fill: { color: resolvedTheme.surface, transparency: 16 },
+          line: { color: resolvedTheme.border, width: 0.75 }
+        });
+      }
     }
 
-    if (content.notes) {
-      slide.addNotes(content.notes);
+    if (layout === 'blank') {
+      if (resolvedImage && imgPos !== 'background') {
+        const fitted = fitImageToBox(resolvedImage.width, resolvedImage.height, { x: 0.6, y: 0.5, w: 12.13, h: 6.5 });
+        slide.addImage({ data: resolvedImage.dataUri, ...fitted });
+      }
+      if (s.notes) {
+        trackScripts(s.notes, scripts);
+        slide.addNotes(s.notes);
+      }
+      continue;
     }
-  });
 
-  return presentation.write({ outputType: 'nodebuffer' });
+    if (layout === 'title') {
+      addSlideTitle(slide, s.title, { x: 1.0, y: 1.95, w: 11.3, h: 1.25 }, resolvedTheme, 36, 'left', scripts);
+      slide.addShape('rect', {
+        x: 1.0,
+        y: 3.3,
+        w: 2.2,
+        h: 0.08,
+        fill: { color: resolvedTheme.accent },
+        line: { color: resolvedTheme.accent, transparency: 100 }
+      });
+      if (s.bullets.length) {
+        addBulletsText(slide, s.bullets, { x: 1.0, y: 3.6, w: 10.9, h: 2.4 }, resolvedTheme, 20, scripts);
+      }
+    } else if (layout === 'two-column') {
+      addSlideTitle(slide, s.title, { x: 0.85, y: 0.52, w: 11.6, h: 0.82 }, resolvedTheme, 26, 'left', scripts);
+      let leftItems = s.leftColumn;
+      let rightItems = s.rightColumn;
+      if (!leftItems.length && !rightItems.length && s.bullets.length) {
+        const mid = Math.ceil(s.bullets.length / 2);
+        leftItems = s.bullets.slice(0, mid);
+        rightItems = s.bullets.slice(mid);
+      }
+      const leftBox = { x: 0.85, y: 1.62, w: 5.55, h: 5.0 };
+      const rightBox = { x: 6.75, y: 1.62, w: 5.55, h: 5.0 };
+      [leftBox, rightBox].forEach((b) => {
+        slide.addShape('roundRect', {
+          x: b.x,
+          y: b.y,
+          w: b.w,
+          h: b.h,
+          rectRadius: 0.08,
+          fill: { color: resolvedTheme.surface },
+          line: { color: resolvedTheme.border, width: 1 }
+        });
+      });
+
+      const leftTitle = s.leftTitle ? String(s.leftTitle) : '';
+      const rightTitle = s.rightTitle ? String(s.rightTitle) : '';
+      if (leftTitle) {
+        addSlideTitle(slide, leftTitle, { x: leftBox.x + 0.25, y: leftBox.y + 0.16, w: leftBox.w - 0.5, h: 0.45 }, resolvedTheme, 17, 'left', scripts);
+      }
+      if (rightTitle) {
+        addSlideTitle(slide, rightTitle, { x: rightBox.x + 0.25, y: rightBox.y + 0.16, w: rightBox.w - 0.5, h: 0.45 }, resolvedTheme, 17, 'left', scripts);
+      }
+      addBulletsText(
+        slide,
+        leftItems,
+        { x: leftBox.x + 0.25, y: leftBox.y + (leftTitle ? 0.68 : 0.24), w: leftBox.w - 0.5, h: leftBox.h - (leftTitle ? 0.86 : 0.44) },
+        resolvedTheme,
+        17,
+        scripts
+      );
+      addBulletsText(
+        slide,
+        rightItems,
+        { x: rightBox.x + 0.25, y: rightBox.y + (rightTitle ? 0.68 : 0.24), w: rightBox.w - 0.5, h: rightBox.h - (rightTitle ? 0.86 : 0.44) },
+        resolvedTheme,
+        17,
+        scripts
+      );
+    } else if (layout === 'image-plus-text') {
+      addSlideTitle(slide, s.title, { x: 0.85, y: 0.52, w: 11.6, h: 0.82 }, resolvedTheme, 26, 'left', scripts);
+      if (resolvedImage && imgPos === 'full') {
+        const fitted = fitImageToBox(resolvedImage.width, resolvedImage.height, { x: 0.9, y: 1.55, w: 11.5, h: 4.85 });
+        slide.addImage({ data: resolvedImage.dataUri, ...fitted });
+        if (s.image?.caption) {
+          trackScripts(s.image.caption, scripts);
+          const capFont = resolveFontForText(s.image.caption, 'Aptos').font;
+          slide.addText(String(s.image.caption), {
+            x: 0.9,
+            y: 6.45,
+            w: 11.5,
+            h: 0.35,
+            fontFace: capFont,
+            fontSize: 11,
+            italic: true,
+            color: resolvedTheme.muted,
+            align: 'center'
+          });
+        }
+      } else if (resolvedImage && imgPos === 'left') {
+        const imgBox = { x: 0.85, y: 1.62, w: 5.5, h: 4.65 };
+        const fitted = fitImageToBox(resolvedImage.width, resolvedImage.height, imgBox);
+        slide.addImage({ data: resolvedImage.dataUri, ...fitted });
+        if (s.image?.caption) {
+          trackScripts(s.image.caption, scripts);
+          const capFont = resolveFontForText(s.image.caption, 'Aptos').font;
+          slide.addText(String(s.image.caption), {
+            x: imgBox.x,
+            y: 6.35,
+            w: imgBox.w,
+            h: 0.35,
+            fontFace: capFont,
+            fontSize: 11,
+            italic: true,
+            color: resolvedTheme.muted,
+            align: 'center'
+          });
+        }
+        addBulletsText(slide, s.bullets, { x: 6.65, y: 1.68, w: 5.75, h: 4.9 }, resolvedTheme, 18, scripts);
+      } else if (resolvedImage && imgPos !== 'background') {
+        addBulletsText(slide, s.bullets, { x: 0.88, y: 1.68, w: 5.65, h: 4.9 }, resolvedTheme, 18, scripts);
+        const imgBox = { x: 6.8, y: 1.62, w: 5.55, h: 4.65 };
+        const fitted = fitImageToBox(resolvedImage.width, resolvedImage.height, imgBox);
+        slide.addImage({ data: resolvedImage.dataUri, ...fitted });
+        if (s.image?.caption) {
+          trackScripts(s.image.caption, scripts);
+          const capFont = resolveFontForText(s.image.caption, 'Aptos').font;
+          slide.addText(String(s.image.caption), {
+            x: imgBox.x,
+            y: 6.35,
+            w: imgBox.w,
+            h: 0.35,
+            fontFace: capFont,
+            fontSize: 11,
+            italic: true,
+            color: resolvedTheme.muted,
+            align: 'center'
+          });
+        }
+      } else {
+        addBulletsText(slide, s.bullets, { x: 0.95, y: 1.72, w: 11.4, h: 4.9 }, resolvedTheme, 19, scripts);
+      }
+    } else if (layout === 'table') {
+      addSlideTitle(slide, s.title, { x: 0.85, y: 0.52, w: 11.6, h: 0.82 }, resolvedTheme, 26, 'left', scripts);
+      if (s.table) {
+        addSlideTable(slide, s.table, { x: 0.85, y: 1.62, w: 11.6 }, resolvedTheme, scripts, warnings);
+      } else if (s.bullets.length) {
+        addBulletsText(slide, s.bullets, { x: 0.95, y: 1.72, w: 11.4, h: 4.9 }, resolvedTheme, 19, scripts);
+      }
+    } else if (layout === 'chart') {
+      addSlideTitle(slide, s.title, { x: 0.85, y: 0.52, w: 11.6, h: 0.82 }, resolvedTheme, 26, 'left', scripts);
+      if (s.chart) {
+        const hasBullets = s.bullets.length > 0;
+        addSlideChart(
+          slide,
+          presentation,
+          s.chart,
+          { x: 0.85, y: 1.62, w: hasBullets ? 7.65 : 11.55, h: 4.95 },
+          resolvedTheme,
+          scripts,
+          warnings
+        );
+        if (hasBullets) {
+          addBulletsText(slide, s.bullets, { x: 8.75, y: 1.68, w: 3.7, h: 4.9 }, resolvedTheme, 16, scripts);
+        }
+      } else if (s.bullets.length) {
+        addBulletsText(slide, s.bullets, { x: 0.95, y: 1.72, w: 11.4, h: 4.9 }, resolvedTheme, 19, scripts);
+      }
+    } else if (layout === 'key-takeaway' || layout === 'callout') {
+      addSlideTitle(slide, s.title, { x: 0.85, y: 0.52, w: 11.6, h: 0.82 }, resolvedTheme, 26, 'left', scripts);
+      const explicitMain = s.takeaway || s.calloutText || s.callout || s.statement || s.highlight || s.summary || '';
+      const mainText = String(explicitMain || s.bullets[0] || s.title || '').trim();
+      const supporting = explicitMain ? s.bullets : s.bullets.slice(1);
+      const cardX = 0.88;
+      const cardY = 1.62;
+      const cardW = 11.55;
+      const cardH = supporting.length ? 2.15 : 4.55;
+
+      slide.addShape('roundRect', {
+        x: cardX,
+        y: cardY,
+        w: cardW,
+        h: cardH,
+        rectRadius: 0.08,
+        fill: { color: resolvedTheme.surface },
+        line: { color: resolvedTheme.border, width: 1 }
+      });
+      slide.addShape('rect', {
+        x: cardX,
+        y: cardY,
+        w: 0.14,
+        h: cardH,
+        fill: { color: resolvedTheme.accent || resolvedTheme.primary },
+        line: { color: resolvedTheme.accent || resolvedTheme.primary, transparency: 100 }
+      });
+
+      if (mainText) {
+        trackScripts(mainText, scripts);
+        const { font } = resolveFontForText(mainText, 'Aptos Display');
+        slide.addText(mainText, {
+          x: cardX + 0.36,
+          y: cardY + 0.18,
+          w: cardW - 0.58,
+          h: cardH - 0.36,
+          fontFace: font,
+          fontSize: supporting.length ? 21 : 25,
+          bold: true,
+          color: resolvedTheme.text,
+          valign: 'mid',
+          margin: 0.04,
+          fit: 'shrink'
+        });
+      }
+
+      if (supporting.length) {
+        addBulletsText(slide, supporting, { x: 0.98, y: 4.02, w: 11.35, h: 2.65 }, resolvedTheme, 18, scripts);
+      }
+    } else {
+      /* title-bullets */
+      addSlideTitle(slide, s.title, { x: 0.85, y: 0.55, w: 11.6, h: 0.85 }, resolvedTheme, 27, 'left', scripts);
+      if (resolvedImage && imgPos !== 'background') {
+        addBulletsText(slide, s.bullets, { x: 0.9, y: 1.72, w: 5.65, h: 4.9 }, resolvedTheme, 18, scripts);
+        const fitted = fitImageToBox(resolvedImage.width, resolvedImage.height, { x: 6.8, y: 1.65, w: 5.55, h: 4.7 });
+        slide.addImage({ data: resolvedImage.dataUri, ...fitted });
+      } else if (s.bullets.length) {
+        addBulletsText(slide, s.bullets, { x: 0.95, y: 1.75, w: 11.4, h: 4.9 }, resolvedTheme, 20, scripts);
+      }
+    }
+
+    if (s.notes) {
+      trackScripts(s.notes, scripts);
+      slide.addNotes(s.notes);
+    }
+  }
+
+  appendScriptWarnings(warnings, scripts);
+
+  let buffer = await presentation.write({ outputType: 'nodebuffer' });
+
+  const hasTransitions = slideTransitions.some((t) => t && t !== 'none');
+  if (hasTransitions) {
+    const zip = await JSZip.loadAsync(buffer);
+    for (let i = 0; i < slideTransitions.length; i++) {
+      const xmlSnippet = getTransitionXml(slideTransitions[i]);
+      if (!xmlSnippet) continue;
+      const slidePath = `ppt/slides/slide${i + 1}.xml`;
+      const entry = zip.file(slidePath);
+      if (!entry) continue;
+      const xml = await entry.async('string');
+      if (!xml.includes('<p:transition')) {
+        zip.file(slidePath, xml.replace('</p:sld>', `${xmlSnippet}</p:sld>`));
+      }
+    }
+    buffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+  }
+
+  return { buffer, warnings, slideCount: normalizedSlides.length };
+}
+
+export async function buildPowerPoint({ title, theme, themeColors, accentColor, slides }) {
+  const { buffer } = await buildPowerPointDetailed({ title, theme, themeColors, accentColor, slides });
+  return buffer;
+}
+
+function decodeXmlEntities(text) {
+  return String(text ?? '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number.parseInt(dec, 10)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(Number.parseInt(hex, 16)))
+    .replace(/&amp;/g, '&');
+}
+
+function extractParagraphsFromXml(xml) {
+  const clean = String(xml ?? '').replace(/<a:fld\b[\s\S]*?<\/a:fld>/g, '');
+  const paragraphs = [];
+  const pRegex = /<a:p\b[^>]*>([\s\S]*?)<\/a:p>/g;
+  let pMatch;
+  while ((pMatch = pRegex.exec(clean)) !== null) {
+    const tRegex = /<a:t\b[^>]*>([\s\S]*?)<\/a:t>/g;
+    let tMatch;
+    const parts = [];
+    while ((tMatch = tRegex.exec(pMatch[1])) !== null) {
+      parts.push(decodeXmlEntities(tMatch[1]));
+    }
+    const joined = parts.join('').trim();
+    if (joined) paragraphs.push(joined);
+  }
+  return paragraphs;
+}
+
+export async function parsePptxBuffer(buffer) {
+  if (!buffer || (!Buffer.isBuffer(buffer) && !(buffer instanceof Uint8Array))) {
+    throw new Error('Expected a valid PPTX Buffer.');
+  }
+
+  const zip = await JSZip.loadAsync(buffer);
+  let title = 'Untitled Presentation';
+  const coreEntry = zip.file('docProps/core.xml');
+  if (coreEntry) {
+    const coreXml = await coreEntry.async('string');
+    const titleMatch = coreXml.match(/<dc:title[^>]*>([\s\S]*?)<\/dc:title>/);
+    if (titleMatch && titleMatch[1].trim()) {
+      title = decodeXmlEntities(titleMatch[1].trim());
+    }
+  }
+
+  const slideFiles = Object.keys(zip.files)
+    .map((name) => {
+      const m = name.match(/^ppt\/slides\/slide(\d+)\.xml$/);
+      return m ? { name, num: Number.parseInt(m[1], 10) } : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.num - b.num);
+
+  const slides = [];
+  for (let i = 0; i < slideFiles.length; i++) {
+    const sf = slideFiles[i];
+    const slideXml = await zip.file(sf.name).async('string');
+    const paragraphs = extractParagraphsFromXml(slideXml);
+    const slideTitle = paragraphs[0] || `Slide ${sf.num}`;
+    const bullets = paragraphs.slice(1);
+
+    let notes = '';
+    const relsPath = `ppt/slides/_rels/slide${sf.num}.xml.rels`;
+    const relsEntry = zip.file(relsPath);
+    if (relsEntry) {
+      const relsXml = await relsEntry.async('string');
+      const relMatch = relsXml.match(/Target="([^"]*notesSlides\/[^"]+\.xml)"/);
+      if (relMatch) {
+        const target = relMatch[1].replace(/^\.\.\//, 'ppt/').replace(/^\/+/, '');
+        const notesEntry = zip.file(target);
+        if (notesEntry) {
+          const notesXml = await notesEntry.async('string');
+          notes = extractParagraphsFromXml(notesXml).join('\n');
+        }
+      }
+    }
+
+    slides.push({
+      slideNumber: i + 1,
+      title: slideTitle,
+      bullets,
+      notes
+    });
+  }
+
+  return { title, slides };
 }
