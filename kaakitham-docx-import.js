@@ -1,7 +1,8 @@
 /* Kaakitham High-Fidelity DOCX Importer (OOXML XML parser via JSZip + DOMParser)
-   Preserves MS Word paragraph alignment, tabs/center stops, theme & run fonts (Times New Roman, etc.),
-   font sizes, colors, text boxes (<w:txbxContent>), numbered/bulleted lists, tables,
-   exact <wp:extent> image dimensions, empty spacer lines, headers/footers, and page breaks.
+   Preserves MS Word margins (pgMar), paragraph alignment, tabs & multi-column tab stops,
+   preserved whitespace, theme & run fonts (Times New Roman, etc.), font sizes, colors,
+   text boxes (<w:txbxContent>), numbered/bulleted lists, tables, exact <wp:extent> images,
+   headers/footers, explicit & lastRenderedPageBreak pagination, with Mammoth fallback.
    Load AFTER kaakitham-docx-export.js:
    <script src="kaakitham-docx-import.js"></script> */
 (function () {
@@ -68,13 +69,15 @@
   }
 
   function escapeXmlHtml(s) {
-    return String(s || '').replace(/[&<>"']/g, ch => ({
-      '&': '&amp;',
-      '<': '&lt;',
-      '>': '&gt;',
-      '"': '&quot;',
-      "'": '&#39;'
-    }[ch]));
+    return String(s || '')
+      .replace(/[&<>"']/g, ch => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      }[ch]))
+      .replace(/ {2,}/g, match => match.split('').map((c, idx) => (idx % 2 === 0 ? ' ' : '&nbsp;')).join(''));
   }
 
   function isOn(el) {
@@ -234,10 +237,15 @@
 
     const tabs = firstChild(pPr, 'tabs');
     if (tabs) {
-      const hasCenterTab = directChildren(tabs, 'tab').some(t => String(attr(t, 'val') || '').toLowerCase() === 'center');
-      if (hasCenterTab) out.hasCenterTab = true;
-      const hasRightTab = directChildren(tabs, 'tab').some(t => String(attr(t, 'val') || '').toLowerCase() === 'right');
-      if (hasRightTab) out.hasRightTab = true;
+      const stops = directChildren(tabs, 'tab')
+        .map(t => ({
+          val: String(attr(t, 'val') || 'left').toLowerCase(),
+          posPx: Math.round((Number(attr(t, 'pos')) || 0) / 15)
+        }))
+        .filter(s => s.val !== 'clear' && s.posPx > 0);
+      if (stops.length) out.tabStops = stops;
+      if (stops.some(s => s.val === 'center')) out.hasCenterTab = true;
+      if (stops.some(s => s.val === 'right')) out.hasRightTab = true;
     }
 
     const spacing = firstChild(pPr, 'spacing');
@@ -345,7 +353,7 @@
   }
 
   function parseNumberingXml(xmlStr) {
-    const map = {}; // numId -> { lvl: { numFmt } }
+    const map = {};
     if (!xmlStr) return map;
     try {
       const doc = new DOMParser().parseFromString(xmlStr, 'application/xml');
@@ -394,6 +402,7 @@
   function detectPageSetupFromXml(doc) {
     let pageSetup = { size: 'A4', orientation: 'portrait' };
     let marginsPreset = 'normal';
+    let pageMarginsPx = { top: 64, right: 64, bottom: 64, left: 64 };
     let printableW = 666;
     let printableH = 980;
     try {
@@ -417,18 +426,27 @@
         }
         const pgMar = firstChild(sect, 'pgMar');
         if (pgMar) {
-          const leftTwip = Number(attr(pgMar, 'left')) || 1440;
-          marginsPreset = leftTwip <= 960 ? 'narrow' : (leftTwip >= 1650 ? 'wide' : 'normal');
+          const clampPad = (tw) => Math.max(24, Math.min(115, Math.round((Number(tw) || 1440) / 15)));
+          const topTw = Number(attr(pgMar, 'top')) || 1440;
+          const rightTw = Number(attr(pgMar, 'right')) || 1440;
+          const bottomTw = Number(attr(pgMar, 'bottom')) || 1440;
+          const leftTw = Number(attr(pgMar, 'left')) || 1440;
+          pageMarginsPx = {
+            top: clampPad(topTw),
+            right: clampPad(rightTw),
+            bottom: clampPad(bottomTw),
+            left: clampPad(leftTw)
+          };
+          marginsPreset = leftTw <= 960 ? 'narrow' : (leftTw >= 1650 ? 'wide' : 'normal');
         }
       }
       const dims = typeof window.getKaakithamPageDimensions === 'function'
         ? window.getKaakithamPageDimensions({ isSlide: false, pageSetup })
         : { width: pageSetup.orientation === 'landscape' ? 1123 : 794, height: pageSetup.orientation === 'landscape' ? 794 : 1123 };
-      const pads = marginsPreset === 'narrow' ? { x: 32, y: 28 } : (marginsPreset === 'wide' ? { x: 96, y: 84 } : { x: 64, y: 56 });
-      printableW = Math.max(240, dims.width - pads.x * 2);
-      printableH = Math.max(300, dims.height - pads.y * 2 - 20);
+      printableW = Math.max(240, dims.width - pageMarginsPx.left - pageMarginsPx.right);
+      printableH = Math.max(300, dims.height - pageMarginsPx.top - pageMarginsPx.bottom);
     } catch (_) {}
-    return { pageSetup, marginsPreset, printableW, printableH };
+    return { pageSetup, marginsPreset, pageMarginsPx, printableW, printableH };
   }
 
   function extractDrawingImg(node, mediaMap, relMap, ctx) {
@@ -475,14 +493,14 @@
 
     const wEst = rawW > 4 ? rawW : Math.min(480, ctx.printableW);
     const hEst = rawH > 4 ? rawH : Math.round(wEst * 0.65);
-    const maxImgH = Math.max(200, ctx.printableH - 40);
+    const maxImgH = Math.max(200, ctx.printableH - 36);
     const scale = Math.min(1, ctx.printableW / wEst, maxImgH / hEst);
     const fitW = Math.max(16, Math.round(wEst * scale));
     const styles = [`width:${fitW}px`, 'max-width:100%', 'height:auto', 'vertical-align:middle'];
     if (ctx.paraAlign === 'center') {
-      styles.push('display:block', 'margin:6px auto');
+      styles.push('display:block', 'margin:4px auto');
     } else if (ctx.paraAlign === 'right') {
-      styles.push('display:block', 'margin:6px 0 6px auto');
+      styles.push('display:block', 'margin:4px 0 4px auto');
     }
     return `<img src="${dataUrl}" alt="Word image" style="${styles.join(';')}" />`;
   }
@@ -515,10 +533,13 @@
     return boxes.join('');
   }
 
+  const TAB_SENTINEL = '<!--KAAKITHAM_TAB-->';
+
   function renderRunHtml(rNode, ctx, baseRunProps, state) {
     const rPr = extractRunProps(firstChild(rNode, 'rPr'), baseRunProps, ctx.themeFonts, ctx.styles);
     let innerHtml = '';
-    let hasTab = false;
+    let hadTab = false;
+    let onlyWhitespaceOrTabs = true;
     const children = rNode.childNodes;
 
     for (let i = 0; i < children.length; i++) {
@@ -526,25 +547,35 @@
       if (ch.nodeType !== 1) continue;
       const name = ln(ch);
       if (name === 'rPr' || name === 'instrText' || name === 'delText' || name === 'delInstrText') continue;
+      if (name === 'lastRenderedPageBreak') {
+        state.hasSoftPageBreak = true;
+        continue;
+      }
       if (name === 't' || name === 'sym') {
         const txt = ch.textContent || attr(ch, 'char') || '';
+        if (txt.trim()) onlyWhitespaceOrTabs = false;
         innerHtml += escapeXmlHtml(txt);
       } else if (name === 'noBreakHyphen') {
+        onlyWhitespaceOrTabs = false;
         innerHtml += '-';
       } else if (name === 'tab' || name === 'ptab') {
-        hasTab = true;
-        innerHtml += '<span class="kt-docx-tab" data-kt-tab="1">&nbsp;&nbsp;&nbsp;&nbsp;</span>';
+        hadTab = true;
+        innerHtml += TAB_SENTINEL;
       } else if (name === 'br' || name === 'cr') {
         const brType = String(attr(ch, 'type') || '').toLowerCase();
         if (brType === 'page') {
           state.hasPageBreak = true;
         } else {
+          onlyWhitespaceOrTabs = false;
           innerHtml += '<br />';
         }
       } else if (name === 'drawing' || name === 'pict') {
         const imgHtml = extractDrawingImg(ch, ctx.mediaMap, ctx.relMap, ctx);
         const tbHtml = extractTextBoxesHtml(ch, ctx);
-        if (imgHtml) innerHtml += imgHtml;
+        if (imgHtml) {
+          onlyWhitespaceOrTabs = false;
+          innerHtml += imgHtml;
+        }
         if (tbHtml) state.extraBlocks.push(tbHtml);
       } else if (name === 'AlternateContent') {
         const choice = firstChild(ch, 'Choice');
@@ -552,27 +583,32 @@
         if (target) {
           const imgHtml = extractDrawingImg(target, ctx.mediaMap, ctx.relMap, ctx);
           const tbHtml = extractTextBoxesHtml(target, ctx);
-          if (imgHtml) innerHtml += imgHtml;
+          if (imgHtml) {
+            onlyWhitespaceOrTabs = false;
+            innerHtml += imgHtml;
+          }
           if (tbHtml) state.extraBlocks.push(tbHtml);
         }
       }
     }
 
-    if (hasTab) state.sawTab = true;
+    if (hadTab) state.sawTab = true;
     if (!innerHtml) return '';
 
     if (rPr.font && ctx.fontHits && !innerHtml.includes('<img')) {
-      const wordLen = innerHtml.replace(/<[^>]+>/g, '').trim().length;
+      const wordLen = innerHtml.replace(/<!--KAAKITHAM_TAB-->/g, '').replace(/<[^>]+>/g, '').trim().length;
       if (wordLen > 0) ctx.fontHits[rPr.font] = (ctx.fontHits[rPr.font] || 0) + wordLen;
     }
 
     let wrapped = innerHtml;
-    if (rPr.vert === 'superscript') wrapped = `<sup>${wrapped}</sup>`;
-    else if (rPr.vert === 'subscript') wrapped = `<sub>${wrapped}</sub>`;
-    if (rPr.strike) wrapped = `<s>${wrapped}</s>`;
-    if (rPr.underline) wrapped = `<u>${wrapped}</u>`;
-    if (rPr.italic) wrapped = `<em>${wrapped}</em>`;
-    if (rPr.bold) wrapped = `<strong>${wrapped}</strong>`;
+    if (!onlyWhitespaceOrTabs) {
+      if (rPr.vert === 'superscript') wrapped = `<sup>${wrapped}</sup>`;
+      else if (rPr.vert === 'subscript') wrapped = `<sub>${wrapped}</sub>`;
+      if (rPr.strike) wrapped = `<s>${wrapped}</s>`;
+      if (rPr.underline) wrapped = `<u>${wrapped}</u>`;
+      if (rPr.italic) wrapped = `<em>${wrapped}</em>`;
+      if (rPr.bold) wrapped = `<strong>${wrapped}</strong>`;
+    }
 
     const styles = [];
     if (rPr.font) styles.push(`font-family:${mapCssFont(rPr.font)}`);
@@ -582,13 +618,54 @@
     if (rPr.uppercase) styles.push('text-transform:uppercase');
     if (rPr.smallCaps) styles.push('font-variant:small-caps');
 
-    return styles.length ? `<span style="${styles.join(';')}">${wrapped}</span>` : wrapped;
+    // Keep TAB_SENTINEL outside formatting wrapper so multi-column tab splitting stays valid HTML
+    if (wrapped.includes(TAB_SENTINEL) && (styles.length || !onlyWhitespaceOrTabs)) {
+      return wrapped.split(TAB_SENTINEL).map(piece => {
+        if (!piece) return '';
+        return styles.length ? `<span style="${styles.join(';')}">${piece}</span>` : piece;
+      }).join(TAB_SENTINEL);
+    }
+
+    return styles.length && wrapped.trim() && wrapped !== TAB_SENTINEL
+      ? `<span style="${styles.join(';')}">${wrapped}</span>`
+      : wrapped;
   }
 
   function renderMathText(node) {
     const tNodes = Array.from(node.getElementsByTagName('*')).filter(n => ln(n) === 't');
     const txt = tNodes.map(n => n.textContent || '').join(' ').trim();
     return txt ? `<span class="kt-docx-math" style="font-style:italic;">${escapeXmlHtml(txt)}</span>` : '';
+  }
+
+  function formatTabbedColumns(rawContent, mergedPara, ctx) {
+    if (!rawContent.includes(TAB_SENTINEL)) return rawContent;
+
+    const segments = rawContent.split(/(?:<!--KAAKITHAM_TAB-->)+/);
+    const nonEmptySegs = segments.map(s => s.trim()).filter(s => s && s !== '&nbsp;');
+    const tabGroups = rawContent.match(/(?:<!--KAAKITHAM_TAB-->)+/g) || [];
+    const stripTabs = (s) => s.replace(/<!--KAAKITHAM_TAB-->/g, '&nbsp;&nbsp;&nbsp;&nbsp;');
+
+    // Single right-aligned banner / signature split (2 non-empty columns)
+    if (nonEmptySegs.length === 2 && !rawContent.startsWith(TAB_SENTINEL)) {
+      const firstSeg = segments[0];
+      const secondSeg = segments.slice(1).join('&nbsp;&nbsp;&nbsp;&nbsp;');
+      const rightStop = Array.isArray(mergedPara.tabStops) && mergedPara.tabStops.find(t => t.val === 'right');
+      const firstTabCount = (tabGroups[0] ? tabGroups[0].match(/<!--KAAKITHAM_TAB-->/g).length : 1);
+      if (rightStop && rightStop.posPx >= ctx.printableW * 0.6) {
+        return `<span style="display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;"><span>${firstSeg}</span><span style="text-align:right;">${secondSeg}</span></span>`;
+      }
+      const stopPx = (Array.isArray(mergedPara.tabStops) && mergedPara.tabStops[0] && mergedPara.tabStops[0].posPx)
+        ? mergedPara.tabStops[0].posPx
+        : Math.max(240, Math.min(Math.round(ctx.printableW * 0.56), Math.round(ctx.printableW * 0.48) + (firstTabCount > 3 ? 28 : 0)));
+      const colW = Math.max(150, Math.min(ctx.printableW - 140, stopPx));
+      return `<span style="display:grid;grid-template-columns:${colW}px 1fr;column-gap:14px;align-items:center;width:100%;"><span>${firstSeg}</span><span>${secondSeg}</span></span>`;
+    }
+
+    if (nonEmptySegs.length >= 3) {
+      return `<span style="display:grid;grid-template-columns:repeat(${nonEmptySegs.length},minmax(0,1fr));column-gap:10px;align-items:baseline;width:100%;">${nonEmptySegs.map(s => `<span>${s}</span>`).join('')}</span>`;
+    }
+
+    return stripTabs(rawContent);
   }
 
   function renderParagraphHtml(pNode, ctx) {
@@ -598,13 +675,10 @@
     const mergedPara = Object.assign({}, styleDef.para, pPr);
     const paraRPr = pPrNode ? firstChild(pPrNode, 'rPr') : null;
     const baseRun = extractRunProps(paraRPr, styleDef.run, ctx.themeFonts, ctx.styles);
-    const state = { hasPageBreak: false, sawTab: false, extraBlocks: [] };
+    const state = { hasPageBreak: false, hasSoftPageBreak: false, sawTab: false, extraBlocks: [] };
     const runCtx = Object.assign({}, ctx, { paraAlign: mergedPara.align || 'left' });
 
     const parts = [];
-    let startsWithTab = false;
-    let firstTokenSeen = false;
-
     const walkParaNodes = (parent) => {
       for (let i = 0; i < parent.childNodes.length; i++) {
         const ch = parent.childNodes[i];
@@ -613,14 +687,7 @@
         if (name === 'pPr' || name === 'bookmarkStart' || name === 'bookmarkEnd' || name === 'proofErr' || name === 'del') continue;
 
         if (name === 'r') {
-          const prevSawTab = state.sawTab;
           const runOut = renderRunHtml(ch, runCtx, baseRun, state);
-          if (!firstTokenSeen && runOut) {
-            firstTokenSeen = true;
-            if (!prevSawTab && state.sawTab && /^(\s|<span[^>]*>)*<span class="kt-docx-tab"/.test(runOut)) {
-              startsWithTab = true;
-            }
-          }
           if (runOut) parts.push(runOut);
         } else if (name === 'hyperlink') {
           const rId = attr(ch, 'id');
@@ -637,7 +704,6 @@
           collectLink(ch);
           const linkHtml = linkBuf.join('');
           if (linkHtml) {
-            firstTokenSeen = true;
             parts.push(/^https?:|^mailto:/i.test(href)
               ? `<a href="${escapeXmlHtml(href)}" target="_blank" rel="noopener">${linkHtml}</a>`
               : linkHtml);
@@ -655,12 +721,11 @@
           collectIns(ch);
           const insHtml = insBuf.join('');
           if (insHtml) {
-            firstTokenSeen = true;
             parts.push(name === 'ins' ? `<ins class="kt-ins">${insHtml}</ins>` : insHtml);
           }
         } else if (name === 'oMath' || name === 'oMathPara') {
           const m = renderMathText(ch);
-          if (m) { firstTokenSeen = true; parts.push(m); }
+          if (m) parts.push(m);
         } else if (name === 'sdt') {
           const sdtContent = firstChild(ch, 'sdtContent');
           if (sdtContent) walkParaNodes(sdtContent);
@@ -674,24 +739,35 @@
     };
     walkParaNodes(pNode);
 
-    // Honor MS Word center/right tab stops when a line begins with <w:tab/>
+    let rawContent = parts.join('');
+    const leadingTextClean = rawContent.replace(/^(?:<span[^>]*>\s*(?:&nbsp;)*\s*<\/span>|\s|&nbsp;)*/i, '');
+    const startsWithTab = leadingTextClean.startsWith(TAB_SENTINEL);
+
+    // Honor MS Word center/right tab stops when visible line content begins with a Tab
     let effectiveAlign = mergedPara.align || '';
     if ((!effectiveAlign || effectiveAlign === 'left') && startsWithTab) {
       if (mergedPara.hasCenterTab) effectiveAlign = 'center';
       else if (mergedPara.hasRightTab) effectiveAlign = 'right';
     }
 
-    let content = parts.join('');
-    // Strip leading tab spacing inside centered/right paragraphs so Line 1 isn't pushed off-center
+    // If centered/right-aligned, strip leading spaces/tabs before the visible text
     if (effectiveAlign === 'center' || effectiveAlign === 'right') {
-      content = content.replace(/^(<span[^>]*>\s*)*(?:<span class="kt-docx-tab"[^>]*>.*?<\/span>\s*)+/i, '$1');
+      rawContent = rawContent.replace(/^(?:<[^>]+>)*(?:<!--KAAKITHAM_TAB-->|&nbsp;|\s)+/i, (m) => m.replace(/<!--KAAKITHAM_TAB-->|&nbsp;|\s/gi, ''));
     }
 
-    let prefix = mergedPara.pageBreakBefore ? '<hr data-docx-pagebreak="1" />' : '';
-    let suffix = (state.hasPageBreak || mergedPara.pageBreakAfter) ? '<hr data-docx-pagebreak="1" />' : '';
+    // Format multi-column tabbed lines (e.g. Left Banner + Right Logo, or Dual Signature Blocks)
+    let content = formatTabbedColumns(rawContent, mergedPara, ctx);
+    content = content.replace(/<!--KAAKITHAM_TAB-->/g, '&nbsp;&nbsp;&nbsp;&nbsp;');
+
+    const hasBreakBefore = !!(mergedPara.pageBreakBefore || state.hasSoftPageBreak);
+    const hasBreakAfter = !!(state.hasPageBreak || mergedPara.pageBreakAfter);
+    const prefix = hasBreakBefore ? '<hr data-docx-pagebreak="1" />' : '';
+    const suffix = hasBreakAfter ? '<hr data-docx-pagebreak="1" />' : '';
     const extraBoxesHtml = state.extraBlocks.join('');
 
-    if (!content && !extraBoxesHtml && (mergedPara.pageBreakBefore || mergedPara.pageBreakAfter || state.hasPageBreak)) {
+    const visiblePlain = content.replace(/<[^>]+>|&nbsp;/gi, '').trim();
+    const hasImg = /<img\b/i.test(content);
+    if (!visiblePlain && !hasImg && !extraBoxesHtml && (hasBreakBefore || hasBreakAfter)) {
       return '<hr data-docx-pagebreak="1" />';
     }
 
@@ -700,7 +776,7 @@
     if (effectiveAlign) styles.push(`text-align:${effectiveAlign}`);
     if (mergedPara.marginTopPt !== undefined) styles.push(`margin-top:${mergedPara.marginTopPt}pt`);
     if (mergedPara.marginBottomPt !== undefined) styles.push(`margin-bottom:${mergedPara.marginBottomPt}pt`);
-    else if (!content) styles.push('margin-bottom:6pt');
+    else if (!visiblePlain && !hasImg) styles.push('margin-bottom:2pt');
     if (mergedPara.lineHeight) styles.push(`line-height:${mergedPara.lineHeight}`);
     if (mergedPara.marginLeftPx && effectiveAlign !== 'center') {
       styles.push(`margin-left:${Math.min(260, mergedPara.marginLeftPx)}px`);
@@ -715,7 +791,7 @@
     if (baseRun.fontSizePt) styles.push(`font-size:${baseRun.fontSizePt}pt`);
 
     let listPrefix = '';
-    if (mergedPara.isList && content) {
+    if (mergedPara.isList && (visiblePlain || hasImg)) {
       const ilvlKey = String(mergedPara.ilvl || 0);
       const fmt = (ctx.numbering[mergedPara.numId] && ctx.numbering[mergedPara.numId][ilvlKey]) || 'bullet';
       if (fmt === 'decimal' || fmt === 'lowerletter' || fmt === 'upperletter' || fmt === 'lowerroman' || fmt === 'upperroman') {
@@ -727,9 +803,9 @@
       }
     }
 
-    const inner = content ? (listPrefix + content) : '&nbsp;';
+    const inner = (visiblePlain || hasImg) ? (listPrefix + content) : '&nbsp;';
     const attrStr = styles.length ? ` style="${styles.join(';')}"` : '';
-    const mainBlock = (!content && extraBoxesHtml) ? '' : `<${tag}${attrStr}>${inner}</${tag}>`;
+    const mainBlock = (!visiblePlain && !hasImg && extraBoxesHtml) ? '' : `<${tag}${attrStr}>${inner}</${tag}>`;
     return `${prefix}${mainBlock}${extraBoxesHtml}${suffix}`;
   }
 
@@ -746,13 +822,20 @@
         const fill = shd ? String(attr(shd, 'fill') || '').trim() : '';
         const bgStyle = (/^[0-9a-f]{6}$/i.test(fill) && fill.toUpperCase() !== 'AUTO') ? `background-color:#${fill};` : '';
         const blocks = [];
-        for (let i = 0; i < tc.childNodes.length; i++) {
-          const ch = tc.childNodes[i];
-          if (ch.nodeType !== 1) continue;
-          const name = ln(ch);
-          if (name === 'p') blocks.push(renderParagraphHtml(ch, ctx));
-          else if (name === 'tbl') blocks.push(renderTableHtml(ch, ctx));
-        }
+        const walkCell = (parent) => {
+          for (let i = 0; i < parent.childNodes.length; i++) {
+            const ch = parent.childNodes[i];
+            if (ch.nodeType !== 1) continue;
+            const name = ln(ch);
+            if (name === 'p') blocks.push(renderParagraphHtml(ch, ctx));
+            else if (name === 'tbl') blocks.push(renderTableHtml(ch, ctx));
+            else if (name === 'sdt') {
+              const sc = firstChild(ch, 'sdtContent');
+              if (sc) walkCell(sc);
+            }
+          }
+        };
+        walkCell(tc);
         return `<td${colspan > 1 ? ` colspan="${colspan}"` : ''}${bgStyle ? ` style="${bgStyle}"` : ''}>${blocks.join('') || '&nbsp;'}</td>`;
       }).join('');
       return `<tr>${cellsHtml}</tr>`;
@@ -915,7 +998,6 @@
       const rawHtml = htmlParts.join('').trim();
       if (!rawHtml) return null;
 
-      // Pick dominant document font (e.g. Times New Roman) if runs mostly use a different font than template Normal
       const dominantEntry = Object.entries(ctx.fontHits).sort((a, b) => b[1] - a[1])[0];
       if (dominantEntry && dominantEntry[0]) {
         docBaseFont = dominantEntry[0];
@@ -935,6 +1017,7 @@
 
       const pageSetupWithFont = Object.assign({}, layout.pageSetup, {
         importedDocx: true,
+        pageMarginsPx: layout.pageMarginsPx,
         baseFontCss,
         baseSizePt: docBaseSizePt,
         fontFamily: docBaseFont
@@ -944,6 +1027,7 @@
         return await window.paginateKaakithamDocxHtml(rawHtml, fileName, {
           pageSetup: pageSetupWithFont,
           marginsPreset: layout.marginsPreset,
+          pageMarginsPx: layout.pageMarginsPx,
           baseFontCss,
           baseSizePt: docBaseSizePt,
           importedDocx: true

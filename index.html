@@ -2946,6 +2946,10 @@
         card.style.width = `${pageDimensions.width}px`;
         card.style.height = `${pageDimensions.height}px`;
         card.style.minHeight = `${pageDimensions.height}px`;
+        if (!p.isSlide && p.pageSetup && p.pageSetup.pageMarginsPx) {
+          const m = p.pageSetup.pageMarginsPx;
+          card.style.padding = `${m.top}px ${m.right}px ${m.bottom}px ${m.left}px`;
+        }
         card.onclick = () => {
           if (activePageIndex !== idx) {
             activePageIndex = idx;
@@ -3564,10 +3568,15 @@
       const sizeDims = typeof window.getKaakithamPageDimensions === 'function'
         ? window.getKaakithamPageDimensions({ isSlide: false, pageSetup })
         : { width: 794, height: 1123 };
-      const padMap = { narrow: { x: 32, y: 28 }, normal: { x: 64, y: 56 }, wide: { x: 96, y: 84 } };
-      const pads = padMap[marginsPreset] || padMap.normal;
-      const printableW = Math.max(240, sizeDims.width - pads.x * 2);
-      const printableH = Math.max(300, sizeDims.height - pads.y * 2 - 20);
+      const pads = meta.pageMarginsPx
+        ? { top: meta.pageMarginsPx.top, right: meta.pageMarginsPx.right, bottom: meta.pageMarginsPx.bottom, left: meta.pageMarginsPx.left }
+        : (marginsPreset === 'narrow'
+          ? { top: 28, right: 32, bottom: 28, left: 32 }
+          : (marginsPreset === 'wide'
+            ? { top: 84, right: 96, bottom: 84, left: 96 }
+            : { top: 56, right: 64, bottom: 56, left: 64 }));
+      const printableW = Math.max(240, sizeDims.width - pads.left - pads.right);
+      const printableH = Math.max(300, sizeDims.height - pads.top - pads.bottom - 12);
 
       const html = (rawHtml || '').trim();
       if (!html) return [{ html: `<p>${escapeHtml(fallbackName)}</p>`, isSlide: false, theme: 'clean', drawing: null, boxes: [], pageSetup }];
@@ -3575,7 +3584,7 @@
       // Measure block heights in an offscreen container matching actual Word page size & margins
       const measurer = document.createElement('div');
       measurer.className = 'doc-page' + (meta.importedDocx ? ' kt-imported-docx' : '');
-      measurer.style.cssText = `position:fixed;left:-99999px;top:0;width:${sizeDims.width}px;height:auto;min-height:0;padding:${pads.y}px ${pads.x}px;visibility:hidden;pointer-events:none;box-sizing:border-box;overflow:visible;`;
+      measurer.style.cssText = `position:fixed;left:-99999px;top:0;width:${sizeDims.width}px;height:auto;min-height:0;padding:${pads.top}px ${pads.right}px ${pads.bottom}px ${pads.left}px;visibility:hidden;pointer-events:none;box-sizing:border-box;overflow:visible;`;
       const inner = document.createElement('div');
       inner.className = 'page-editable';
       if (meta.baseFontCss) inner.style.fontFamily = meta.baseFontCss;
@@ -3586,12 +3595,24 @@
       document.body.appendChild(measurer);
 
       const resultPages = [];
-      const MAX_HEIGHT = Math.max(260, printableH - 28);
+      const MAX_HEIGHT = Math.max(260, printableH - 16);
       let bucket = [];
       let currentHeight = 0;
 
+      const isBlankSpacerHtml = (htmlStr) => {
+        if (!htmlStr || /<img|<table|<div|<h[1-6]/i.test(htmlStr)) return false;
+        const txt = htmlStr.replace(/<[^>]+>|&nbsp;/gi, '').trim();
+        return txt.length === 0;
+      };
+
       const flushBucket = () => {
         if (!bucket.length) return;
+        // Skip creating an empty blank page composed purely of empty spacer paragraphs
+        if (bucket.every(isBlankSpacerHtml)) {
+          bucket = [];
+          currentHeight = 0;
+          return;
+        }
         resultPages.push({ html: bucket.join(''), isSlide: false, theme: 'clean', drawing: null, boxes: [], pageSetup: { ...pageSetup } });
         bucket = [];
         currentHeight = 0;
@@ -3663,14 +3684,21 @@
             flushBucket();
             continue;
           }
+          // Skip redundant blank spacer paragraphs right at the top of a newly broken page
+          if (bucket.length === 0 && isBlankSpacerHtml(block.outerHTML)) {
+            continue;
+          }
           const rect = block.getBoundingClientRect();
           const cs = getComputedStyle(block);
           const h = rect.height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
           if (bucket.length > 0 && currentHeight + h > MAX_HEIGHT) {
             flushBucket();
           }
+          if (bucket.length === 0 && isBlankSpacerHtml(block.outerHTML)) {
+            continue;
+          }
           bucket.push(block.outerHTML);
-          currentHeight += Math.max(h, 18);
+          currentHeight += Math.max(h, 14);
         }
         flushBucket();
       } finally {
