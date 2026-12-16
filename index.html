@@ -1125,47 +1125,6 @@
       --kt-pad-y: 84px;
       --kt-pad-x: 96px;
     }
-    .kt-a4-margin-guides {
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      user-select: none;
-      z-index: 1;
-    }
-    .kt-a4-margin-guides span {
-      position: absolute;
-      width: 14px;
-      height: 14px;
-      border-color: rgba(148, 163, 184, 0.55);
-      border-style: solid;
-      border-width: 0;
-    }
-    .kt-a4-margin-guides span:nth-child(1) {
-      top: calc(var(--kt-pad-y) - 1px);
-      left: calc(var(--kt-pad-x) - 14px);
-      border-top-width: 1px;
-      border-right-width: 1px;
-    }
-    .kt-a4-margin-guides span:nth-child(2) {
-      top: calc(var(--kt-pad-y) - 1px);
-      right: calc(var(--kt-pad-x) - 14px);
-      border-top-width: 1px;
-      border-left-width: 1px;
-    }
-    .kt-a4-margin-guides span:nth-child(3) {
-      bottom: calc(var(--kt-pad-y) - 1px);
-      left: calc(var(--kt-pad-x) - 14px);
-      border-bottom-width: 1px;
-      border-right-width: 1px;
-    }
-    .kt-a4-margin-guides span:nth-child(4) {
-      bottom: calc(var(--kt-pad-y) - 1px);
-      right: calc(var(--kt-pad-x) - 14px);
-      border-bottom-width: 1px;
-      border-left-width: 1px;
-    }
-    body.msw-web-layout .kt-a4-margin-guides,
-    body.kaakitham-capturing .kt-a4-margin-guides,
     body.kaakitham-capturing .kaakitham-export-hide {
       display: none !important;
     }
@@ -3004,13 +2963,6 @@
         setupFreehandCanvas(canvas, idx, p.drawing);
 
         card.appendChild(editable);
-        if (!p.isSlide) {
-          const marginGuides = document.createElement('div');
-          marginGuides.className = 'kt-a4-margin-guides kaakitham-export-hide';
-          marginGuides.setAttribute('aria-hidden', 'true');
-          marginGuides.innerHTML = '<span></span><span></span><span></span><span></span>';
-          card.appendChild(marginGuides);
-        }
         card.appendChild(canvas);
 
         // Render persisted floating boxes
