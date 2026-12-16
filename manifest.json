@@ -3,30 +3,126 @@
   "name": "Kaakitham Studio",
   "short_name": "Kaakitham",
   "description": "Local-first Word, PDF, PowerPoint & ZIP studio in your browser.",
+  "lang": "en",
+  "dir": "ltr",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "any",
   "theme_color": "#1B244D",
   "background_color": "#F4F6F9",
-  "categories": ["productivity", "utilities"],
+  "categories": ["productivity", "utilities", "education"],
+  "prefer_related_applications": false,
+  "related_applications": [
+    {
+      "platform": "play",
+      "url": "https://play.google.com/store/apps/details?id=com.vishnu212007.kaakitham",
+      "id": "com.vishnu212007.kaakitham"
+    }
+  ],
+  "launch_handler": {
+    "client_mode": ["focus-existing", "auto"]
+  },
+  "edge_side_panel": {
+    "preferred_width": 480
+  },
   "icons": [
     {
-      "src": "./logo.png",
+      "src": "./icons/icon-144.png",
+      "sizes": "144x144",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./logo.png",
+      "src": "./icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./logo.png",
+      "src": "./icons/icon-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "./screenshots/desktop-wide.png",
+      "sizes": "1280x720",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Kaakitham Studio A4 Word, PDF, PowerPoint & ZIP desktop editor"
+    },
+    {
+      "src": "./screenshots/mobile-narrow.png",
+      "sizes": "540x960",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Kaakitham Studio mobile A4 Word & PDF workspace"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "New Word Document",
+      "short_name": "New Word",
+      "description": "Start a new A4 Word document in Kaakitham Studio",
+      "url": "./index.html?action=word",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "New PDF Document",
+      "short_name": "New PDF",
+      "description": "Create or edit a PDF document",
+      "url": "./index.html?action=pdf",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "New PowerPoint Deck",
+      "short_name": "New PPT",
+      "description": "Build a 16:9 presentation deck with transitions and animations",
+      "url": "./index.html?action=ppt",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Compress & ZIP Tools",
+      "short_name": "Compress",
+      "description": "Compress PDFs, images, videos, or manage ZIP archives",
+      "url": "./index.html?action=compress",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "file_handlers": [
+    {
+      "action": "./index.html",
+      "accept": {
+        "application/pdf": [".pdf"],
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"],
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation": [".pptx"],
+        "application/zip": [".zip"]
+      }
+    }
+  ],
+  "share_target": {
+    "action": "./index.html",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
+  "protocol_handlers": [
+    {
+      "protocol": "web+kaakitham",
+      "url": "./index.html?action=%s"
     }
   ]
 }

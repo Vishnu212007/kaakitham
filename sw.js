@@ -1,9 +1,14 @@
-const STATIC_CACHE = 'kaakitham-static-v42';
-const RUNTIME_CACHE = 'kaakitham-runtime-v42';
+const STATIC_CACHE = 'kaakitham-static-v43';
+const RUNTIME_CACHE = 'kaakitham-runtime-v43';
 
 const CORE_ASSETS = [
   './',
   './index.html',
+  './favicon.svg',
+  './icons/icon-144.png',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
   './kaakitham-addon.js',
   './kaakitham-pdf-pro.js',
   './kaakitham-pptx-export.js',
@@ -101,4 +106,48 @@ self.addEventListener('fetch', (event) => {
       })
     );
   }
+});
+
+self.addEventListener('sync', (event) => {
+  if (event.tag === 'kaakitham-sync-assets') {
+    event.waitUntil(
+      caches.open(STATIC_CACHE).then((cache) =>
+        Promise.allSettled(CORE_ASSETS.map((url) => fetch(url).then((res) => (res && res.ok ? cache.put(url, res) : null)).catch(() => null)))
+      )
+    );
+  }
+});
+
+self.addEventListener('periodicsync', (event) => {
+  if (event.tag === 'kaakitham-refresh-cache') {
+    event.waitUntil(
+      caches.open(STATIC_CACHE).then((cache) =>
+        Promise.allSettled(CORE_ASSETS.map((url) => fetch(url, { cache: 'no-cache' }).then((res) => (res && res.ok ? cache.put(url, res) : null)).catch(() => null)))
+      )
+    );
+  }
+});
+
+self.addEventListener('push', (event) => {
+  let payload = { title: 'Kaakitham Studio', body: 'Your document workspace is ready.' };
+  try {
+    if (event.data) payload = Object.assign(payload, event.data.json());
+  } catch (_) {}
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: './icons/icon-192.png',
+      badge: './icons/icon-192.png'
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      if (clientList.length > 0) return clientList[0].focus();
+      return self.clients.openWindow('./index.html');
+    })
+  );
 });

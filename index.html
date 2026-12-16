@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Kaakitham — Unified Word, PDF, PPT & ZIP Studio</title>
   <meta name="theme-color" content="#1B244D" />
-  <link rel="icon" type="image/png" href="./logo.png" />
-  <link rel="apple-touch-icon" href="./logo.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="apple-touch-icon" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="manifest" href="manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -4955,6 +4956,32 @@
       if ('serviceWorker' in navigator && (location.protocol === 'http:' || location.protocol === 'https:')) {
         window.addEventListener('load', () => {
           navigator.serviceWorker.register('./sw.js').catch(() => {});
+        });
+      }
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const actionRaw = (params.get('action') || '').replace(/^web\+kaakitham:\/*/i, '').toLowerCase();
+        if (actionRaw === 'word' || actionRaw === 'pdf' || actionRaw === 'ppt') {
+          createNewDocument(actionRaw);
+        } else if (actionRaw === 'compress' || actionRaw === 'combine' || actionRaw === 'zip') {
+          openStudioTool(actionRaw);
+        } else if (params.has('title') || params.has('text') || params.has('url')) {
+          const sharedTitle = params.get('title') || 'Shared Note';
+          const sharedParts = [params.get('text'), params.get('url')].filter(Boolean);
+          createNewDocument('word');
+          document.getElementById('docTitle').value = sharedTitle.slice(0, 80);
+          pages[0].html = `<h1>${escapeHtml(sharedTitle)}</h1><p>${sharedParts.map(p => escapeHtml(p)).join('<br>') || ''}</p>`;
+          renderPages();
+          scheduleAutosave();
+        }
+      } catch (_) {}
+      if ('launchQueue' in window && typeof window.launchQueue.setConsumer === 'function') {
+        window.launchQueue.setConsumer(async (launchParams) => {
+          if (!launchParams || !Array.isArray(launchParams.files) || launchParams.files.length === 0) return;
+          try {
+            const file = await launchParams.files[0].getFile();
+            if (file) await handleSingleOpen(file);
+          } catch (_) {}
         });
       }
     })();
