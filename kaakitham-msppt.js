@@ -79,6 +79,8 @@
   let selectedBoxes = [];
   let shapePopover;
   let mergePopover;
+  let shapesButtonRef;
+  let mergeButtonRef;
   let chartModal;
   let smartArtModal;
   let masterModal;
@@ -523,31 +525,55 @@
     return popover;
   }
 
+  function positionPopover(popover, anchor) {
+    if (!popover || !anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const popW = Math.max(270, popover.offsetWidth || 350);
+    const left = Math.max(8, Math.min(window.innerWidth - popW - 8, rect.left));
+    const top = Math.min(window.innerHeight - 80, rect.bottom + 6);
+    popover.style.left = `${Math.round(left)}px`;
+    popover.style.top = `${Math.round(top)}px`;
+  }
+
   function buildInsertPanel() {
     const panel = panels.Insert;
     const objectGroup = group(panel, 'Objects');
     const shapesButton = button(objectGroup, 'Shapes', () => {
       if (mergePopover) mergePopover.hidden = true;
+      if (mergeButtonRef) mergeButtonRef.setAttribute('aria-expanded', 'false');
       shapePopover.hidden = !shapePopover.hidden;
-    }, 'Insert a draggable slide shape (including Semi-Circle, Star, Polygon, Arrow)');
-    shapesButton.setAttribute('aria-expanded', 'false');
-    shapesButton.addEventListener('click', () => {
+      if (!shapePopover.hidden) positionPopover(shapePopover, shapesButton);
       shapesButton.setAttribute('aria-expanded', String(!shapePopover.hidden));
-    });
+    }, 'Insert a draggable slide shape (including Semi-Circle, Star, Polygon, Arrow)');
+    shapesButton.id = 'mspptShapesBtn';
+    shapesButton.setAttribute('aria-expanded', 'false');
+    shapesButtonRef = shapesButton;
     shapePopover = createShapePopover();
-    objectGroup.appendChild(shapePopover);
+    document.body.appendChild(shapePopover);
 
     const mergeButton = button(objectGroup, 'Merge Shapes', () => {
       if (shapePopover) shapePopover.hidden = true;
+      if (shapesButtonRef) shapesButtonRef.setAttribute('aria-expanded', 'false');
       mergePopover.hidden = !mergePopover.hidden;
+      if (!mergePopover.hidden) positionPopover(mergePopover, mergeButton);
+      mergeButton.setAttribute('aria-expanded', String(!mergePopover.hidden));
     }, 'Boolean shape operations: Union, Combine, Fragment, Intersect, Subtract');
     mergeButton.id = 'mspptMergeShapesBtn';
     mergeButton.setAttribute('aria-expanded', 'false');
-    mergeButton.addEventListener('click', () => {
-      mergeButton.setAttribute('aria-expanded', String(!mergePopover.hidden));
-    });
+    mergeButtonRef = mergeButton;
     mergePopover = createMergePopover();
-    objectGroup.appendChild(mergePopover);
+    document.body.appendChild(mergePopover);
+
+    document.addEventListener('pointerdown', event => {
+      if (shapePopover && !shapePopover.hidden && !shapePopover.contains(event.target) && event.target !== shapesButton) {
+        shapePopover.hidden = true;
+        shapesButton.setAttribute('aria-expanded', 'false');
+      }
+      if (mergePopover && !mergePopover.hidden && !mergePopover.contains(event.target) && event.target !== mergeButton) {
+        mergePopover.hidden = true;
+        mergeButton.setAttribute('aria-expanded', 'false');
+      }
+    });
     button(objectGroup, 'Text Box', insertFloatingTextBox, 'Insert a draggable text box onto this slide');
     button(objectGroup, 'Picture', () => slidePictureInput && slidePictureInput.click(), 'Insert an image file onto this slide');
     slidePictureInput = document.createElement('input');
@@ -749,8 +775,8 @@
       '<label class="msppt-stagger-toggle" style="font-size:.76rem;"><input type="checkbox" id="mspptSidebarStagger"><span>Stagger Bullets (click-by-click)</span></label>' +
       '<button type="button" class="btn btn-sm" id="mspptSidebarPreviewBtn" style="justify-content:center;">Preview Animation</button>' +
       '</div>';
-    const zoomSec = $('rightZoomSection');
-    side.insertBefore(sec, zoomSec || null);
+    const firstChild = side.firstChild;
+    side.insertBefore(sec, firstChild || null);
     $('mspptSidebarAnimSelect').addEventListener('change', e => setSlideAnimation(e.target.value));
     $('mspptSidebarStagger').addEventListener('change', e => setSlideStagger(e.target.checked));
     $('mspptSidebarPreviewBtn').addEventListener('click', previewSlideAnimations);
@@ -776,12 +802,46 @@
       '<button type="button" class="btn btn-sm" id="mspptSidebarTransApplyAll" style="flex:1;justify-content:center;">Apply All</button>' +
       '</div>' +
       '</div>';
-    side.insertBefore(transSec, zoomSec || null);
+    side.insertBefore(transSec, sec || null);
     $('mspptSidebarTransSelect').addEventListener('change', e => setTransition(e.target.value));
     $('mspptSidebarTransSpeed').addEventListener('change', e => setTransitionDuration(e.target.value, true));
     $('mspptSidebarAdvance').addEventListener('change', e => setSlideAdvanceAfter(Number(e.target.value || 0)));
     $('mspptSidebarTransPreview').addEventListener('click', previewSlideTransition);
     $('mspptSidebarTransApplyAll').addEventListener('click', applyTransitionToAll);
+
+    const shapesSec = document.createElement('div');
+    shapesSec.className = 'right-section';
+    shapesSec.id = 'mspptSidebarShapesSection';
+    shapesSec.hidden = true;
+    shapesSec.innerHTML =
+      '<div class="sidebar-heading">Shapes &amp; Merge</div>' +
+      '<div class="inspector-box">' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">' +
+      '<button type="button" class="btn btn-sm" id="mspptSideSemi">Semi-Circle</button>' +
+      '<button type="button" class="btn btn-sm" id="mspptSideCircle">Circle</button>' +
+      '<button type="button" class="btn btn-sm" id="mspptSideStar">Star</button>' +
+      '<button type="button" class="btn btn-sm" id="mspptSideMoreShapes">All Shapes…</button>' +
+      '</div>' +
+      '<button type="button" class="btn btn-sm" id="mspptSideSelAll" style="justify-content:center;">Select All Shapes</button>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">' +
+      '<button type="button" class="btn btn-sm" id="mspptSideUnion">Union</button>' +
+      '<button type="button" class="btn btn-sm" id="mspptSideCombine">Combine</button>' +
+      '<button type="button" class="btn btn-sm" id="mspptSideSubtract">Subtract</button>' +
+      '<button type="button" class="btn btn-sm" id="mspptSideIntersect">Intersect</button>' +
+      '<button type="button" class="btn btn-sm" id="mspptSideFragment" style="grid-column:1/-1;justify-content:center;">Fragment</button>' +
+      '</div>' +
+      '</div>';
+    side.insertBefore(shapesSec, transSec || null);
+    $('mspptSideSemi').addEventListener('click', () => insertShape('semi-circle', '#eef2ff', '#4f46e5', ''));
+    $('mspptSideCircle').addEventListener('click', () => insertShape('circle', '#eef2ff', '#4f46e5', ''));
+    $('mspptSideStar').addEventListener('click', () => insertShape('star', '#fef3c7', '#d97706', ''));
+    $('mspptSideMoreShapes').addEventListener('click', openShapePopover);
+    $('mspptSideSelAll').addEventListener('click', selectAllSlideShapes);
+    $('mspptSideUnion').addEventListener('click', () => mergeSelectedShapes('union'));
+    $('mspptSideCombine').addEventListener('click', () => mergeSelectedShapes('combine'));
+    $('mspptSideSubtract').addEventListener('click', () => mergeSelectedShapes('subtract'));
+    $('mspptSideIntersect').addEventListener('click', () => mergeSelectedShapes('intersect'));
+    $('mspptSideFragment').addEventListener('click', () => mergeSelectedShapes('fragment'));
   }
 
   function buildSlideShowPanel() {
@@ -926,6 +986,8 @@
 
     const sbTransSec = $('mspptSidebarTransSection');
     if (sbTransSec) sbTransSec.hidden = !inSlide;
+    const sbShapesSec = $('mspptSidebarShapesSection');
+    if (sbShapesSec) sbShapesSec.hidden = !inSlide;
     const sbTransSel = $('mspptSidebarTransSelect');
     if (sbTransSel) sbTransSel.value = slideTransVal;
     const sbSpeed = $('mspptSidebarTransSpeed');
@@ -1453,8 +1515,12 @@
       if (object) selectObject(object, !!(event.shiftKey || event.ctrlKey || event.metaKey));
     });
     wrapper.addEventListener('mousedown', event => {
+      if (!document.body.classList.contains('msppt-active')) return;
+      if ((event.shiftKey || event.ctrlKey || event.metaKey) && event.target.closest('.floating-box')) {
+        event.preventDefault();
+      }
       const handle = event.target.closest('.floating-box-handle');
-      if (!handle || !document.body.classList.contains('msppt-active')) return;
+      if (!handle) return;
       selectedDragBox = handle.closest('.floating-box');
     });
     window.addEventListener('mousemove', updateAlignmentGuides);
@@ -2370,6 +2436,7 @@
     setTab('Insert');
     if (mergePopover) mergePopover.hidden = true;
     shapePopover.hidden = false;
+    positionPopover(shapePopover, shapesButtonRef);
   }
 
   function buildPresenterView() {
@@ -2924,7 +2991,7 @@
       '.msppt-input[type=color]{width:34px;padding:2px;}.msppt-input[type=range]{width:110px;padding:0;}.msppt-theme-gallery{display:flex;gap:5px;align-items:center;}',
       '.msppt-theme-choice{display:flex;align-items:center;gap:4px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--bg-subtle);color:var(--text-secondary);font:500 .68rem Inter,system-ui,sans-serif;cursor:pointer;}',
       '.msppt-theme-choice.active{border-color:var(--ppt);background:var(--ppt-soft);color:var(--text-main);}.msppt-theme-swatch{display:block;width:28px;height:18px;border:1px solid var(--border-strong);border-radius:3px;}',
-      '.msppt-popover{position:absolute;z-index:80;top:100%;left:0;display:grid;gap:9px;min-width:270px;padding:12px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--bg-surface);box-shadow:var(--shadow-md);}',
+      '.msppt-popover{position:fixed;z-index:2250;top:120px;left:24px;display:grid;gap:9px;min-width:270px;max-width:calc(100vw - 16px);max-height:min(70vh,520px);overflow:auto;padding:12px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--bg-surface);box-shadow:var(--shadow-md);}',
       '.msppt-popover[hidden]{display:none!important;}.msppt-shape-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;}.msppt-shape-grid-3{grid-template-columns:repeat(3,minmax(0,1fr));min-width:340px;}.msppt-shape-choice{height:32px;font-size:.71rem;}.msppt-vector-bg{position:absolute;inset:0;pointer-events:none;z-index:1;overflow:visible;}.msppt-vector-bg svg{display:block;width:100%;height:100%;}',
       '.msppt-notes-drawer{width:min(960px,100%);margin:10px auto 24px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-surface);color:var(--text-main);}',
       '.msppt-notes-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:7px;font-size:.8rem;color:var(--text-secondary);}.msppt-notes-head .msppt-button{height:26px;}',
@@ -2934,7 +3001,7 @@
       '.msppt-master-footer-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}.msppt-master-footer-num{font-weight:700;flex-shrink:0;}',
       '.msppt-master-form{display:grid;gap:11px;}.msppt-master-field{display:grid;gap:5px;font-size:.8rem;font-weight:600;color:var(--text-secondary);}',
       '.msppt-master-check{display:flex;align-items:center;gap:8px;font-size:.82rem;color:var(--text-main);}',
-      '.msppt-shape{display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow-sm);}.msppt-shape .floating-box-content{padding:10px;overflow:hidden;word-break:break-word;}',
+      '.msppt-shape{display:block!important;padding:0!important;min-width:0!important;min-height:0!important;box-shadow:var(--shadow-sm);}.msppt-shape .floating-box-handle{position:absolute;top:-22px;left:0;right:0;margin:0;background:var(--bg-surface);border:1px solid var(--border);border-radius:5px;padding:2px 6px;z-index:30;}.msppt-shape.msppt-object-selected .floating-box-handle{opacity:1;}.msppt-shape .floating-box-content{position:relative;z-index:2;display:grid!important;place-items:center;width:100%!important;height:100%!important;min-width:0!important;padding:8px;overflow:hidden;word-break:break-word;}',
       '.msppt-shape-arrow-right .floating-box-content{padding-right:28px;}.msppt-shape-divider{border-top:3px solid var(--ppt)!important;box-shadow:none;}.msppt-shape-divider .floating-box-content{height:0!important;}',
       '.msppt-chart-content{display:block!important;width:100%;height:100%;min-width:0!important;padding:0!important;overflow:hidden;}.msppt-chart-content svg{display:block;width:100%;height:100%;}',
       '.msppt-resize-handle{position:absolute;right:-5px;bottom:-5px;width:12px;height:12px;padding:0;border:1px solid var(--bg-surface);border-radius:2px;background:var(--ppt);cursor:nwse-resize;z-index:20;}',
