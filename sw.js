@@ -1,5 +1,5 @@
-const STATIC_CACHE = 'kaakitham-static-v31';
-const RUNTIME_CACHE = 'kaakitham-runtime-v31';
+const STATIC_CACHE = 'kaakitham-static-v32';
+const RUNTIME_CACHE = 'kaakitham-runtime-v32';
 
 const CORE_ASSETS = [
   './',

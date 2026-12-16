@@ -279,43 +279,82 @@ test('PowerPoint builder & PDF exporter support global footerText, showSlideNumb
   assert.ok(pdfBuffer.length > 1500);
 });
 
-test('PowerPoint builder injects OOXML <p:timing> animations, preserves schema ordering, and renders PDF at full opacity', async () => {
+test('PowerPoint builder injects strict ECMA-376 <p:timing> animations across text, image, and chart slides', async () => {
+  const png1x1Base64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
   const animDeck = {
     title: 'Animated Deck',
     theme: 'kaakitham-indigo',
     slides: [
       { title: 'Intro Slide', transition: 'fade', animation: 'fade-in', bullets: ['Overview', 'Highlights'] },
       { title: 'Step Reveal', transition: 'push', animation: 'stagger-bullets', bullets: ['First point', 'Second point', 'Third point'] },
-      { title: 'Bounce Finish', animation: 'bounce', bullets: ['Ship with confidence'] }
+      {
+        title: 'Bounce Image Slide',
+        layout: 'image-plus-text',
+        animation: 'bounce',
+        bullets: ['Visual insight'],
+        image: { base64: png1x1Base64, mimeType: 'image/png', position: 'right' }
+      },
+      {
+        title: 'Zoom Chart Slide',
+        layout: 'chart',
+        animation: 'zoom-in',
+        chart: {
+          type: 'bar',
+          title: 'Quarterly',
+          categories: ['Q1', 'Q2'],
+          series: [{ name: 'Sales', values: [10, 20] }]
+        }
+      }
     ]
   };
 
   const { buffer, slideCount, warnings } = await buildPowerPointDetailed(animDeck);
-  assert.equal(slideCount, 3);
+  assert.equal(slideCount, 4);
   assert.equal(warnings.length, 0);
 
   const zip = await JSZip.loadAsync(buffer);
   const s1Xml = await zip.file('ppt/slides/slide1.xml').async('string');
   const s2Xml = await zip.file('ppt/slides/slide2.xml').async('string');
   const s3Xml = await zip.file('ppt/slides/slide3.xml').async('string');
+  const s4Xml = await zip.file('ppt/slides/slide4.xml').async('string');
 
+  // Slide 1: strict ECMA-376 <p:timing>, <p:tnLst>, <p:set> style.visibility, <p:animEffect>, <p:bldLst>, schema order
   assert.match(s1Xml, /<p:timing><p:tnLst>/);
-  assert.match(s1Xml, /filter="fade"/);
-  assert.match(s1Xml, /<p:bldLst>/);
+  assert.match(s1Xml, /nodeType="tmRoot"/);
+  assert.match(s1Xml, /nodeType="mainSeq"/);
+  assert.match(s1Xml, /nodeType="clickEffect"/);
+  assert.match(s1Xml, /<p:attrName>style\.visibility<\/p:attrName>/);
+  assert.match(s1Xml, /<p:animEffect transition="in" filter="fade"/);
+  assert.match(s1Xml, /<p:bldLst>[\s\S]*<\/p:bldLst><\/p:timing><\/p:sld>$/);
+  assert.doesNotMatch(s1Xml, /<p:spTgt spid="1"/);
   assert.ok(s1Xml.indexOf('<p:clrMapOvr>') < s1Xml.indexOf('<p:transition'));
   assert.ok(s1Xml.indexOf('<p:transition') < s1Xml.indexOf('<p:timing>'));
 
-  assert.match(s2Xml, /<p:timing><p:tnLst>/);
-  assert.match(s2Xml, /build="byLevel"/);
+  // Slide 2: stagger-bullets paragraph build="byParagraph" and st/end ranges
+  assert.match(s2Xml, /build="byParagraph"/);
   assert.match(s2Xml, /<p:txEl><p:pRg st="0" end="0"\/><\/p:txEl>/);
 
+  // Slide 3: bounce includes plus(out), <p:anim> ppt_y motion, and valid image <p:pic> spid target
+  const s3PicId = s3Xml.match(/<p:nvPicPr>[\s\S]*?<p:cNvPr\b[^>]*\bid="(\d+)"/)?.[1];
+  assert.ok(s3PicId && Number(s3PicId) > 1);
+  assert.match(s3Xml, new RegExp(`<p:spTgt spid="${s3PicId}"`));
   assert.match(s3Xml, /presetID="26"/);
-  assert.match(s3Xml, /filter="plus\(in\)"/);
+  assert.match(s3Xml, /filter="plus\(out\)"/);
+  assert.match(s3Xml, /<p:anim [^>]*valueType="num"[\s\S]*?<p:attrName>ppt_y<\/p:attrName>/);
+
+  // Slide 4: zoom-in includes dissolve, <p:anim> ppt_w/ppt_h scale, and chart <p:graphicFrame> spid target
+  const s4ChartId = s4Xml.match(/<p:nvGraphicFramePr>[\s\S]*?<p:cNvPr\b[^>]*\bid="(\d+)"/)?.[1];
+  assert.ok(s4ChartId && Number(s4ChartId) > 1);
+  assert.match(s4Xml, new RegExp(`<p:spTgt spid="${s4ChartId}"`));
+  assert.match(s4Xml, /filter="dissolve"/);
+  assert.match(s4Xml, /<p:attrName>ppt_w<\/p:attrName>/);
+  assert.match(s4Xml, /<p:attrName>ppt_h<\/p:attrName>/);
 
   const reparsed = await parsePptxBuffer(buffer);
   assert.equal(reparsed.slides[0].animation, 'fade-in');
   assert.equal(reparsed.slides[1].animation, 'stagger-bullets');
   assert.equal(reparsed.slides[2].animation, 'bounce');
+  assert.equal(reparsed.slides[3].animation, 'zoom-in');
 
   const revised = applyPowerPointSlideOperation(animDeck.slides, {
     action: 'update',
@@ -326,7 +365,7 @@ test('PowerPoint builder injects OOXML <p:timing> animations, preserves schema o
   assert.equal(revised[0].title, 'Intro Slide');
 
   const { buffer: pdfBuffer, slideCount: pdfSlides } = await buildPresentationPdf(animDeck);
-  assert.equal(pdfSlides, 3);
+  assert.equal(pdfSlides, 4);
   assert.equal(pdfBuffer.subarray(0, 5).toString(), '%PDF-');
   assert.ok(pdfBuffer.length > 1500);
 });

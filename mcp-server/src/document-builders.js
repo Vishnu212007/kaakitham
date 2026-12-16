@@ -736,29 +736,108 @@ function getTransitionXml(transitionName) {
 }
 
 const ANIMATION_PRESET_MAP = {
-  'fade-in': { presetID: 10, presetSubtype: 0, filter: 'fade', dur: 500 },
-  'fly-in': { presetID: 2, presetSubtype: 4, filter: 'wipe(up)', dur: 550 },
-  'zoom-in': { presetID: 23, presetSubtype: 0, filter: 'box(in)', dur: 520 },
-  wipe: { presetID: 22, presetSubtype: 8, filter: 'wipe(right)', dur: 520 },
-  bounce: { presetID: 26, presetSubtype: 0, filter: 'plus(in)', dur: 620 },
-  'stagger-bullets': { presetID: 10, presetSubtype: 0, filter: 'fade', dur: 450 }
+  'fade-in': { presetID: 10, presetSubtype: 0, filter: 'fade', dur: 500, motion: null },
+  'fly-in': { presetID: 2, presetSubtype: 4, filter: 'fade', dur: 550, motion: 'fly-in' },
+  'zoom-in': { presetID: 23, presetSubtype: 0, filter: 'dissolve', dur: 520, motion: 'zoom-in' },
+  wipe: { presetID: 22, presetSubtype: 8, filter: 'wipe(right)', dur: 520, motion: null },
+  bounce: { presetID: 26, presetSubtype: 0, filter: 'plus(out)', dur: 650, motion: 'bounce' },
+  'stagger-bullets': { presetID: 10, presetSubtype: 0, filter: 'fade', dur: 450, motion: null }
 };
 
+function isSlideChromeShape(block, tag) {
+  if (tag !== 'p:sp') return false;
+  if (/<p:ph\b[^>]*type="sldNum"/i.test(block)) return true;
+  if (/<a:prstGeom\b[^>]*prst="line"/i.test(block) && !/<a:t\b/.test(block)) return true;
+  if (!/<a:t\b/.test(block)) {
+    const offZero = /<a:off\b[^>]*x="0"[^>]*y="0"/.test(block);
+    const extMatch = block.match(/<a:ext\b[^>]*cx="(\d+)"[^>]*cy="(\d+)"/);
+    if (offZero && extMatch && (Number(extMatch[1]) <= 220000 || Number(extMatch[2]) <= 120000)) {
+      return true;
+    }
+  }
+  const yMatch = block.match(/<a:off\b[^>]*\by="(\d+)"/);
+  if (yMatch && Number(yMatch[1]) >= 6300000 && /sz="9[05]0"/.test(block)) return true;
+  return false;
+}
+
 function extractAnimatableSlideTargets(slideXml) {
-  const targets = [];
+  const allTargets = [];
+  const contentTargets = [];
   const blockRegex = /<(p:sp|p:pic|p:graphicFrame)\b[\s\S]*?<\/\1>/g;
   let match;
   while ((match = blockRegex.exec(String(slideXml || ''))) !== null) {
     const block = match[0];
+    const tag = match[1];
     if (/<p:ph\b[^>]*type="sldNum"/i.test(block)) continue;
-    const idMatch = block.match(/<p:cNvPr\b[^>]*\bid="(\d+)"/);
+    const idMatch = block.match(/<p:(?:nvSpPr|nvPicPr|nvGraphicFramePr)\b[\s\S]*?<p:cNvPr\b[^>]*\bid="(\d+)"/);
     if (!idMatch) continue;
     const spid = Number(idMatch[1]);
     if (!Number.isInteger(spid) || spid <= 1) continue;
     const pCount = (block.match(/<a:p\b/g) || []).length;
-    targets.push({ spid, tag: match[1], pCount });
+    const entry = { spid, tag, pCount };
+    allTargets.push(entry);
+    if (!isSlideChromeShape(block, tag)) {
+      contentTargets.push(entry);
+    }
   }
-  return targets;
+  return contentTargets.length ? contentTargets : allTargets;
+}
+
+function buildMotionBehaviorXml(preset, tgtXml, allocId) {
+  if (preset.motion === 'fly-in') {
+    const id = allocId();
+    return (
+      `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base">` +
+      `<p:cTn id="${id}" dur="${preset.dur}" fill="hold"/>${tgtXml}` +
+      `<p:attrNameLst><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr>` +
+      `<p:tavLst><p:tav tm="0"><p:val><p:strVal val="1+#ppt_h/2"/></p:val></p:tav>` +
+      `<p:tav tm="100000"><p:val><p:strVal val="#ppt_y"/></p:val></p:tav></p:tavLst></p:anim>`
+    );
+  }
+  if (preset.motion === 'zoom-in') {
+    const wId = allocId();
+    const hId = allocId();
+    return (
+      `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base">` +
+      `<p:cTn id="${wId}" dur="${preset.dur}" fill="hold"/>${tgtXml}` +
+      `<p:attrNameLst><p:attrName>ppt_w</p:attrName></p:attrNameLst></p:cBhvr>` +
+      `<p:tavLst><p:tav tm="0"><p:val><p:strVal val="0.25*#ppt_w"/></p:val></p:tav>` +
+      `<p:tav tm="100000"><p:val><p:strVal val="#ppt_w"/></p:val></p:tav></p:tavLst></p:anim>` +
+      `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base">` +
+      `<p:cTn id="${hId}" dur="${preset.dur}" fill="hold"/>${tgtXml}` +
+      `<p:attrNameLst><p:attrName>ppt_h</p:attrName></p:attrNameLst></p:cBhvr>` +
+      `<p:tavLst><p:tav tm="0"><p:val><p:strVal val="0.25*#ppt_h"/></p:val></p:tav>` +
+      `<p:tav tm="100000"><p:val><p:strVal val="#ppt_h"/></p:val></p:tav></p:tavLst></p:anim>`
+    );
+  }
+  if (preset.motion === 'bounce') {
+    const id = allocId();
+    return (
+      `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base">` +
+      `<p:cTn id="${id}" dur="${preset.dur}" fill="hold"/>${tgtXml}` +
+      `<p:attrNameLst><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr>` +
+      `<p:tavLst><p:tav tm="0"><p:val><p:strVal val="#ppt_y-0.14"/></p:val></p:tav>` +
+      `<p:tav tm="45000"><p:val><p:strVal val="#ppt_y"/></p:val></p:tav>` +
+      `<p:tav tm="72000"><p:val><p:strVal val="#ppt_y-0.05"/></p:val></p:tav>` +
+      `<p:tav tm="100000"><p:val><p:strVal val="#ppt_y"/></p:val></p:tav></p:tavLst></p:anim>`
+    );
+  }
+  return '';
+}
+
+function buildEffectParXml(preset, tgtXml, nodeType, delayMs, allocId) {
+  const effId = allocId();
+  const setId = allocId();
+  const animId = allocId();
+  const motionXml = buildMotionBehaviorXml(preset, tgtXml, allocId);
+  return (
+    `<p:par><p:cTn id="${effId}" presetID="${preset.presetID}" presetClass="entr" presetSubtype="${preset.presetSubtype}" fill="hold" grpId="0" nodeType="${nodeType}">` +
+    `<p:stCondLst><p:cond delay="${delayMs}"/></p:stCondLst><p:childTnLst>` +
+    `<p:set><p:cBhvr><p:cTn id="${setId}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>${tgtXml}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>` +
+    `<p:animEffect transition="in" filter="${preset.filter}"><p:cBhvr><p:cTn id="${animId}" dur="${preset.dur}"/>${tgtXml}</p:cBhvr></p:animEffect>` +
+    motionXml +
+    `</p:childTnLst></p:cTn></p:par>`
+  );
 }
 
 function getTimingXmlForSlide(slideXml, animationName) {
@@ -769,65 +848,61 @@ function getTimingXmlForSlide(slideXml, animationName) {
   if (!targets.length) return null;
 
   const isStagger = animationName === 'stagger-bullets';
-  let ctnId = 3;
-  const stepPars = [];
+  let nextCtnId = 3;
+  const allocId = () => nextCtnId++;
+  const mainSeqPars = [];
   const bldEntries = [];
 
-  for (const target of targets) {
-    const useParagraphStagger = isStagger && target.tag === 'p:sp' && target.pCount > 1;
-    if (useParagraphStagger) {
-      bldEntries.push(`<p:bldP spid="${target.spid}" grpId="0" build="byLevel" bldLvl="1"/>`);
-      for (let pIdx = 0; pIdx < target.pCount; pIdx++) {
-        const parOuter = ctnId++;
-        const parWrap = ctnId++;
-        const parEff = ctnId++;
-        const setId = ctnId++;
-        const animId = ctnId++;
-        const tgt = `<p:spTgt spid="${target.spid}"><p:txEl><p:pRg st="${pIdx}" end="${pIdx}"/></p:txEl></p:spTgt>`;
-        stepPars.push(
-          `<p:par><p:cTn id="${parOuter}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst>` +
-          `<p:par><p:cTn id="${parWrap}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>` +
-          `<p:par><p:cTn id="${parEff}" presetID="${preset.presetID}" presetClass="entr" presetSubtype="${preset.presetSubtype}" fill="hold" grpId="0" nodeType="clickEffect">` +
-          `<p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>` +
-          `<p:set><p:cBhvr><p:cTn id="${setId}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>${tgt}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>` +
-          `<p:animEffect transition="in" filter="${preset.filter}"><p:cBhvr><p:cTn id="${animId}" dur="${preset.dur}"/>${tgt}</p:cBhvr></p:animEffect>` +
-          `</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`
-        );
-      }
-    } else {
-      bldEntries.push(`<p:bldP spid="${target.spid}" grpId="0"/>`);
-      const parOuter = ctnId++;
-      const parWrap = ctnId++;
-      const parEff = ctnId++;
-      const setId = ctnId++;
-      const animId = ctnId++;
-      const nodeType = isStagger ? 'clickEffect' : (stepPars.length === 0 ? 'withEffect' : 'withEffect');
-      const tgt = `<p:spTgt spid="${target.spid}"/>`;
-      const delayAttr = isStagger ? 'indefinite' : String(Math.min(600, stepPars.length * 80));
-      const innerDelay = isStagger ? '0' : delayAttr;
-      const body =
-        `<p:par><p:cTn id="${parEff}" presetID="${preset.presetID}" presetClass="entr" presetSubtype="${preset.presetSubtype}" fill="hold" grpId="0" nodeType="${nodeType}">` +
-        `<p:stCondLst><p:cond delay="${innerDelay}"/></p:stCondLst><p:childTnLst>` +
-        `<p:set><p:cBhvr><p:cTn id="${setId}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>${tgt}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>` +
-        `<p:animEffect transition="in" filter="${preset.filter}"><p:cBhvr><p:cTn id="${animId}" dur="${preset.dur}"/>${tgt}</p:cBhvr></p:animEffect>` +
-        `</p:childTnLst></p:cTn></p:par>`;
-      if (isStagger) {
-        stepPars.push(
-          `<p:par><p:cTn id="${parOuter}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst>` +
-          `<p:par><p:cTn id="${parWrap}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${body}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`
-        );
+  if (isStagger) {
+    for (const target of targets) {
+      const useParagraphStagger = target.tag === 'p:sp' && target.pCount > 1;
+      if (useParagraphStagger) {
+        bldEntries.push(`<p:bldP spid="${target.spid}" grpId="0" build="byParagraph"/>`);
+        for (let pIdx = 0; pIdx < target.pCount; pIdx++) {
+          const outerId = allocId();
+          const wrapId = allocId();
+          const tgtXml = `<p:spTgt spid="${target.spid}"><p:txEl><p:pRg st="${pIdx}" end="${pIdx}"/></p:txEl></p:spTgt>`;
+          const effXml = buildEffectParXml(preset, tgtXml, 'clickEffect', 0, allocId);
+          mainSeqPars.push(
+            `<p:par><p:cTn id="${outerId}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst>` +
+            `<p:par><p:cTn id="${wrapId}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${effXml}</p:childTnLst></p:cTn></p:par>` +
+            `</p:childTnLst></p:cTn></p:par>`
+          );
+        }
       } else {
-        stepPars.push(
-          `<p:par><p:cTn id="${parOuter}" fill="hold"><p:stCondLst><p:cond delay="${delayAttr}"/></p:stCondLst><p:childTnLst>` +
-          `<p:par><p:cTn id="${parWrap}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${body}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`
+        bldEntries.push(`<p:bldP spid="${target.spid}" grpId="0"/>`);
+        const outerId = allocId();
+        const wrapId = allocId();
+        const tgtXml = `<p:spTgt spid="${target.spid}"/>`;
+        const effXml = buildEffectParXml(preset, tgtXml, 'clickEffect', 0, allocId);
+        mainSeqPars.push(
+          `<p:par><p:cTn id="${outerId}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst>` +
+          `<p:par><p:cTn id="${wrapId}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${effXml}</p:childTnLst></p:cTn></p:par>` +
+          `</p:childTnLst></p:cTn></p:par>`
         );
       }
     }
+  } else {
+    const outerId = allocId();
+    const wrapId = allocId();
+    const effectPars = [];
+    targets.forEach((target, idx) => {
+      bldEntries.push(`<p:bldP spid="${target.spid}" grpId="0"/>`);
+      const tgtXml = `<p:spTgt spid="${target.spid}"/>`;
+      const nodeType = idx === 0 ? 'clickEffect' : 'withEffect';
+      const delayMs = idx === 0 ? 0 : Math.min(480, idx * 80);
+      effectPars.push(buildEffectParXml(preset, tgtXml, nodeType, delayMs, allocId));
+    });
+    mainSeqPars.push(
+      `<p:par><p:cTn id="${outerId}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst>` +
+      `<p:par><p:cTn id="${wrapId}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${effectPars.join('')}</p:childTnLst></p:cTn></p:par>` +
+      `</p:childTnLst></p:cTn></p:par>`
+    );
   }
 
   return (
     `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>` +
-    `<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${stepPars.join('')}</p:childTnLst></p:cTn>` +
+    `<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${mainSeqPars.join('')}</p:childTnLst></p:cTn>` +
     `<p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst>` +
     `<p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst>` +
     `</p:seq></p:childTnLst></p:cTn></p:par></p:tnLst><p:bldLst>${bldEntries.join('')}</p:bldLst></p:timing>`
@@ -1638,11 +1713,11 @@ export async function parsePptxBuffer(buffer) {
 
     let parsedAnimation = 'none';
     if (slideXml.includes('<p:timing')) {
-      if (slideXml.includes('build="byLevel"')) parsedAnimation = 'stagger-bullets';
-      else if (slideXml.includes('filter="wipe(up)"')) parsedAnimation = 'fly-in';
-      else if (slideXml.includes('filter="box(in)"')) parsedAnimation = 'zoom-in';
-      else if (slideXml.includes('filter="wipe(right)"')) parsedAnimation = 'wipe';
-      else if (slideXml.includes('filter="plus(in)"')) parsedAnimation = 'bounce';
+      if (slideXml.includes('build="byParagraph"') || slideXml.includes('build="byLevel"')) parsedAnimation = 'stagger-bullets';
+      else if (slideXml.includes('presetID="2"') || slideXml.includes('filter="wipe(up)"')) parsedAnimation = 'fly-in';
+      else if (slideXml.includes('presetID="23"') || slideXml.includes('filter="dissolve"')) parsedAnimation = 'zoom-in';
+      else if (slideXml.includes('presetID="22"') || slideXml.includes('filter="wipe(right)"')) parsedAnimation = 'wipe';
+      else if (slideXml.includes('presetID="26"') || slideXml.includes('filter="plus(out)"')) parsedAnimation = 'bounce';
       else parsedAnimation = 'fade-in';
     }
 
