@@ -3315,10 +3315,11 @@
         return build === 'byParagraph' || build === 'byLevel' || build === 'p';
       }) || clickNodes.length > 1;
       let animation = 'fade-in';
-      if (presetId === '2' || filter.includes('wipe(up)')) animation = 'fly-in';
-      else if (presetId === '23' || filter.includes('dissolve') || filter.includes('box(in)')) animation = 'zoom-in';
-      else if (presetId === '22' || filter.includes('wipe(right)')) animation = 'wipe';
-      else if (presetId === '26' || filter.includes('plus(')) animation = 'bounce';
+      const presetSubtype = entrNode ? entrNode.getAttribute('presetSubtype') : '';
+      if (filter.includes('wipe(up)') || presetId === '2' || (presetId === '22' && presetSubtype === '4')) animation = 'fly-in';
+      else if (filter.includes('box(') || presetId === '16' || presetId === '23' || filter.includes('dissolve')) animation = 'zoom-in';
+      else if (filter.includes('wipe(right)') || presetId === '22') animation = 'wipe';
+      else if (filter.includes('plus(') || presetId === '18' || presetId === '26') animation = 'bounce';
       return { animation, staggerBullets: stagger };
     };
 

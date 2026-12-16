@@ -285,7 +285,7 @@ test('PowerPoint builder injects strict ECMA-376 <p:timing> animations across te
     title: 'Animated Deck',
     theme: 'kaakitham-indigo',
     slides: [
-      { title: 'Intro Slide', transition: 'fade', animation: 'fade-in', bullets: ['Overview', 'Highlights'] },
+      { title: 'Title Hero', subtitle: 'Executive Strategy Overview', layout: 'title', transition: 'fade', animation: 'fade-in' },
       { title: 'Step Reveal', transition: 'push', animation: 'stagger-bullets', bullets: ['First point', 'Second point', 'Third point'] },
       {
         title: 'Bounce Image Slide',
@@ -304,12 +304,13 @@ test('PowerPoint builder injects strict ECMA-376 <p:timing> animations across te
           categories: ['Q1', 'Q2'],
           series: [{ name: 'Sales', values: [10, 20] }]
         }
-      }
+      },
+      { title: 'Fly & Wipe', animation: 'fly-in', bullets: ['Upward reveal'] }
     ]
   };
 
   const { buffer, slideCount, warnings } = await buildPowerPointDetailed(animDeck);
-  assert.equal(slideCount, 4);
+  assert.equal(slideCount, 5);
   assert.equal(warnings.length, 0);
 
   const zip = await JSZip.loadAsync(buffer);
@@ -317,44 +318,110 @@ test('PowerPoint builder injects strict ECMA-376 <p:timing> animations across te
   const s2Xml = await zip.file('ppt/slides/slide2.xml').async('string');
   const s3Xml = await zip.file('ppt/slides/slide3.xml').async('string');
   const s4Xml = await zip.file('ppt/slides/slide4.xml').async('string');
+  const s5Xml = await zip.file('ppt/slides/slide5.xml').async('string');
 
-  // Slide 1: strict ECMA-376 <p:timing>, <p:tnLst>, <p:set> style.visibility, <p:animEffect>, <p:bldLst>, schema order
-  assert.match(s1Xml, /<p:timing><p:tnLst>/);
-  assert.match(s1Xml, /nodeType="tmRoot"/);
-  assert.match(s1Xml, /nodeType="mainSeq"/);
-  assert.match(s1Xml, /nodeType="clickEffect"/);
-  assert.match(s1Xml, /<p:attrName>style\.visibility<\/p:attrName>/);
+  const validSmpteFilters = new Set(['fade', 'wipe(up)', 'box(out)', 'wipe(right)', 'plus(out)']);
+  const assertStrictTimingSchema = (xml, label) => {
+    assert.match(xml, /<p:timing><p:tnLst>/, `${label}: missing <p:timing><p:tnLst>`);
+    assert.ok(xml.indexOf('<p:clrMapOvr>') < xml.indexOf('<p:timing>'), `${label}: <p:timing> before <p:clrMapOvr>`);
+    if (xml.includes('<p:transition')) {
+      assert.ok(xml.indexOf('<p:transition') < xml.indexOf('<p:timing>'), `${label}: <p:timing> before <p:transition>`);
+    }
+    const extIdx = xml.indexOf('<p:extLst');
+    if (extIdx !== -1) {
+      assert.ok(xml.indexOf('</p:timing>') < extIdx, `${label}: <p:timing> must precede <p:extLst>`);
+    }
+    assert.doesNotMatch(xml, /<p:spTgt spid="1"/, `${label}: must skip group id=1`);
+
+    /* Every <p:cTn id="..."> inside <p:timing> must be a unique positive integer */
+    const timingSlice = xml.slice(xml.indexOf('<p:timing>'), xml.indexOf('</p:timing>') + '</p:timing>'.length);
+    const ids = [...timingSlice.matchAll(/<p:cTn\b[^>]*\bid="(\d+)"/g)].map((m) => Number(m[1]));
+    assert.ok(ids.length >= 4, `${label}: expected multiple cTn nodes`);
+    assert.equal(new Set(ids).size, ids.length, `${label}: duplicate cTn ids found`);
+    assert.ok(ids.every((n) => Number.isInteger(n) && n > 0), `${label}: non-positive cTn id`);
+
+    /* Every <p:cBhvr> must order <p:cTn> before <p:tgtEl> */
+    const cBhvrs = [...timingSlice.matchAll(/<p:cBhvr\b[^>]*>([\s\S]*?)<\/p:cBhvr>/g)];
+    assert.ok(cBhvrs.length > 0, `${label}: missing <p:cBhvr>`);
+    for (const m of cBhvrs) {
+      const inner = m[1];
+      const ctnIdx = inner.indexOf('<p:cTn');
+      const tgtIdx = inner.indexOf('<p:tgtEl>');
+      assert.ok(ctnIdx !== -1 && tgtIdx !== -1 && ctnIdx < tgtIdx, `${label}: invalid <p:cBhvr> child sequence`);
+    }
+
+    /* Direct-child <p:stCondLst> must precede <p:childTnLst> on every <p:cTn> */
+    const stack = [];
+    const tagRegex = /<\/?(p:cTn|p:stCondLst|p:childTnLst)\b[^>]*>/g;
+    let tMatch;
+    while ((tMatch = tagRegex.exec(timingSlice)) !== null) {
+      const raw = tMatch[0];
+      const name = tMatch[1];
+      const isClose = raw.startsWith('</');
+      const isSelfClose = raw.endsWith('/>');
+      if (name === 'p:cTn') {
+        if (isClose) stack.pop();
+        else if (!isSelfClose) stack.push({ sawStCond: false, sawChildTn: false });
+      } else if (stack.length && !isClose) {
+        const cur = stack[stack.length - 1];
+        if (name === 'p:stCondLst') {
+          assert.equal(cur.sawChildTn, false, `${label}: <p:stCondLst> appeared after <p:childTnLst> inside <p:cTn>`);
+          cur.sawStCond = true;
+        } else if (name === 'p:childTnLst') {
+          cur.sawChildTn = true;
+        }
+      }
+    }
+    const parentCheck = [...timingSlice.matchAll(/<p:par><p:cTn\b[^>]*>(<p:stCondLst>[\s\S]*?<\/p:stCondLst>)(<p:childTnLst>)/g)];
+    assert.ok(parentCheck.length > 0, `${label}: expected <p:stCondLst> before <p:childTnLst>`);
+
+    /* Only PowerPoint-native SMPTE filter strings allowed */
+    const filters = [...timingSlice.matchAll(/<p:animEffect\b[^>]*filter="([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(filters.length > 0, `${label}: missing <p:animEffect>`);
+    filters.forEach((f) => assert.ok(validSmpteFilters.has(f), `${label}: unsupported filter "${f}"`));
+
+    /* <p:bldP> must ONLY target actual <p:sp> shape IDs (never <p:pic> or <p:graphicFrame>) */
+    const nonSpIds = new Set(
+      [...xml.matchAll(/<(p:pic|p:graphicFrame)\b[\s\S]*?<p:cNvPr\b[^>]*\bid="(\d+)"/g)].map((m) => m[2])
+    );
+    const bldIds = [...timingSlice.matchAll(/<p:bldP\b[^>]*\bspid="(\d+)"/g)].map((m) => m[1]);
+    bldIds.forEach((id) => assert.ok(!nonSpIds.has(id), `${label}: <p:bldP> illegally targeted non-shape id ${id}`));
+  };
+
+  [s1Xml, s2Xml, s3Xml, s4Xml, s5Xml].forEach((xml, idx) => assertStrictTimingSchema(xml, `slide${idx + 1}`));
+
+  // Slide 1: Title layout renders subtitle clearly + fade animation
+  assert.match(s1Xml, /Executive Strategy Overview/);
   assert.match(s1Xml, /<p:animEffect transition="in" filter="fade"/);
-  assert.match(s1Xml, /<p:bldLst>[\s\S]*<\/p:bldLst><\/p:timing><\/p:sld>$/);
-  assert.doesNotMatch(s1Xml, /<p:spTgt spid="1"/);
-  assert.ok(s1Xml.indexOf('<p:clrMapOvr>') < s1Xml.indexOf('<p:transition'));
-  assert.ok(s1Xml.indexOf('<p:transition') < s1Xml.indexOf('<p:timing>'));
 
-  // Slide 2: stagger-bullets paragraph build="byParagraph" and st/end ranges
-  assert.match(s2Xml, /build="byParagraph"/);
+  // Slide 2: stagger-bullets uses valid build="p" and st/end paragraph ranges
+  assert.match(s2Xml, /build="p"/);
   assert.match(s2Xml, /<p:txEl><p:pRg st="0" end="0"\/><\/p:txEl>/);
 
-  // Slide 3: bounce includes plus(out), <p:anim> ppt_y motion, and valid image <p:pic> spid target
+  // Slide 3: bounce uses presetID="18" plus(out), targets <p:pic> in timing (NOT in bldP)
   const s3PicId = s3Xml.match(/<p:nvPicPr>[\s\S]*?<p:cNvPr\b[^>]*\bid="(\d+)"/)?.[1];
   assert.ok(s3PicId && Number(s3PicId) > 1);
-  assert.match(s3Xml, new RegExp(`<p:spTgt spid="${s3PicId}"`));
-  assert.match(s3Xml, /presetID="26"/);
+  assert.match(s3Xml, new RegExp(`<p:tgtEl><p:spTgt spid="${s3PicId}"\\/><\\/p:tgtEl>`));
+  assert.match(s3Xml, /presetID="18"/);
   assert.match(s3Xml, /filter="plus\(out\)"/);
-  assert.match(s3Xml, /<p:anim [^>]*valueType="num"[\s\S]*?<p:attrName>ppt_y<\/p:attrName>/);
 
-  // Slide 4: zoom-in includes dissolve, <p:anim> ppt_w/ppt_h scale, and chart <p:graphicFrame> spid target
+  // Slide 4: zoom-in uses presetID="16" box(out), targets <p:graphicFrame> in timing (NOT in bldP)
   const s4ChartId = s4Xml.match(/<p:nvGraphicFramePr>[\s\S]*?<p:cNvPr\b[^>]*\bid="(\d+)"/)?.[1];
   assert.ok(s4ChartId && Number(s4ChartId) > 1);
-  assert.match(s4Xml, new RegExp(`<p:spTgt spid="${s4ChartId}"`));
-  assert.match(s4Xml, /filter="dissolve"/);
-  assert.match(s4Xml, /<p:attrName>ppt_w<\/p:attrName>/);
-  assert.match(s4Xml, /<p:attrName>ppt_h<\/p:attrName>/);
+  assert.match(s4Xml, new RegExp(`<p:tgtEl><p:spTgt spid="${s4ChartId}"\\/><\\/p:tgtEl>`));
+  assert.match(s4Xml, /presetID="16"/);
+  assert.match(s4Xml, /filter="box\(out\)"/);
+
+  // Slide 5: fly-in uses presetID="22" wipe(up)
+  assert.match(s5Xml, /presetID="22"/);
+  assert.match(s5Xml, /filter="wipe\(up\)"/);
 
   const reparsed = await parsePptxBuffer(buffer);
   assert.equal(reparsed.slides[0].animation, 'fade-in');
   assert.equal(reparsed.slides[1].animation, 'stagger-bullets');
   assert.equal(reparsed.slides[2].animation, 'bounce');
   assert.equal(reparsed.slides[3].animation, 'zoom-in');
+  assert.equal(reparsed.slides[4].animation, 'fly-in');
 
   const revised = applyPowerPointSlideOperation(animDeck.slides, {
     action: 'update',
@@ -362,10 +429,9 @@ test('PowerPoint builder injects strict ECMA-376 <p:timing> animations across te
     animation: 'zoom-in'
   });
   assert.equal(revised[0].animation, 'zoom-in');
-  assert.equal(revised[0].title, 'Intro Slide');
 
   const { buffer: pdfBuffer, slideCount: pdfSlides } = await buildPresentationPdf(animDeck);
-  assert.equal(pdfSlides, 4);
+  assert.equal(pdfSlides, 5);
   assert.equal(pdfBuffer.subarray(0, 5).toString(), '%PDF-');
   assert.ok(pdfBuffer.length > 1500);
 });

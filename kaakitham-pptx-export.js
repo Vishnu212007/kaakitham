@@ -815,12 +815,12 @@
   }
 
   const PPTX_ANIMATION_MAP = {
-    'fade-in': { presetID: 10, presetSubtype: 0, filter: 'fade', dur: 500, motion: null },
-    'fly-in': { presetID: 2, presetSubtype: 4, filter: 'fade', dur: 550, motion: 'fly-in' },
-    'zoom-in': { presetID: 23, presetSubtype: 0, filter: 'dissolve', dur: 520, motion: 'zoom-in' },
-    wipe: { presetID: 22, presetSubtype: 8, filter: 'wipe(right)', dur: 520, motion: null },
-    bounce: { presetID: 26, presetSubtype: 0, filter: 'plus(out)', dur: 650, motion: 'bounce' },
-    'stagger-bullets': { presetID: 10, presetSubtype: 0, filter: 'fade', dur: 450, motion: null }
+    'fade-in': { presetID: 10, presetSubtype: 0, filter: 'fade', dur: 500 },
+    'fly-in': { presetID: 22, presetSubtype: 4, filter: 'wipe(up)', dur: 550 },
+    'zoom-in': { presetID: 16, presetSubtype: 16, filter: 'box(out)', dur: 520 },
+    wipe: { presetID: 22, presetSubtype: 8, filter: 'wipe(right)', dur: 520 },
+    bounce: { presetID: 18, presetSubtype: 0, filter: 'plus(out)', dur: 620 },
+    'stagger-bullets': { presetID: 10, presetSubtype: 0, filter: 'fade', dur: 450 }
   };
 
   function getExportTransitionXml(specOrName) {
@@ -871,7 +871,10 @@
     if (!/<a:t\b/.test(block)) {
       const offZero = /<a:off\b[^>]*x="0"[^>]*y="0"/.test(block);
       const extMatch = block.match(/<a:ext\b[^>]*cx="(\d+)"[^>]*cy="(\d+)"/);
-      if (offZero && extMatch && (Number(extMatch[1]) <= 220000 || Number(extMatch[2]) <= 120000)) {
+      if (extMatch && Number(extMatch[1]) >= 9000000 && Number(extMatch[2]) >= 5000000) {
+        return true;
+      }
+      if (extMatch && (Number(extMatch[1]) <= 220000 || Number(extMatch[2]) <= 120000)) {
         return true;
       }
     }
@@ -893,7 +896,7 @@
       if (!idMatch) continue;
       const spid = Number(idMatch[1]);
       if (!Number.isInteger(spid) || spid <= 1) continue;
-      const pCount = (block.match(/<a:p\b/g) || []).length;
+      const pCount = /<a:t\b/.test(block) ? (block.match(/<a:p\b/g) || []).length : 0;
       const entry = { spid, tag, pCount };
       allTargets.push(entry);
       if (!isExportChromeShape(block, tag)) {
@@ -903,59 +906,15 @@
     return contentTargets.length ? contentTargets : allTargets;
   }
 
-  function buildExportMotionXml(preset, tgtXml, allocId) {
-    if (preset.motion === 'fly-in') {
-      const id = allocId();
-      return (
-        `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base">` +
-        `<p:cTn id="${id}" dur="${preset.dur}" fill="hold"/>${tgtXml}` +
-        `<p:attrNameLst><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr>` +
-        `<p:tavLst><p:tav tm="0"><p:val><p:strVal val="1+#ppt_h/2"/></p:val></p:tav>` +
-        `<p:tav tm="100000"><p:val><p:strVal val="#ppt_y"/></p:val></p:tav></p:tavLst></p:anim>`
-      );
-    }
-    if (preset.motion === 'zoom-in') {
-      const wId = allocId();
-      const hId = allocId();
-      return (
-        `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base">` +
-        `<p:cTn id="${wId}" dur="${preset.dur}" fill="hold"/>${tgtXml}` +
-        `<p:attrNameLst><p:attrName>ppt_w</p:attrName></p:attrNameLst></p:cBhvr>` +
-        `<p:tavLst><p:tav tm="0"><p:val><p:strVal val="0.25*#ppt_w"/></p:val></p:tav>` +
-        `<p:tav tm="100000"><p:val><p:strVal val="#ppt_w"/></p:val></p:tav></p:tavLst></p:anim>` +
-        `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base">` +
-        `<p:cTn id="${hId}" dur="${preset.dur}" fill="hold"/>${tgtXml}` +
-        `<p:attrNameLst><p:attrName>ppt_h</p:attrName></p:attrNameLst></p:cBhvr>` +
-        `<p:tavLst><p:tav tm="0"><p:val><p:strVal val="0.25*#ppt_h"/></p:val></p:tav>` +
-        `<p:tav tm="100000"><p:val><p:strVal val="#ppt_h"/></p:val></p:tav></p:tavLst></p:anim>`
-      );
-    }
-    if (preset.motion === 'bounce') {
-      const id = allocId();
-      return (
-        `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base">` +
-        `<p:cTn id="${id}" dur="${preset.dur}" fill="hold"/>${tgtXml}` +
-        `<p:attrNameLst><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr>` +
-        `<p:tavLst><p:tav tm="0"><p:val><p:strVal val="#ppt_y-0.14"/></p:val></p:tav>` +
-        `<p:tav tm="45000"><p:val><p:strVal val="#ppt_y"/></p:val></p:tav>` +
-        `<p:tav tm="72000"><p:val><p:strVal val="#ppt_y-0.05"/></p:val></p:tav>` +
-        `<p:tav tm="100000"><p:val><p:strVal val="#ppt_y"/></p:val></p:tav></p:tavLst></p:anim>`
-      );
-    }
-    return '';
-  }
-
   function buildExportEffectParXml(preset, tgtXml, nodeType, delayMs, allocId) {
     const effId = allocId();
     const setId = allocId();
     const animId = allocId();
-    const motionXml = buildExportMotionXml(preset, tgtXml, allocId);
     return (
       `<p:par><p:cTn id="${effId}" presetID="${preset.presetID}" presetClass="entr" presetSubtype="${preset.presetSubtype}" fill="hold" grpId="0" nodeType="${nodeType}">` +
       `<p:stCondLst><p:cond delay="${delayMs}"/></p:stCondLst><p:childTnLst>` +
-      `<p:set><p:cBhvr><p:cTn id="${setId}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>${tgtXml}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>` +
-      `<p:animEffect transition="in" filter="${preset.filter}"><p:cBhvr><p:cTn id="${animId}" dur="${preset.dur}"/>${tgtXml}</p:cBhvr></p:animEffect>` +
-      motionXml +
+      `<p:set><p:cBhvr><p:cTn id="${setId}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn><p:tgtEl>${tgtXml}</p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>` +
+      `<p:animEffect transition="in" filter="${preset.filter}"><p:cBhvr><p:cTn id="${animId}" dur="${preset.dur}"/><p:tgtEl>${tgtXml}</p:tgtEl></p:cBhvr></p:animEffect>` +
       `</p:childTnLst></p:cTn></p:par>`
     );
   }
@@ -969,8 +928,10 @@
     if (!targets.length) return null;
 
     const isStagger = staggerBullets || normalized === 'stagger-bullets';
-    let nextCtnId = 3;
+    let nextCtnId = 1;
     const allocId = () => nextCtnId++;
+    const tmRootId = allocId();
+    const mainSeqId = allocId();
     const mainSeqPars = [];
     const bldEntries = [];
 
@@ -978,7 +939,7 @@
       for (const target of targets) {
         const useParagraphStagger = target.tag === 'p:sp' && target.pCount > 1;
         if (useParagraphStagger) {
-          bldEntries.push(`<p:bldP spid="${target.spid}" grpId="0" build="byParagraph"/>`);
+          bldEntries.push(`<p:bldP spid="${target.spid}" grpId="0" build="p" bldLvl="1"/>`);
           for (let pIdx = 0; pIdx < target.pCount; pIdx++) {
             const outerId = allocId();
             const wrapId = allocId();
@@ -991,7 +952,9 @@
             );
           }
         } else {
-          bldEntries.push(`<p:bldP spid="${target.spid}" grpId="0"/>`);
+          if (target.tag === 'p:sp' && target.pCount > 0) {
+            bldEntries.push(`<p:bldP spid="${target.spid}" grpId="0"/>`);
+          }
           const outerId = allocId();
           const wrapId = allocId();
           const tgtXml = `<p:spTgt spid="${target.spid}"/>`;
@@ -1008,7 +971,9 @@
       const wrapId = allocId();
       const effectPars = [];
       targets.forEach((target, idx) => {
-        bldEntries.push(`<p:bldP spid="${target.spid}" grpId="0"/>`);
+        if (target.tag === 'p:sp' && target.pCount > 0) {
+          bldEntries.push(`<p:bldP spid="${target.spid}" grpId="0"/>`);
+        }
         const tgtXml = `<p:spTgt spid="${target.spid}"/>`;
         const nodeType = idx === 0 ? 'clickEffect' : 'withEffect';
         const delayMs = idx === 0 ? 0 : Math.min(480, idx * 80);
@@ -1021,13 +986,23 @@
       );
     }
 
+    const bldLstXml = bldEntries.length ? `<p:bldLst>${bldEntries.join('')}</p:bldLst>` : '';
     return (
-      `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>` +
-      `<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${mainSeqPars.join('')}</p:childTnLst></p:cTn>` +
+      `<p:timing><p:tnLst><p:par><p:cTn id="${tmRootId}" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>` +
+      `<p:seq concurrent="1" nextAc="seek"><p:cTn id="${mainSeqId}" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${mainSeqPars.join('')}</p:childTnLst></p:cTn>` +
       `<p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst>` +
       `<p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst>` +
-      `</p:seq></p:childTnLst></p:cTn></p:par></p:tnLst><p:bldLst>${bldEntries.join('')}</p:bldLst></p:timing>`
+      `</p:seq></p:childTnLst></p:cTn></p:par></p:tnLst>${bldLstXml}</p:timing>`
     );
+  }
+
+  function insertSlideNodeSchemaOrder(xml, snippet) {
+    if (!snippet) return xml;
+    const extMatch = xml.match(/<p:extLst\b/);
+    if (extMatch && extMatch.index !== undefined) {
+      return xml.slice(0, extMatch.index) + snippet + xml.slice(extMatch.index);
+    }
+    return xml.replace('</p:sld>', `${snippet}</p:sld>`);
   }
 
   async function postProcessPptxBlob(blob, slideSpecs) {
@@ -1044,11 +1019,11 @@
       let xml = await entry.async('string');
       const transXml = getExportTransitionXml(spec);
       if (transXml && !xml.includes('<p:transition')) {
-        xml = xml.replace('</p:sld>', `${transXml}</p:sld>`);
+        xml = insertSlideNodeSchemaOrder(xml, transXml);
       }
       const timingXml = buildExportTimingXml(xml, spec.animation, spec.staggerBullets);
       if (timingXml && !xml.includes('<p:timing')) {
-        xml = xml.replace('</p:sld>', `${timingXml}</p:sld>`);
+        xml = insertSlideNodeSchemaOrder(xml, timingXml);
       }
       zip.file(slidePath, xml);
     }

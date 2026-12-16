@@ -744,12 +744,12 @@ function getTransitionXml(transitionName) {
 }
 
 const ANIMATION_PRESET_MAP = {
-  'fade-in': { presetID: 10, presetSubtype: 0, filter: 'fade', dur: 500, motion: null },
-  'fly-in': { presetID: 2, presetSubtype: 4, filter: 'fade', dur: 550, motion: 'fly-in' },
-  'zoom-in': { presetID: 23, presetSubtype: 0, filter: 'dissolve', dur: 520, motion: 'zoom-in' },
-  wipe: { presetID: 22, presetSubtype: 8, filter: 'wipe(right)', dur: 520, motion: null },
-  bounce: { presetID: 26, presetSubtype: 0, filter: 'plus(out)', dur: 650, motion: 'bounce' },
-  'stagger-bullets': { presetID: 10, presetSubtype: 0, filter: 'fade', dur: 450, motion: null }
+  'fade-in': { presetID: 10, presetSubtype: 0, filter: 'fade', dur: 500 },
+  'fly-in': { presetID: 22, presetSubtype: 4, filter: 'wipe(up)', dur: 550 },
+  'zoom-in': { presetID: 16, presetSubtype: 16, filter: 'box(out)', dur: 520 },
+  wipe: { presetID: 22, presetSubtype: 8, filter: 'wipe(right)', dur: 520 },
+  bounce: { presetID: 18, presetSubtype: 0, filter: 'plus(out)', dur: 620 },
+  'stagger-bullets': { presetID: 10, presetSubtype: 0, filter: 'fade', dur: 450 }
 };
 
 function isSlideChromeShape(block, tag) {
@@ -759,7 +759,10 @@ function isSlideChromeShape(block, tag) {
   if (!/<a:t\b/.test(block)) {
     const offZero = /<a:off\b[^>]*x="0"[^>]*y="0"/.test(block);
     const extMatch = block.match(/<a:ext\b[^>]*cx="(\d+)"[^>]*cy="(\d+)"/);
-    if (offZero && extMatch && (Number(extMatch[1]) <= 220000 || Number(extMatch[2]) <= 120000)) {
+    if (extMatch && (Number(extMatch[1]) >= 9000000 && Number(extMatch[2]) >= 5000000)) {
+      return true;
+    }
+    if (extMatch && (Number(extMatch[1]) <= 220000 || Number(extMatch[2]) <= 120000)) {
       return true;
     }
   }
@@ -781,7 +784,7 @@ function extractAnimatableSlideTargets(slideXml) {
     if (!idMatch) continue;
     const spid = Number(idMatch[1]);
     if (!Number.isInteger(spid) || spid <= 1) continue;
-    const pCount = (block.match(/<a:p\b/g) || []).length;
+    const pCount = /<a:t\b/.test(block) ? (block.match(/<a:p\b/g) || []).length : 0;
     const entry = { spid, tag, pCount };
     allTargets.push(entry);
     if (!isSlideChromeShape(block, tag)) {
@@ -791,59 +794,15 @@ function extractAnimatableSlideTargets(slideXml) {
   return contentTargets.length ? contentTargets : allTargets;
 }
 
-function buildMotionBehaviorXml(preset, tgtXml, allocId) {
-  if (preset.motion === 'fly-in') {
-    const id = allocId();
-    return (
-      `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base">` +
-      `<p:cTn id="${id}" dur="${preset.dur}" fill="hold"/>${tgtXml}` +
-      `<p:attrNameLst><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr>` +
-      `<p:tavLst><p:tav tm="0"><p:val><p:strVal val="1+#ppt_h/2"/></p:val></p:tav>` +
-      `<p:tav tm="100000"><p:val><p:strVal val="#ppt_y"/></p:val></p:tav></p:tavLst></p:anim>`
-    );
-  }
-  if (preset.motion === 'zoom-in') {
-    const wId = allocId();
-    const hId = allocId();
-    return (
-      `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base">` +
-      `<p:cTn id="${wId}" dur="${preset.dur}" fill="hold"/>${tgtXml}` +
-      `<p:attrNameLst><p:attrName>ppt_w</p:attrName></p:attrNameLst></p:cBhvr>` +
-      `<p:tavLst><p:tav tm="0"><p:val><p:strVal val="0.25*#ppt_w"/></p:val></p:tav>` +
-      `<p:tav tm="100000"><p:val><p:strVal val="#ppt_w"/></p:val></p:tav></p:tavLst></p:anim>` +
-      `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base">` +
-      `<p:cTn id="${hId}" dur="${preset.dur}" fill="hold"/>${tgtXml}` +
-      `<p:attrNameLst><p:attrName>ppt_h</p:attrName></p:attrNameLst></p:cBhvr>` +
-      `<p:tavLst><p:tav tm="0"><p:val><p:strVal val="0.25*#ppt_h"/></p:val></p:tav>` +
-      `<p:tav tm="100000"><p:val><p:strVal val="#ppt_h"/></p:val></p:tav></p:tavLst></p:anim>`
-    );
-  }
-  if (preset.motion === 'bounce') {
-    const id = allocId();
-    return (
-      `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base">` +
-      `<p:cTn id="${id}" dur="${preset.dur}" fill="hold"/>${tgtXml}` +
-      `<p:attrNameLst><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr>` +
-      `<p:tavLst><p:tav tm="0"><p:val><p:strVal val="#ppt_y-0.14"/></p:val></p:tav>` +
-      `<p:tav tm="45000"><p:val><p:strVal val="#ppt_y"/></p:val></p:tav>` +
-      `<p:tav tm="72000"><p:val><p:strVal val="#ppt_y-0.05"/></p:val></p:tav>` +
-      `<p:tav tm="100000"><p:val><p:strVal val="#ppt_y"/></p:val></p:tav></p:tavLst></p:anim>`
-    );
-  }
-  return '';
-}
-
 function buildEffectParXml(preset, tgtXml, nodeType, delayMs, allocId) {
   const effId = allocId();
   const setId = allocId();
   const animId = allocId();
-  const motionXml = buildMotionBehaviorXml(preset, tgtXml, allocId);
   return (
     `<p:par><p:cTn id="${effId}" presetID="${preset.presetID}" presetClass="entr" presetSubtype="${preset.presetSubtype}" fill="hold" grpId="0" nodeType="${nodeType}">` +
     `<p:stCondLst><p:cond delay="${delayMs}"/></p:stCondLst><p:childTnLst>` +
-    `<p:set><p:cBhvr><p:cTn id="${setId}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>${tgtXml}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>` +
-    `<p:animEffect transition="in" filter="${preset.filter}"><p:cBhvr><p:cTn id="${animId}" dur="${preset.dur}"/>${tgtXml}</p:cBhvr></p:animEffect>` +
-    motionXml +
+    `<p:set><p:cBhvr><p:cTn id="${setId}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn><p:tgtEl>${tgtXml}</p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>` +
+    `<p:animEffect transition="in" filter="${preset.filter}"><p:cBhvr><p:cTn id="${animId}" dur="${preset.dur}"/><p:tgtEl>${tgtXml}</p:tgtEl></p:cBhvr></p:animEffect>` +
     `</p:childTnLst></p:cTn></p:par>`
   );
 }
@@ -856,8 +815,10 @@ function getTimingXmlForSlide(slideXml, animationName) {
   if (!targets.length) return null;
 
   const isStagger = animationName === 'stagger-bullets';
-  let nextCtnId = 3;
+  let nextCtnId = 1;
   const allocId = () => nextCtnId++;
+  const tmRootId = allocId();
+  const mainSeqId = allocId();
   const mainSeqPars = [];
   const bldEntries = [];
 
@@ -865,7 +826,7 @@ function getTimingXmlForSlide(slideXml, animationName) {
     for (const target of targets) {
       const useParagraphStagger = target.tag === 'p:sp' && target.pCount > 1;
       if (useParagraphStagger) {
-        bldEntries.push(`<p:bldP spid="${target.spid}" grpId="0" build="byParagraph"/>`);
+        bldEntries.push(`<p:bldP spid="${target.spid}" grpId="0" build="p" bldLvl="1"/>`);
         for (let pIdx = 0; pIdx < target.pCount; pIdx++) {
           const outerId = allocId();
           const wrapId = allocId();
@@ -878,7 +839,9 @@ function getTimingXmlForSlide(slideXml, animationName) {
           );
         }
       } else {
-        bldEntries.push(`<p:bldP spid="${target.spid}" grpId="0"/>`);
+        if (target.tag === 'p:sp' && target.pCount > 0) {
+          bldEntries.push(`<p:bldP spid="${target.spid}" grpId="0"/>`);
+        }
         const outerId = allocId();
         const wrapId = allocId();
         const tgtXml = `<p:spTgt spid="${target.spid}"/>`;
@@ -895,7 +858,9 @@ function getTimingXmlForSlide(slideXml, animationName) {
     const wrapId = allocId();
     const effectPars = [];
     targets.forEach((target, idx) => {
-      bldEntries.push(`<p:bldP spid="${target.spid}" grpId="0"/>`);
+      if (target.tag === 'p:sp' && target.pCount > 0) {
+        bldEntries.push(`<p:bldP spid="${target.spid}" grpId="0"/>`);
+      }
       const tgtXml = `<p:spTgt spid="${target.spid}"/>`;
       const nodeType = idx === 0 ? 'clickEffect' : 'withEffect';
       const delayMs = idx === 0 ? 0 : Math.min(480, idx * 80);
@@ -908,13 +873,23 @@ function getTimingXmlForSlide(slideXml, animationName) {
     );
   }
 
+  const bldLstXml = bldEntries.length ? `<p:bldLst>${bldEntries.join('')}</p:bldLst>` : '';
   return (
-    `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>` +
-    `<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${mainSeqPars.join('')}</p:childTnLst></p:cTn>` +
+    `<p:timing><p:tnLst><p:par><p:cTn id="${tmRootId}" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>` +
+    `<p:seq concurrent="1" nextAc="seek"><p:cTn id="${mainSeqId}" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${mainSeqPars.join('')}</p:childTnLst></p:cTn>` +
     `<p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst>` +
     `<p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst>` +
-    `</p:seq></p:childTnLst></p:cTn></p:par></p:tnLst><p:bldLst>${bldEntries.join('')}</p:bldLst></p:timing>`
+    `</p:seq></p:childTnLst></p:cTn></p:par></p:tnLst>${bldLstXml}</p:timing>`
   );
+}
+
+function insertIntoSlideSchemaOrder(xml, snippet) {
+  if (!snippet) return xml;
+  const extMatch = xml.match(/<p:extLst\b/);
+  if (extMatch && extMatch.index !== undefined) {
+    return xml.slice(0, extMatch.index) + snippet + xml.slice(extMatch.index);
+  }
+  return xml.replace('</p:sld>', `${snippet}</p:sld>`);
 }
 
 function fitImageToBox(imgW, imgH, box) {
@@ -1204,6 +1179,7 @@ function addSlideChart(slide, presentation, chartSpec, box, theme, tracker, warn
 function collectSlideTexts(slideInput, bullets, leftCol, rightCol) {
   const texts = [
     slideInput.title ?? '',
+    slideInput.subtitle ?? '',
     ...bullets,
     ...leftCol,
     ...rightCol,
@@ -1401,8 +1377,26 @@ export async function buildPowerPointDetailed({
         fill: { color: resolvedTheme.accent },
         line: { color: resolvedTheme.accent, transparency: 100 }
       });
+      const subStr = String(s.subtitle || '').trim();
+      if (subStr) {
+        trackScripts(subStr, scripts);
+        const { font: subFont } = resolveFontForText(subStr, 'Aptos');
+        slide.addText(subStr, {
+          x: 1.0,
+          y: 3.55,
+          w: 10.9,
+          h: 0.9,
+          fontFace: subFont,
+          fontSize: 21,
+          color: resolvedTheme.text,
+          align: 'left',
+          valign: 'top',
+          margin: 0.04,
+          fit: 'shrink'
+        });
+      }
       if (s.bullets.length) {
-        addBulletsText(slide, s.bullets, { x: 1.0, y: 3.6, w: 10.9, h: 2.4 }, resolvedTheme, 20, scripts);
+        addBulletsText(slide, s.bullets, { x: 1.0, y: subStr ? 4.55 : 3.6, w: 10.9, h: subStr ? 2.1 : 2.4 }, resolvedTheme, 20, scripts);
       }
     } else if (layout === 'two-column') {
       addSlideTitle(slide, s.title, { x: 0.85, y: 0.52, w: 11.6, h: 0.82 }, resolvedTheme, 26, 'left', scripts);
@@ -1623,11 +1617,11 @@ export async function buildPowerPointDetailed({
       let xml = await entry.async('string');
       const transXml = getTransitionXml(slideTransitions[i]);
       if (transXml && !xml.includes('<p:transition')) {
-        xml = xml.replace('</p:sld>', `${transXml}</p:sld>`);
+        xml = insertIntoSlideSchemaOrder(xml, transXml);
       }
       const timingXml = getTimingXmlForSlide(xml, slideAnimations[i]);
       if (timingXml && !xml.includes('<p:timing')) {
-        xml = xml.replace('</p:sld>', `${timingXml}</p:sld>`);
+        xml = insertIntoSlideSchemaOrder(xml, timingXml);
       }
       zip.file(slidePath, xml);
     }
@@ -1733,11 +1727,11 @@ export async function parsePptxBuffer(buffer) {
 
     let parsedAnimation = 'none';
     if (slideXml.includes('<p:timing')) {
-      if (slideXml.includes('build="byParagraph"') || slideXml.includes('build="byLevel"')) parsedAnimation = 'stagger-bullets';
-      else if (slideXml.includes('presetID="2"') || slideXml.includes('filter="wipe(up)"')) parsedAnimation = 'fly-in';
-      else if (slideXml.includes('presetID="23"') || slideXml.includes('filter="dissolve"')) parsedAnimation = 'zoom-in';
-      else if (slideXml.includes('presetID="22"') || slideXml.includes('filter="wipe(right)"')) parsedAnimation = 'wipe';
-      else if (slideXml.includes('presetID="26"') || slideXml.includes('filter="plus(out)"')) parsedAnimation = 'bounce';
+      if (slideXml.includes('build="p"') || slideXml.includes('build="byParagraph"') || slideXml.includes('build="byLevel"')) parsedAnimation = 'stagger-bullets';
+      else if (slideXml.includes('filter="wipe(up)"') || (slideXml.includes('presetID="22"') && slideXml.includes('presetSubtype="4"'))) parsedAnimation = 'fly-in';
+      else if (slideXml.includes('filter="box(out)"') || slideXml.includes('presetID="16"')) parsedAnimation = 'zoom-in';
+      else if (slideXml.includes('filter="wipe(right)"') || slideXml.includes('presetID="22"')) parsedAnimation = 'wipe';
+      else if (slideXml.includes('filter="plus(out)"') || slideXml.includes('presetID="18"')) parsedAnimation = 'bounce';
       else parsedAnimation = 'fade-in';
     }
 
