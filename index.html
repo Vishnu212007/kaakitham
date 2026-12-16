@@ -3495,9 +3495,22 @@
             });
             flushList();
             flushPara();
-            pageHtml = blocks.join('') || `<p>Scanned PDF Page ${i}</p>`;
-          } else {
-            pageHtml = `<p>Scanned PDF Page ${i}</p>`;
+            pageHtml = blocks.join('') || '';
+          }
+          if (!pageHtml) {
+            try {
+              const vp = page.getViewport({ scale: 1.5 });
+              const c = document.createElement('canvas');
+              c.width = Math.max(1, Math.round(vp.width));
+              c.height = Math.max(1, Math.round(vp.height));
+              const ctx = c.getContext('2d');
+              if (ctx) {
+                await page.render({ canvasContext: ctx, viewport: vp }).promise;
+                const imgUrl = c.toDataURL('image/jpeg', 0.88);
+                pageHtml = `<img src="${imgUrl}" alt="PDF Page ${i}" style="width:100%;height:auto;display:block;border-radius:4px;" />`;
+              }
+            } catch (_) {}
+            if (!pageHtml) pageHtml = `<p>Scanned PDF Page ${i}</p>`;
           }
           extracted.push({
             html: pageHtml,
