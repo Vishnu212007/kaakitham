@@ -2339,8 +2339,10 @@
     });
     const sizeDown = makeButton('A−', 'mswFontSmaller', 'Decrease font size');
     const sizeUp = makeButton('A+', 'mswFontLarger', 'Increase font size');
+    const smallCapsBtn = makeButton('SmCaps', 'mswSmallCaps', 'Toggle Small Caps font style', 'msw-word-only');
     const applyDocFontBtn = makeButton('Doc Font', 'mswApplyFontDoc', 'Apply selected font as the whole document default font (e.g. Times New Roman)', 'msw-word-only');
-    fontGroup.append(fontSize, sizeList, sizeDown, sizeUp, applyDocFontBtn);
+    if ($('fontFamilySelect')) fontGroup.append($('fontFamilySelect'));
+    fontGroup.append(fontSize, sizeList, sizeDown, sizeUp, smallCapsBtn, applyDocFontBtn);
 
     const scriptGroup = group(home, 'Script');
     scriptGroup.append(
@@ -2555,13 +2557,20 @@
     docFontSel.innerHTML = [
       '<option value="auto">Doc Font: Auto</option>',
       '<option value="Times New Roman, Tinos, Georgia, serif">Times New Roman</option>',
-      '<option value="Calibri, Inter, sans-serif">Calibri</option>',
-      '<option value="Arial, Helvetica, sans-serif">Arial</option>',
+      '<option value="Book Antiqua, Palatino Linotype, Palatino, Georgia, serif">Book Antiqua</option>',
+      '<option value="Baskerville, Libre Baskerville, Georgia, serif">Baskerville</option>',
       '<option value="Cambria, Georgia, serif">Cambria</option>',
       '<option value="Georgia, serif">Georgia</option>',
       '<option value="Garamond, Noto Serif, serif">Garamond</option>',
+      '<option value="Lora, Noto Serif, Georgia, serif">Lora</option>',
+      '<option value="Merriweather, Georgia, serif">Merriweather</option>',
+      '<option value="Century Schoolbook, Noto Serif, Georgia, serif">Century Schoolbook</option>',
+      '<option value="Calibri, Inter, sans-serif">Calibri</option>',
+      '<option value="Arial, Helvetica, sans-serif">Arial</option>',
       '<option value="Inter, sans-serif">Inter</option>',
       '<option value="Verdana, sans-serif">Verdana</option>',
+      '<option value="Tahoma, Geneva, sans-serif">Tahoma</option>',
+      '<option value="Trebuchet MS, Helvetica, sans-serif">Trebuchet MS</option>',
       '<option value="Courier New, JetBrains Mono, monospace">Courier New</option>'
     ].join('');
     paperGroup.append(pageSizeSel, orientSel, docFontSel);
@@ -2824,6 +2833,36 @@
         event.target.blur();
       }
     });
+    if ($('mswSmallCaps')) {
+      $('mswSmallCaps').addEventListener('mousedown', event => event.preventDefault());
+      $('mswSmallCaps').addEventListener('click', () => {
+        const range = getEditorRange(false);
+        const host = activeEditable();
+        if (!range || !host) return notify('Open a document page first');
+        if (!range.collapsed) {
+          const frag = range.extractContents();
+          const span = document.createElement('span');
+          span.style.fontVariant = 'small-caps';
+          span.appendChild(frag);
+          range.insertNode(span);
+          const nextRange = document.createRange();
+          nextRange.selectNodeContents(span);
+          const sel = window.getSelection();
+          if (sel) { sel.removeAllRanges(); sel.addRange(nextRange); }
+          dispatchEditorInput(host);
+          notify('Small Caps applied');
+          return;
+        }
+        const anchorEl = range.startContainer.nodeType === Node.ELEMENT_NODE ? range.startContainer : range.startContainer.parentElement;
+        const block = anchorEl && anchorEl.closest('p,h1,h2,h3,h4,h5,h6,li,blockquote');
+        if (block && host.contains(block)) {
+          const next = block.style.fontVariant === 'small-caps' ? '' : 'small-caps';
+          block.style.fontVariant = next;
+          dispatchEditorInput(host);
+          notify(next ? 'Small Caps enabled' : 'Small Caps removed');
+        }
+      });
+    }
     if ($('mswApplyFontDoc')) {
       $('mswApplyFontDoc').addEventListener('click', () => {
         const famSel = $('fontFamilySelect');

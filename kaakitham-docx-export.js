@@ -9,6 +9,7 @@
   const CODE_FONT = 'Courier New';
   const WORD_STYLE_PRESET_MAP = {
     'clean-report': { font: 'Calibri', h1Color: '312E81', h2Color: '4338CA', justifyParagraphs: false },
+    'classic-letter': { font: 'Times New Roman', h1Color: '0F172A', h2Color: '1E293B', justifyParagraphs: false },
     'academic-ieee': { font: 'Times New Roman', h1Color: '0F172A', h2Color: '1E293B', justifyParagraphs: true },
     'executive-memo': { font: 'Segoe UI', h1Color: '0F766E', h2Color: '0F766E', justifyParagraphs: false }
   };
@@ -454,6 +455,7 @@
           if (Number.isFinite(value) && value > 0) next.fontSizePt = fontSize[2].toLowerCase() === 'px' ? value * 0.75 : value;
         }
         if (curr.style.fontFamily) next.font = curr.style.fontFamily.replace(/["']/g, '').split(',')[0].trim();
+        if (curr.style.fontVariant === 'small-caps') next.smallCaps = true;
         if (curr.style.letterSpacing && curr.style.letterSpacing !== 'normal') {
           const lsMatch = String(curr.style.letterSpacing).match(/^(-?[\d.]+)\s*(pt|px|em)$/i);
           if (lsMatch) {
@@ -597,6 +599,7 @@
         bold: sp.bold || !!def.bold,
         italics: sp.italics || !!def.italics,
         strike: sp.strike || false,
+        smallCaps: !!sp.smallCaps,
         superScript: !!sp.superscript,
         subScript: !!sp.subscript
       };

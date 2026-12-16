@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Serif:ital,wght@0,400;0,700;1,400;1,700&family=Plus+Jakarta+Sans:wght@600;700;800&family=Tinos:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Lora:ital,wght@0,400;0,700;1,400;1,700&family=Merriweather:ital,wght@0,400;0,700;1,400;1,700&family=Noto+Serif:ital,wght@0,400;0,700;1,400;1,700&family=Plus+Jakarta+Sans:wght@600;700;800&family=Tinos:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet" />
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1746,18 +1746,25 @@
       <option value="BLOCKQUOTE">Quote</option>
       <option value="PRE">Code Block</option>
     </select>
-    <select class="ribbon-select" id="fontFamilySelect" onchange="execCmd('fontName', this.value)" title="Font Family / Letter Type">
-      <option value="Times New Roman, Tinos, Georgia, serif">Times New Roman</option>
-      <option value="Calibri, Inter, sans-serif">Calibri</option>
-      <option value="Arial, Helvetica, sans-serif">Arial</option>
-      <option value="Cambria, Georgia, serif">Cambria</option>
-      <option value="Georgia, serif">Georgia</option>
-      <option value="Garamond, Noto Serif, serif">Garamond</option>
-      <option value="Inter, sans-serif" selected>Inter</option>
-      <option value="Plus Jakarta Sans, sans-serif">Jakarta Sans</option>
-      <option value="Verdana, sans-serif">Verdana</option>
-      <option value="Courier New, JetBrains Mono, monospace">Courier New</option>
-      <option value="JetBrains Mono, monospace">JetBrains Mono</option>
+    <select class="ribbon-select" id="fontFamilySelect" onchange="applyLetterType(this.value)" title="Font Family / Letter Style">
+      <option value="Times New Roman, Tinos, Georgia, serif" style="font-family:'Times New Roman',Tinos,serif;">Times New Roman</option>
+      <option value="Book Antiqua, Palatino Linotype, Palatino, Georgia, serif" style="font-family:'Book Antiqua',Palatino,serif;">Book Antiqua</option>
+      <option value="Baskerville, Libre Baskerville, Georgia, serif" style="font-family:Baskerville,'Libre Baskerville',serif;">Baskerville</option>
+      <option value="Cambria, Georgia, serif" style="font-family:Cambria,Georgia,serif;">Cambria</option>
+      <option value="Georgia, serif" style="font-family:Georgia,serif;">Georgia</option>
+      <option value="Garamond, Noto Serif, serif" style="font-family:Garamond,'Noto Serif',serif;">Garamond</option>
+      <option value="Lora, Noto Serif, Georgia, serif" style="font-family:Lora,'Noto Serif',serif;">Lora</option>
+      <option value="Merriweather, Georgia, serif" style="font-family:Merriweather,Georgia,serif;">Merriweather</option>
+      <option value="Century Schoolbook, Noto Serif, Georgia, serif" style="font-family:'Century Schoolbook','Noto Serif',serif;">Century Schoolbook</option>
+      <option value="Calibri, Inter, sans-serif" style="font-family:Calibri,Inter,sans-serif;">Calibri</option>
+      <option value="Arial, Helvetica, sans-serif" style="font-family:Arial,sans-serif;">Arial</option>
+      <option value="Inter, sans-serif" selected style="font-family:Inter,sans-serif;">Inter</option>
+      <option value="Plus Jakarta Sans, sans-serif" style="font-family:'Plus Jakarta Sans',sans-serif;">Jakarta Sans</option>
+      <option value="Verdana, sans-serif" style="font-family:Verdana,sans-serif;">Verdana</option>
+      <option value="Tahoma, Geneva, sans-serif" style="font-family:Tahoma,sans-serif;">Tahoma</option>
+      <option value="Trebuchet MS, Helvetica, sans-serif" style="font-family:'Trebuchet MS',sans-serif;">Trebuchet MS</option>
+      <option value="Courier New, JetBrains Mono, monospace" style="font-family:'Courier New',monospace;">Courier New</option>
+      <option value="JetBrains Mono, monospace" style="font-family:'JetBrains Mono',monospace;">JetBrains Mono</option>
     </select>
     <select class="ribbon-select" id="fontSizeSelect" onchange="execCmd('fontSize', this.value)" title="Font Size">
       <option value="3">14px</option>
@@ -2857,6 +2864,36 @@
         updateRibbonActiveStates();
       }
     });
+
+    function applyLetterType(fontVal) {
+      if (viewMode !== 'editor' || pages.length === 0 || !fontVal) return;
+      restoreSavedSelection();
+      const sel = window.getSelection();
+      const hasRange = sel && sel.rangeCount > 0 && !sel.isCollapsed;
+      if (hasRange) {
+        execCmd('fontName', fontVal);
+        return;
+      }
+      if (sel && sel.rangeCount > 0) {
+        const node = sel.anchorNode;
+        const el = node ? (node.nodeType === 3 ? node.parentElement : node) : null;
+        const host = el && el.closest('#pagesWrapper .page-editable');
+        const block = el && el.closest('p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,div.kt-callout');
+        if (block && host && host.contains(block)) {
+          block.style.fontFamily = fontVal;
+          block.querySelectorAll('font[face], span[style*="font-family"]').forEach(child => {
+            if (child.tagName === 'FONT') child.removeAttribute('face');
+            if (child.style) child.style.fontFamily = '';
+          });
+        }
+      }
+      try { document.execCommand('fontName', false, fontVal); } catch (_) {}
+      syncAllEditablesToState();
+      updateRibbonActiveStates();
+      pushHistorySnapshot();
+      scheduleAutosave();
+    }
+    window.applyLetterType = applyLetterType;
 
     function execCmd(cmd, val = null) {
       if (viewMode !== 'editor' || pages.length === 0) return;

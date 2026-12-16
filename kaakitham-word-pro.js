@@ -61,6 +61,9 @@
     'body[data-word-style-preset="executive-memo"] .doc-page:not(.ppt-slide) .page-editable{font-family:"Segoe UI",Inter,"Noto Sans Tamil","Noto Sans Devanagari",system-ui,sans-serif;line-height:1.55;color:#1e293b;}',
     'body[data-word-style-preset="executive-memo"] .doc-page:not(.ppt-slide) .page-editable h1{color:#0f766e;border-left:4px solid #0d9488;padding-left:10px;}',
     'body[data-word-style-preset="executive-memo"] .doc-page:not(.ppt-slide) .page-editable h2{color:#0f766e;margin-top:16px;}',
+    'body[data-word-style-preset="classic-letter"] .doc-page:not(.ppt-slide) .page-editable{font-family:"Times New Roman",Tinos,Georgia,serif;font-size:16px;line-height:1.55;color:#111827;}',
+    'body[data-word-style-preset="classic-letter"] .doc-page:not(.ppt-slide) .page-editable h1{font-family:"Times New Roman",Tinos,Georgia,serif;font-size:24px;color:#0f172a;letter-spacing:.01em;}',
+    'body[data-word-style-preset="classic-letter"] .doc-page:not(.ppt-slide) .page-editable h2{font-family:"Times New Roman",Tinos,Georgia,serif;font-size:18px;color:#1e293b;margin-top:14px;}',
     'body[data-word-doc-font] .doc-page:not(.ppt-slide) .page-editable,body[data-word-doc-font] .doc-page:not(.ppt-slide) .page-editable p,body[data-word-doc-font] .doc-page:not(.ppt-slide) .page-editable li,body[data-word-doc-font] .doc-page:not(.ppt-slide) .page-editable h1,body[data-word-doc-font] .doc-page:not(.ppt-slide) .page-editable h2,body[data-word-doc-font] .doc-page:not(.ppt-slide) .page-editable h3{font-family:var(--word-doc-font)!important;}',
     '.kaakitham-toc{border:1px solid var(--border);border-radius:var(--radius-md);padding:16px 20px;margin:0 0 20px;background:var(--bg-subtle);color:var(--text-main);}',
     '.kaakitham-toc h2{margin:0 0 10px;font-size:1.2em;}',
@@ -86,7 +89,7 @@
       '<button class="tool-btn" type="button" id="wordProPageSetup">Page Setup</button>',
       '<button class="tool-btn" type="button" id="wordProToc">Insert TOC</button>',
       '<select class="ribbon-select input-sm" id="wordProStylePreset" title="Document Style Preset" aria-label="Document style preset">',
-      '<option value="clean-report">Style: Clean Report</option><option value="academic-ieee">Style: Academic / IEEE</option><option value="executive-memo">Style: Executive Memo</option></select>'
+      '<option value="clean-report">Style: Clean Report</option><option value="classic-letter">Style: Classic Letter (Times New Roman)</option><option value="academic-ieee">Style: Academic / IEEE</option><option value="executive-memo">Style: Executive Memo</option></select>'
     ].join('');
     ribbon.appendChild(controls);
     $('wordProLineSpacing').addEventListener('change', event => applyLineSpacing(event.target.value));
@@ -103,7 +106,7 @@
 
   const WORD_STYLE_STORAGE_KEY = 'kaakitham_word_style_preset_v1';
   const WORD_DOC_FONT_KEY = 'kaakitham_word_doc_font_v1';
-  const VALID_WORD_STYLE_PRESETS = ['clean-report', 'academic-ieee', 'executive-memo'];
+  const VALID_WORD_STYLE_PRESETS = ['clean-report', 'classic-letter', 'academic-ieee', 'executive-memo'];
 
   function setWordDocFont(fontValue, notifyUser) {
     const val = String(fontValue || '').trim();
@@ -146,8 +149,13 @@
     const sel = $('wordProStylePreset');
     if (sel && sel.value !== normalized) sel.value = normalized;
     if (notifyUser) {
-      const label = normalized === 'academic-ieee' ? 'Academic / IEEE' : (normalized === 'executive-memo' ? 'Executive Memo' : 'Clean Report');
-      showToast(`Document style: ${label}`);
+      const labelMap = {
+        'clean-report': 'Clean Report',
+        'classic-letter': 'Classic Letter (Times New Roman)',
+        'academic-ieee': 'Academic / IEEE',
+        'executive-memo': 'Executive Memo'
+      };
+      showToast(`Document style: ${labelMap[normalized] || 'Clean Report'}`);
     }
     return normalized;
   }
@@ -495,7 +503,7 @@
     '<label class="word-pro-field">Page Size<select class="input-sm" id="wordProPageSize"><option value="A4">A4 (210 × 297 mm)</option><option value="Letter">Letter (8.5 × 11 in)</option><option value="Legal">Legal (8.5 × 14 in)</option><option value="A5">A5 (148 × 210 mm)</option></select></label>',
     '<label class="word-pro-field">Orientation<select class="input-sm" id="wordProOrientation"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>',
     '<label class="word-pro-field">Margins<select class="input-sm" id="wordProPageMargins"><option value="normal">Normal</option><option value="narrow">Narrow</option><option value="wide">Wide</option></select></label>',
-    '<label class="word-pro-field">Document Letter Type (Default Font)<select class="input-sm" id="wordProDocFont"><option value="auto">Auto (Preset Default)</option><option value="Times New Roman, Tinos, Georgia, serif">Times New Roman</option><option value="Calibri, Inter, sans-serif">Calibri</option><option value="Arial, Helvetica, sans-serif">Arial</option><option value="Cambria, Georgia, serif">Cambria</option><option value="Georgia, serif">Georgia</option><option value="Garamond, Noto Serif, serif">Garamond</option><option value="Inter, sans-serif">Inter</option><option value="Verdana, sans-serif">Verdana</option><option value="Courier New, JetBrains Mono, monospace">Courier New</option></select></label>',
+    '<label class="word-pro-field">Document Letter Type (Default Font)<select class="input-sm" id="wordProDocFont"><option value="auto">Auto (Preset Default)</option><option value="Times New Roman, Tinos, Georgia, serif">Times New Roman</option><option value="Book Antiqua, Palatino Linotype, Palatino, Georgia, serif">Book Antiqua</option><option value="Baskerville, Libre Baskerville, Georgia, serif">Baskerville</option><option value="Cambria, Georgia, serif">Cambria</option><option value="Georgia, serif">Georgia</option><option value="Garamond, Noto Serif, serif">Garamond</option><option value="Lora, Noto Serif, Georgia, serif">Lora</option><option value="Merriweather, Georgia, serif">Merriweather</option><option value="Century Schoolbook, Noto Serif, Georgia, serif">Century Schoolbook</option><option value="Calibri, Inter, sans-serif">Calibri</option><option value="Arial, Helvetica, sans-serif">Arial</option><option value="Inter, sans-serif">Inter</option><option value="Verdana, sans-serif">Verdana</option><option value="Tahoma, Geneva, sans-serif">Tahoma</option><option value="Trebuchet MS, Helvetica, sans-serif">Trebuchet MS</option><option value="Courier New, JetBrains Mono, monospace">Courier New</option></select></label>',
     '<p class="word-pro-dialog-note">This applies to all document pages and is included in PDF export. Slide dimensions are unchanged.</p>',
     '<div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn" type="button" id="wordProSetupCancel">Cancel</button>',
     '<button class="btn btn-primary" type="button" id="wordProSetupApply">Apply</button></div></div>'
@@ -532,6 +540,7 @@
         { label: 'Letter Spacing: Expanded (+0.04em)', run: () => setLetterSpacing('0.04em') },
         { label: 'Insert Table of Contents', run: insertTableOfContents },
         { label: 'Document Style: Clean Report', run: () => setWordStylePreset('clean-report', true) },
+        { label: 'Document Style: Classic Letter (Times New Roman)', run: () => setWordStylePreset('classic-letter', true) },
         { label: 'Document Style: Academic / IEEE', run: () => setWordStylePreset('academic-ieee', true) },
         { label: 'Document Style: Executive Memo', run: () => setWordStylePreset('executive-memo', true) }
       ];
