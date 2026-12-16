@@ -2938,7 +2938,8 @@
 
         const card = document.createElement('div');
         const themeCls = p.isSlide ? `slide-theme-${p.theme || 'clean'}` : '';
-        card.className = `doc-page ${p.isSlide ? 'ppt-slide' : ''} ${themeCls} ${idx === activePageIndex ? 'active-page' : ''}`;
+        const importedCls = (!p.isSlide && p.pageSetup && p.pageSetup.importedDocx) ? 'kt-imported-docx' : '';
+        card.className = `doc-page ${p.isSlide ? 'ppt-slide' : ''} ${themeCls} ${importedCls} ${idx === activePageIndex ? 'active-page' : ''}`;
         const pageDimensions = typeof window.getKaakithamPageDimensions === 'function'
           ? window.getKaakithamPageDimensions(p)
           : (p.isSlide ? { width: 960, height: 540 } : { width: 794, height: 1123 });
@@ -2955,6 +2956,11 @@
 
         const editable = document.createElement('div');
         editable.className = 'page-editable';
+        if (!p.isSlide && p.pageSetup && p.pageSetup.importedDocx) {
+          if (p.pageSetup.baseFontCss) editable.style.fontFamily = p.pageSetup.baseFontCss;
+          if (p.pageSetup.baseSizePt) editable.style.fontSize = `${p.pageSetup.baseSizePt}pt`;
+          editable.style.lineHeight = '1.25';
+        }
         editable.contentEditable = 'true';
         editable.innerHTML = p.html;
         editable.addEventListener('focus', () => {
@@ -3568,15 +3574,19 @@
 
       // Measure block heights in an offscreen container matching actual Word page size & margins
       const measurer = document.createElement('div');
-      measurer.style.cssText = `position:fixed;left:-99999px;top:0;width:${sizeDims.width}px;padding:${pads.y}px ${pads.x}px;visibility:hidden;pointer-events:none;box-sizing:border-box;`;
+      measurer.className = 'doc-page' + (meta.importedDocx ? ' kt-imported-docx' : '');
+      measurer.style.cssText = `position:fixed;left:-99999px;top:0;width:${sizeDims.width}px;height:auto;min-height:0;padding:${pads.y}px ${pads.x}px;visibility:hidden;pointer-events:none;box-sizing:border-box;overflow:visible;`;
       const inner = document.createElement('div');
       inner.className = 'page-editable';
+      if (meta.baseFontCss) inner.style.fontFamily = meta.baseFontCss;
+      if (meta.baseSizePt) inner.style.fontSize = `${meta.baseSizePt}pt`;
+      if (meta.importedDocx) inner.style.lineHeight = '1.25';
       inner.innerHTML = html;
       measurer.appendChild(inner);
       document.body.appendChild(measurer);
 
       const resultPages = [];
-      const MAX_HEIGHT = printableH;
+      const MAX_HEIGHT = Math.max(260, printableH - 28);
       let bucket = [];
       let currentHeight = 0;
 
@@ -3605,10 +3615,12 @@
         const maxImgH = Math.max(200, printableH - 36);
         imgs.forEach((img, idx) => {
           const spec = specs[idx] || {};
-          const rawW = (spec.wPx && spec.wPx > 8) ? spec.wPx : (img.naturalWidth || 480);
-          const rawH = (spec.hPx && spec.hPx > 8) ? spec.hPx : (img.naturalHeight || 320);
+          const explicitW = parseFloat(img.style.width || '0') || 0;
+          const aspect = (img.naturalWidth && img.naturalHeight) ? (img.naturalHeight / img.naturalWidth) : 0.65;
+          const rawW = (spec.wPx && spec.wPx > 8) ? spec.wPx : (explicitW > 8 ? explicitW : (img.naturalWidth || 480));
+          const rawH = (spec.hPx && spec.hPx > 8) ? spec.hPx : (explicitW > 8 ? explicitW * aspect : (img.naturalHeight || 320));
           const scale = Math.min(1, printableW / rawW, maxImgH / rawH);
-          const fitW = Math.max(24, Math.round(rawW * scale));
+          const fitW = Math.max(16, Math.round(rawW * scale));
           img.style.width = `${fitW}px`;
           img.style.maxWidth = '100%';
           img.style.height = 'auto';
@@ -3667,11 +3679,16 @@
 
       return resultPages.length ? resultPages : [{ html, isSlide: false, theme: 'clean', drawing: null, boxes: [], pageSetup: { ...pageSetup } }];
     }
+    window.paginateKaakithamDocxHtml = paginateDocxHtml;
 
     async function extractPagesFromFile(file) {
       const name = file.name.toLowerCase();
       if (name.endsWith('.docx')) {
         const buf = await file.arrayBuffer();
+        if (typeof window.extractKaakithamDocxPages === 'function') {
+          const fidelityPages = await window.extractKaakithamDocxPages(buf, file.name);
+          if (Array.isArray(fidelityPages) && fidelityPages.length) return fidelityPages;
+        }
         const docxMeta = await extractDocxLayoutMeta(buf);
         const res = await mammoth.convertToHtml({ arrayBuffer: buf });
         return paginateDocxHtml(res.value, file.name, docxMeta);
@@ -5177,6 +5194,7 @@
   <script src="kaakitham-pdf-pro.js"></script>
   <script src="kaakitham-pptx-export.js"></script>
   <script src="kaakitham-docx-export.js"></script>
+  <script src="kaakitham-docx-import.js"></script>
   <script src="kaakitham-stamps.js"></script>
   <script src="kaakitham-forms.js"></script>
   <script src="kaakitham-annotations.js"></script>

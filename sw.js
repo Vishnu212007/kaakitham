@@ -1,5 +1,5 @@
-const STATIC_CACHE = 'kaakitham-static-v45';
-const RUNTIME_CACHE = 'kaakitham-runtime-v45';
+const STATIC_CACHE = 'kaakitham-static-v47';
+const RUNTIME_CACHE = 'kaakitham-runtime-v47';
 
 const CORE_ASSETS = [
   './',
@@ -13,6 +13,7 @@ const CORE_ASSETS = [
   './kaakitham-pdf-pro.js',
   './kaakitham-pptx-export.js',
   './kaakitham-docx-export.js',
+  './kaakitham-docx-import.js',
   './kaakitham-stamps.js',
   './kaakitham-forms.js',
   './kaakitham-annotations.js',
@@ -90,21 +91,23 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for same-origin workspace assets
+  // Network-first with cache fallback for same-origin workspace assets so updates appear immediately
   if (url.origin === self.location.origin) {
     event.respondWith(
-      caches.match(req).then((cached) => {
-        if (cached) return cached;
-        return fetch(req)
-          .then((res) => {
-            if (res && res.ok) {
-              const copy = res.clone();
-              caches.open(STATIC_CACHE).then((cache) => cache.put(req, copy)).catch(() => {});
-            }
-            return res;
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(STATIC_CACHE).then((cache) => cache.put(req, copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() =>
+          caches.match(req).then((cached) => {
+            if (cached) return cached;
+            return req.mode === 'navigate' ? caches.match('./index.html') : undefined;
           })
-          .catch(() => (req.mode === 'navigate' ? caches.match('./index.html') : undefined));
-      })
+        )
     );
   }
 });
