@@ -47,6 +47,8 @@
     '.kaakitham-stamp-item:hover,.kaakitham-stamp-item:focus-within,.kaakitham-stamp-item.active-overlay{outline:1.5px dashed var(--brand);outline-offset:2px;}',
     '.kaakitham-stamp-badge{width:100%;height:100%;display:flex;align-items:center;justify-content:center;padding:4px 10px;border:3px solid currentColor;box-shadow:inset 0 0 0 1.5px currentColor;border-radius:6px;background:rgba(255,255,255,0.06);font-family:"Plus Jakarta Sans","Inter",sans-serif;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;text-align:center;line-height:1.1;overflow:hidden;word-break:break-word;pointer-events:none;}',
     '.kaakitham-redact-box{width:100%;height:100%;background:#000000;border-radius:2px;pointer-events:none;}',
+    '.kaakitham-whiteout-box{width:100%;height:100%;background:#ffffff;border:1px dashed rgba(148,163,184,0.75);border-radius:2px;pointer-events:none;box-sizing:border-box;}',
+    'body.kaakitham-capturing .kaakitham-whiteout-box{border-color:transparent!important;}',
     '.kaakitham-stamp-del{position:absolute;top:-10px;right:-10px;width:20px;height:20px;border-radius:999px;border:1px solid var(--border-strong);background:var(--bg-surface);color:#ef4444;font-weight:800;font-size:13px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:0;transition:opacity 0.12s ease;box-shadow:var(--shadow-sm);z-index:2;}',
     '.kaakitham-stamp-resize{position:absolute;right:-6px;bottom:-6px;width:13px;height:13px;border-radius:3px;border:1.5px solid #ffffff;background:var(--brand);cursor:nwse-resize;opacity:0;transition:opacity 0.12s ease;box-shadow:var(--shadow-sm);z-index:2;}',
     '.kaakitham-stamp-item:hover .kaakitham-stamp-del,.kaakitham-stamp-item:focus-within .kaakitham-stamp-del,.kaakitham-stamp-item.active-overlay .kaakitham-stamp-del,.kaakitham-stamp-item:hover .kaakitham-stamp-resize,.kaakitham-stamp-item:focus-within .kaakitham-stamp-resize,.kaakitham-stamp-item.active-overlay .kaakitham-stamp-resize{opacity:1;}',
@@ -57,22 +59,24 @@
     '.kaakitham-label{font-size:0.78rem;font-weight:600;color:var(--text-secondary);}',
     'body.kaakitham-capturing .kaakitham-export-hide{display:none!important;}',
     'body.kaakitham-capturing .kaakitham-stamp-item{outline:none!important;}',
-    '@media print{.kaakitham-export-hide{display:none!important;}.kaakitham-stamp-item{outline:none!important;}}'
+    '@media print{.kaakitham-export-hide{display:none!important;}.kaakitham-stamp-item{outline:none!important;}.kaakitham-whiteout-box{border-color:transparent!important;}}'
   ].join('');
   document.head.appendChild(style);
 
   /* =================== RENDERING & INTERACTION =================== */
   function createOverlayElement(pageIdx, itemData, interactive) {
     const isRedact = itemData.kind === 'redact';
+    const isWhiteout = itemData.kind === 'whiteout';
+    const isBox = isRedact || isWhiteout;
     const el = document.createElement('div');
     el.className = 'kaakitham-stamp-item';
     el.dataset.stampId = itemData.id;
-    el.dataset.kind = isRedact ? 'redact' : 'stamp';
+    el.dataset.kind = isWhiteout ? 'whiteout' : (isRedact ? 'redact' : 'stamp');
 
     const left = Math.max(0, Number(itemData.left) || 0);
     const top = Math.max(0, Number(itemData.top) || 0);
-    const width = Math.max(isRedact ? 40 : 80, Number(itemData.width) || (isRedact ? 220 : 190));
-    const height = Math.max(isRedact ? 18 : 34, Number(itemData.height) || (isRedact ? 34 : 54));
+    const width = Math.max(isBox ? 40 : 80, Number(itemData.width) || (isBox ? 220 : 190));
+    const height = Math.max(isBox ? 18 : 34, Number(itemData.height) || (isBox ? 34 : 54));
 
     el.style.left = left + 'px';
     el.style.top = top + 'px';
@@ -80,9 +84,9 @@
     el.style.height = height + 'px';
     if (interactive) el.tabIndex = 0;
 
-    if (isRedact) {
+    if (isBox) {
       const box = document.createElement('div');
-      box.className = 'kaakitham-redact-box';
+      box.className = isWhiteout ? 'kaakitham-whiteout-box' : 'kaakitham-redact-box';
       el.appendChild(box);
     } else {
       const badge = document.createElement('div');
@@ -178,8 +182,8 @@
       const startY = e.clientY;
       const origW = el.offsetWidth;
       const origH = el.offsetHeight;
-      const minW = isRedact ? 40 : 90;
-      const minH = isRedact ? 18 : 34;
+      const minW = isBox ? 40 : 90;
+      const minH = isBox ? 18 : 34;
       const rot = normalizeRotation(pages[pageIdx] && pages[pageIdx].rotation);
       const badge = el.querySelector('.kaakitham-stamp-badge');
       let resized = false;
@@ -272,17 +276,18 @@
     if (typeof showToast === 'function') showToast(`Added "${cleanLabel}" stamp`);
   }
 
-  function addRedactToActivePage() {
+  function addCoverageBox(kind) {
     if (!needDoc()) return;
     const p = pages[activePageIndex];
     if (!p) return;
     if (!Array.isArray(p.stamps)) p.stamps = [];
+    const isWhiteout = kind === 'whiteout';
     const offset = (p.stamps.length % 6) * 20;
     const item = {
       id: makeStampId(),
-      kind: 'redact',
+      kind: isWhiteout ? 'whiteout' : 'redact',
       label: '',
-      color: '#000000',
+      color: isWhiteout ? '#ffffff' : '#000000',
       left: 80 + offset,
       top: 130 + offset,
       width: 220,
@@ -297,8 +302,12 @@
     }
     pushHistorySnapshot();
     scheduleAutosave();
-    if (typeof showToast === 'function') showToast('Added redaction box — drag & resize over text');
+    if (typeof showToast === 'function') {
+      showToast(isWhiteout ? 'Added Whiteout eraser box — drag & resize over text' : 'Added redaction box — drag & resize over text');
+    }
   }
+  function addRedactToActivePage() { addCoverageBox('redact'); }
+  function addWhiteoutToActivePage() { addCoverageBox('whiteout'); }
 
   /* =================== CUSTOM STAMP MODAL =================== */
   function ensureCustomStampModal() {
@@ -483,15 +492,29 @@
       addRedactToActivePage();
     });
 
+    const whiteoutBtn = document.createElement('button');
+    whiteoutBtn.type = 'button';
+    whiteoutBtn.className = 'tool-btn';
+    whiteoutBtn.id = 'whiteoutToolBtn';
+    whiteoutBtn.title = 'Insert Whiteout Eraser Box (cover PDF text cleanly)';
+    whiteoutBtn.setAttribute('onmousedown', 'event.preventDefault()');
+    whiteoutBtn.innerHTML = '<span style="display:inline-block;width:11px;height:9px;background:#ffffff;border:1px solid #94a3b8;border-radius:2px;"></span> Whiteout';
+    whiteoutBtn.addEventListener('click', () => {
+      closeStampsMenu();
+      addWhiteoutToActivePage();
+    });
+
     const slideBar = $('slideThemeBar');
     if (slideBar && slideBar.parentElement === ribbon) {
       ribbon.insertBefore(sep, slideBar);
       ribbon.insertBefore(stampsBtn, slideBar);
       ribbon.insertBefore(redactBtn, slideBar);
+      ribbon.insertBefore(whiteoutBtn, slideBar);
     } else {
       ribbon.appendChild(sep);
       ribbon.appendChild(stampsBtn);
       ribbon.appendChild(redactBtn);
+      ribbon.appendChild(whiteoutBtn);
     }
     ribbon.addEventListener('scroll', closeStampsMenu);
   }
@@ -559,7 +582,8 @@
     });
     paletteItems.push(
       { label: 'Add Custom Stamp…', kbd: '', run: openCustomStampModal },
-      { label: 'Add Redact Box (Black-out)', kbd: '', run: addRedactToActivePage }
+      { label: 'Add Redact Box (Black-out)', kbd: '', run: addRedactToActivePage },
+      { label: 'Add Whiteout Eraser Box', kbd: '', run: addWhiteoutToActivePage }
     );
   };
 

@@ -2214,7 +2214,7 @@
     const label = `${element.textContent || ''} ${element.title || ''} ${element.getAttribute('aria-label') || ''}`.toLowerCase();
     if (element.classList.contains('ppt-pro-controls') || element.classList.contains('slide-theme-bar')) return 'Insert';
     if (element.classList.contains('draw-subbar') || id.includes('draw') || id.includes('pen')) return 'Insert';
-    if (id === 'annotatemenubtn' || id === 'stampsmenubtn' || id === 'redacttoolbtn' || id === 'formsmenubtn') return 'PDF Studio';
+    if (id === 'annotatemenubtn' || id === 'stampsmenubtn' || id === 'redacttoolbtn' || id === 'whiteouttoolbtn' || id === 'formsmenubtn') return 'PDF Studio';
     if (id === 'toggleannotationsbtn') return 'View';
     if (id === 'linktoolbtn') return 'Insert';
     if (id.includes('blockselect') || id.includes('fontfamily') || id.includes('fontsize') || element.hasAttribute('data-cmd') || element.classList.contains('color-picker-wrap')) return 'Home';
@@ -2530,6 +2530,7 @@
 
     const insertOther = group(insert, 'Other');
     insertOther.append(
+      makeButton('Camera Scan', 'mswInsertCamera', 'Scan a paper document with camera and fit to exact A4/Letter size'),
       makeButton('Horizontal Line', 'mswHorizontalLine', 'Insert horizontal line'),
       makeButton('Date & Time', 'mswDateTime', 'Insert current date and time')
     );
@@ -2622,7 +2623,8 @@
     reviewGroup.append(
       makeButton('Spellcheck: On', 'mswSpellToggle', 'Toggle browser spellcheck'),
       makeButton('Word Count', 'mswWordCount', 'Show detailed word count'),
-      makeButton('Document Check', 'mswReviewPreflight', 'Run document preflight checks')
+      makeButton('Document Check', 'mswReviewPreflight', 'Run document preflight checks'),
+      makeButton('Compare Docs', 'mswReviewCompare', 'Compare two Word or PDF documents')
     );
 
     const speechGroup = group(review, 'Speech');
@@ -2665,7 +2667,7 @@
     const pdfStudio = panels['PDF Studio'];
     const pdfAnnot = group(pdfStudio, 'Annotate & Mark');
     panels.PDFStudioAnnotateGroup = pdfAnnot;
-    ['annotateMenuBtn', 'stampsMenuBtn', 'redactToolBtn', 'formsMenuBtn'].forEach(id => {
+    ['annotateMenuBtn', 'stampsMenuBtn', 'redactToolBtn', 'whiteoutToolBtn', 'formsMenuBtn'].forEach(id => {
       if ($(id)) pdfAnnot.appendChild($(id));
     });
     pdfAnnot.appendChild(makeButton('Show / Hide Annots', 'mswPdfToggleAnnots', 'Toggle annotation visibility'));
@@ -2678,11 +2680,13 @@
     pdfBorderSelect.title = 'Page Border Preset';
     pdfBorderSelect.innerHTML = '<option value="none">Border: None</option><option value="classic">Border: Classic</option><option value="double">Border: Double</option><option value="accent">Border: Accent Top</option>';
     pdfDesign.append(
+      makeButton('Camera Scan', 'mswPdfCamera', 'Capture document with camera and fit to A4/Letter page'),
       makeButton('Watermark', 'mswPdfWm', 'Add watermark'),
       makeButton('Header / Footer', 'mswPdfHf', 'Header, footer & page numbers'),
       makeButton('Rotate 90°', 'mswPdfRotate', 'Rotate active page 90°'),
       makeButton('Reverse Pages', 'mswPdfReverse', 'Reverse page order'),
       makeButton('Organize Pages', 'mswPdfOrganize', 'Reorder, rotate & delete pages'),
+      makeButton('Bates Number', 'mswPdfBates', 'Stamp sequential Bates numbers across pages'),
       pdfBorderSelect
     );
 
@@ -2960,6 +2964,14 @@
     wireProxyClick('mswPdfEncrypt', 'aoEncrypt', 'PDF encryption is unavailable');
     wireProxyClick('mswPdfUnlock', 'pdfToolsUnlock', 'Unlock PDF is unavailable');
     wireProxyClick('mswPdfCompare', 'pdfToolsCompare', 'Compare tool is unavailable');
+    wireProxyClick('mswReviewCompare', 'pdfToolsCompare', 'Compare tool is unavailable');
+    wireProxyClick('mswPdfBates', 'pdfToolsBates', 'Bates numbering is unavailable');
+    const openCameraAction = () => {
+      if (typeof window.openKaakithamCameraScan === 'function') window.openKaakithamCameraScan();
+      else notify('Camera scanner is unavailable');
+    };
+    if ($('mswInsertCamera')) $('mswInsertCamera').addEventListener('click', openCameraAction);
+    if ($('mswPdfCamera')) $('mswPdfCamera').addEventListener('click', openCameraAction);
     wireProxyClick('mswPdfBatch', 'batchOpenModalBtn', 'Batch converter is unavailable');
     wireProxyClick('mswPdfReader', 'annotReaderModeBtn', 'Reader mode is unavailable');
     wireProxyClick('mswPdfToggleAnnots', 'toggleAnnotationsBtn', 'Annotations toggle is unavailable');

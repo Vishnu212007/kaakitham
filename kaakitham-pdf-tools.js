@@ -38,12 +38,14 @@
       '<button class="btn btn-sm" type="button" id="pdfToolsOrganizer">Organize Pages</button>',
       '<button class="btn btn-sm" type="button" id="pdfToolsUnlock">Unlock PDF</button>',
       '<button class="btn btn-sm" type="button" id="pdfToolsCompare">Compare Documents</button>',
+      '<button class="btn btn-sm" type="button" id="pdfToolsBates">Bates Numbering</button>',
       '</div>'
     ].join('');
     rightSidebar.insertBefore(section, rightSidebar.firstChild);
     $('pdfToolsOrganizer').addEventListener('click', openOrganizer);
     $('pdfToolsUnlock').addEventListener('click', openUnlock);
     $('pdfToolsCompare').addEventListener('click', openCompare);
+    $('pdfToolsBates').addEventListener('click', openBatesModal);
   }
 
   function makeModal(id, label) {
@@ -239,7 +241,8 @@
     '<label>First document<select class="input-sm" id="pdfToolsCompareMode"><option value="current">Current document</option><option value="file">Choose two files</option></select></label>',
     '<label id="pdfToolsCompareFirstWrap" hidden>First file<input class="input-sm" id="pdfToolsCompareFirst" type="file" accept=".docx,.pdf,.txt"></label>',
     '<label><span id="pdfToolsCompareSecondLabel">Compare current document against</span><input class="input-sm" id="pdfToolsCompareSecond" type="file" accept=".docx,.pdf,.txt"></label>',
-    '<button class="btn btn-primary" type="button" id="pdfToolsCompareRun">Compare</button></div>',
+    '<button class="btn btn-primary" type="button" id="pdfToolsCompareRun">Compare</button>',
+    '<button class="btn" type="button" id="pdfToolsCompareAsWord" hidden title="Open diff inside Word editor with Accept/Reject Track Changes">Open Tracked Word Diff</button></div>',
     '<div class="pdf-tools-error" id="pdfToolsCompareError" role="status"></div>',
     '<div class="pdf-tools-diff" id="pdfToolsCompareResult" aria-label="Line-by-line comparison"></div>'
   ].join('');
@@ -249,7 +252,11 @@
     $('pdfToolsCompareFirstWrap').hidden = !useFiles;
     $('pdfToolsCompareSecondLabel').textContent = useFiles ? 'Second file' : 'Compare current document against';
   });
+  let lastCompareRows = [];
+  let lastCompareTitle = 'Compared Document';
+
   $('pdfToolsCompareRun').addEventListener('click', compareDocuments);
+  $('pdfToolsCompareAsWord').addEventListener('click', openCompareAsTrackedWordDoc);
 
   function openCompare() {
     $('pdfToolsCompareMode').value = 'current';
@@ -257,6 +264,8 @@
     $('pdfToolsCompareFirst').value = '';
     $('pdfToolsCompareSecond').value = '';
     $('pdfToolsCompareError').textContent = '';
+    $('pdfToolsCompareAsWord').hidden = true;
+    lastCompareRows = [];
     $('pdfToolsCompareResult').replaceChildren();
     compareModal.classList.add('open');
   }
@@ -363,6 +372,9 @@
       const rows = lineDiff(firstText, secondText);
       const leftTitle = useFiles ? firstFile.name : (document.getElementById('docTitle').value || 'Current document');
       renderDiff(rows, leftTitle, secondFile.name, result);
+      lastCompareRows = rows;
+      lastCompareTitle = `${leftTitle} vs ${secondFile.name}`;
+      $('pdfToolsCompareAsWord').hidden = rows.length === 0;
       const additions = rows.filter(row => row.type === 'add').length;
       const removals = rows.filter(row => row.type === 'remove').length;
       errorBox.textContent = `${additions} added line(s), ${removals} removed line(s).`;
@@ -370,6 +382,115 @@
       errorBox.textContent = error && error.message ? error.message : 'Could not compare these documents.';
     }
   }
+
+  function escapeDiffHtml(text) {
+    return String(text || '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  }
+
+  function openCompareAsTrackedWordDoc() {
+    if (!lastCompareRows.length || typeof pages === 'undefined') return;
+    if (typeof flushAutosave === 'function') flushAutosave();
+    const linesHtml = lastCompareRows.map(row => {
+      if (row.type === 'add') return `<p><ins class="kt-ins">${escapeDiffHtml(row.right)}</ins></p>`;
+      if (row.type === 'remove') return `<p><del class="kt-del">${escapeDiffHtml(row.left)}</del></p>`;
+      return `<p>${escapeDiffHtml(row.left)}</p>`;
+    }).join('');
+    pages = [{
+      html: `<h1>Document Comparison</h1>${linesHtml || '<p>No differences found.</p>'}`,
+      isSlide: false,
+      theme: 'clean',
+      drawing: null,
+      boxes: [],
+      pageSetup: { size: 'A4', orientation: 'portrait' }
+    }];
+    if (typeof docMode !== 'undefined') docMode = 'word';
+    activePageIndex = 0;
+    if ($('docTitle')) $('docTitle').value = `Compare_${lastCompareTitle}`.slice(0, 64);
+    compareModal.classList.remove('open');
+    if (typeof setViewMode === 'function') setViewMode('editor');
+    if (typeof setEditRibbon === 'function') setEditRibbon(true);
+    if (typeof renderPages === 'function') renderPages();
+    if (typeof resetHistory === 'function') resetHistory();
+    if (typeof scheduleAutosave === 'function') scheduleAutosave();
+    if (typeof showToast === 'function') showToast('Opened redlined Track Changes comparison in Word');
+  }
+
+  /* ---- BATES NUMBERING (PDFgear / Legal Suite parity) ---- */
+  const batesModal = makeModal('pdfToolsBatesModal', 'Bates Numbering');
+  batesModal.innerHTML = [
+    '<div class="pdf-tools-modal-head"><strong>Bates Stamp Numbering</strong>',
+    '<button class="tool-btn" type="button" data-close aria-label="Close">✕</button></div>',
+    '<div class="pdf-tools-dialog-content">',
+    '<label>Prefix <input class="input-sm" id="pdfBatesPrefix" value="DOC-" placeholder="e.g. EXH- or CASE-"></label>',
+    '<label>Start Number <input class="input-sm" type="number" id="pdfBatesStart" min="1" value="1"></label>',
+    '<label>Zero Padding Digits <select class="input-sm" id="pdfBatesDigits"><option value="3">3 (001)</option><option value="4" selected>4 (0001)</option><option value="5">5 (00001)</option><option value="6">6 (000001)</option></select></label>',
+    '<label>Position <select class="input-sm" id="pdfBatesPos"><option value="bottom-right">Bottom Right</option><option value="bottom-left">Bottom Left</option><option value="top-right">Top Right</option></select></label>',
+    '<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">',
+    '<button class="btn" type="button" id="pdfBatesClear">Remove Existing Bates</button>',
+    '<button class="btn btn-primary" type="button" id="pdfBatesApply">Apply Bates Numbers</button>',
+    '</div></div>'
+  ].join('');
+  batesModal.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => batesModal.classList.remove('open')));
+
+  function openBatesModal() {
+    if (!Array.isArray(pages) || !pages.length) {
+      if (typeof showToast === 'function') showToast('Create or open a document first');
+      return;
+    }
+    batesModal.classList.add('open');
+  }
+
+  $('pdfBatesClear').addEventListener('click', () => {
+    if (!Array.isArray(pages)) return;
+    pages.forEach(p => {
+      if (p && Array.isArray(p.stamps)) {
+        p.stamps = p.stamps.filter(s => !String(s.id || '').startsWith('bates_'));
+      }
+    });
+    if (typeof renderPages === 'function') renderPages();
+    if (typeof pushHistorySnapshot === 'function') pushHistorySnapshot();
+    if (typeof scheduleAutosave === 'function') scheduleAutosave();
+    batesModal.classList.remove('open');
+    if (typeof showToast === 'function') showToast('Removed Bates stamps');
+  });
+
+  $('pdfBatesApply').addEventListener('click', () => {
+    if (!Array.isArray(pages) || !pages.length) return;
+    const prefix = String($('pdfBatesPrefix').value || '').slice(0, 24);
+    const start = Math.max(1, parseInt($('pdfBatesStart').value || '1', 10));
+    const digits = Math.max(1, Math.min(8, parseInt($('pdfBatesDigits').value || '4', 10)));
+    const pos = $('pdfBatesPos').value || 'bottom-right';
+
+    pages.forEach((p, idx) => {
+      if (!p) return;
+      if (!Array.isArray(p.stamps)) p.stamps = [];
+      p.stamps = p.stamps.filter(s => !String(s.id || '').startsWith('bates_'));
+      const dims = typeof window.getKaakithamPageDimensions === 'function'
+        ? window.getKaakithamPageDimensions(p)
+        : (p.isSlide ? { width: 960, height: 540 } : { width: 794, height: 1123 });
+      const label = prefix + String(start + idx).padStart(digits, '0');
+      const w = Math.max(110, Math.min(220, label.length * 12 + 32));
+      const left = pos === 'bottom-left' ? 36 : Math.max(36, dims.width - w - 36);
+      const top = pos === 'top-right' ? 24 : Math.max(36, dims.height - 54);
+      p.stamps.push({
+        id: `bates_${idx + 1}`,
+        kind: 'stamp',
+        label,
+        color: '#1e293b',
+        left,
+        top,
+        width: w,
+        height: 34,
+        rotate: 0
+      });
+    });
+
+    if (typeof renderPages === 'function') renderPages();
+    if (typeof pushHistorySnapshot === 'function') pushHistorySnapshot();
+    if (typeof scheduleAutosave === 'function') scheduleAutosave();
+    batesModal.classList.remove('open');
+    if (typeof showToast === 'function') showToast(`Applied Bates numbers across ${pages.length} page(s)`);
+  });
 
   function renderDiff(rows, leftTitle, rightTitle, container) {
     container.replaceChildren();
@@ -400,7 +521,8 @@
       const commands = [
         { label: 'Organize Pages', run: openOrganizer },
         { label: 'Unlock PDF', run: openUnlock },
-        { label: 'Compare Documents', run: openCompare }
+        { label: 'Compare Documents', run: openCompare },
+        { label: 'Bates Numbering (PDF Legal Stamp)', run: openBatesModal }
       ];
       commands.forEach(command => {
         if (!paletteItems.some(item => item && item.label === command.label)) paletteItems.push({ kbd: '', ...command });
@@ -409,4 +531,5 @@
   }
 
   window.openKaakithamPageOrganizer = openOrganizer;
+  window.openKaakithamBatesModal = openBatesModal;
 })();

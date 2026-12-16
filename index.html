@@ -1941,6 +1941,10 @@
               <span class="popular-tool-icon"><i data-lucide="minimize-2" size="18"></i></span>
               <span class="popular-tool-copy"><strong>Compress PDF</strong><span>Reduce PDF file size with the in-browser compression tool.</span></span>
             </button>
+            <button class="popular-tool-card" style="--tool-accent:#0d9488;--tool-soft:#ccfbf1;" onclick="if (typeof window.openKaakithamCameraScan === 'function') window.openKaakithamCameraScan()">
+              <span class="popular-tool-icon"><i data-lucide="camera" size="18"></i></span>
+              <span class="popular-tool-copy"><strong>Camera Doc Scan</strong><span>Capture paper docs by camera with A4 crop &amp; clean scan filters.</span></span>
+            </button>
           </div>
         </div>
 
@@ -2141,6 +2145,9 @@
           <div style="height:1px;background:var(--border);margin:2px 0;"></div>
           <button class="btn btn-sm" style="justify-content:center;" onclick="document.getElementById('imagesToPdfInput').click()">
             <i data-lucide="images" size="13"></i> Images to PDF
+          </button>
+          <button class="btn btn-sm" style="justify-content:center;" onclick="if (typeof window.openKaakithamCameraScan === 'function') window.openKaakithamCameraScan()">
+            <i data-lucide="camera" size="13"></i> Camera Scan (A4)
           </button>
         </div>
       </div>
@@ -5184,5 +5191,6 @@
   <script src="kaakitham-word-ultra.js"></script>
   <script src="kaakitham-ai-studio.js"></script>
   <script src="kaakitham-web-browser.js"></script>
+  <script src="kaakitham-camera-scan.js"></script>
 </body>
 </html>
