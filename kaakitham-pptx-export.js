@@ -807,20 +807,45 @@
     'stagger-bullets': { presetID: 10, presetSubtype: 0, filter: 'fade', dur: 450, motion: null }
   };
 
-  function getExportTransitionXml(transitionName) {
-    switch (transitionName) {
+  function getExportTransitionXml(specOrName) {
+    const spec = typeof specOrName === 'object' && specOrName ? specOrName : { transition: specOrName };
+    const name = spec.transition || 'none';
+    if (!name || name === 'none') return null;
+    const dur = Number(spec.transitionDuration) || 0.5;
+    const spd = dur <= 0.35 ? 'fast' : (dur >= 0.85 ? 'slow' : 'med');
+    const advSec = Number(spec.advanceAfter) || 0;
+    const advAttr = advSec > 0 ? ` advTm="${Math.round(advSec * 1000)}"` : '';
+    let inner = '';
+    switch (name) {
       case 'fade':
-        return '<p:transition spd="med"><p:fade/></p:transition>';
+        inner = '<p:fade/>';
+        break;
+      case 'push':
+        inner = '<p:push dir="l"/>';
+        break;
+      case 'wipe':
+        inner = '<p:wipe dir="r"/>';
+        break;
       case 'slide-left':
       case 'slide':
-        return '<p:transition spd="med"><p:push dir="l"/></p:transition>';
+        inner = '<p:cover dir="l"/>';
+        break;
+      case 'split':
+        inner = '<p:split orient="horz" dir="out"/>';
+        break;
+      case 'dissolve':
+        inner = '<p:dissolve/>';
+        break;
       case 'zoom':
-        return '<p:transition spd="med"><p:zoom dir="out"/></p:transition>';
+        inner = '<p:zoom dir="out"/>';
+        break;
       case 'flip':
-        return '<p:transition spd="med"><p:wipe dir="r"/></p:transition>';
+        inner = '<p:wedge/>';
+        break;
       default:
         return null;
     }
+    return `<p:transition spd="${spd}"${advAttr}>${inner}</p:transition>`;
   }
 
   function isExportChromeShape(block, tag) {
@@ -991,7 +1016,7 @@
 
   async function postProcessPptxBlob(blob, slideSpecs) {
     if (typeof window.JSZip !== 'function') return blob;
-    const needsTiming = slideSpecs.some(spec => spec && (normalizeExportAnim(spec.animation) !== 'none' || getExportTransitionXml(spec.transition)));
+    const needsTiming = slideSpecs.some(spec => spec && (normalizeExportAnim(spec.animation) !== 'none' || getExportTransitionXml(spec)));
     if (!needsTiming) return blob;
     const zip = await window.JSZip.loadAsync(blob);
     for (let i = 0; i < slideSpecs.length; i++) {
@@ -1001,7 +1026,7 @@
       const entry = zip.file(slidePath);
       if (!entry) continue;
       let xml = await entry.async('string');
-      const transXml = getExportTransitionXml(spec.transition);
+      const transXml = getExportTransitionXml(spec);
       if (transXml && !xml.includes('<p:transition')) {
         xml = xml.replace('</p:sld>', `${transXml}</p:sld>`);
       }
@@ -1063,6 +1088,8 @@
       if (Array.isArray(exportedSlideSpecs)) {
         exportedSlideSpecs.push({
           transition: page.transition || 'none',
+          transitionDuration: page.transitionDuration || 0.5,
+          advanceAfter: Number(page.advanceAfter) || 0,
           animation: resolvedAnim,
           staggerBullets: !!(page.staggerBullets || boxHasAnim)
         });

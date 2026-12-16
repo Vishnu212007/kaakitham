@@ -762,6 +762,7 @@ function createMcpServer() {
           const normalizedSlides = (parsed.slides ?? []).map((s) => normalizeSlideInput({
             title: s.title || `Slide ${s.slideNumber ?? 1}`,
             bullets: s.bullets ?? [],
+            ...(s.transition ? { transition: s.transition } : {}),
             ...(s.animation ? { animation: s.animation } : {}),
             notes: s.notes
           }));

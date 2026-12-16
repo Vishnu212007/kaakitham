@@ -730,6 +730,14 @@ function getTransitionXml(transitionName) {
       return '<p:transition spd="med"><p:wipe dir="r"/></p:transition>';
     case 'zoom':
       return '<p:transition spd="med"><p:zoom dir="out"/></p:transition>';
+    case 'split':
+      return '<p:transition spd="med"><p:split orient="horz" dir="out"/></p:transition>';
+    case 'cover':
+      return '<p:transition spd="med"><p:cover dir="l"/></p:transition>';
+    case 'dissolve':
+      return '<p:transition spd="med"><p:dissolve/></p:transition>';
+    case 'flip':
+      return '<p:transition spd="med"><p:wedge/></p:transition>';
     default:
       return null;
   }
@@ -1711,6 +1719,18 @@ export async function parsePptxBuffer(buffer) {
       }
     }
 
+    let parsedTransition = 'none';
+    if (slideXml.includes('<p:transition')) {
+      if (slideXml.includes('<p:fade')) parsedTransition = 'fade';
+      else if (slideXml.includes('<p:push')) parsedTransition = 'push';
+      else if (slideXml.includes('<p:wipe')) parsedTransition = 'wipe';
+      else if (slideXml.includes('<p:zoom')) parsedTransition = 'zoom';
+      else if (slideXml.includes('<p:split')) parsedTransition = 'split';
+      else if (slideXml.includes('<p:cover')) parsedTransition = 'cover';
+      else if (slideXml.includes('<p:dissolve')) parsedTransition = 'dissolve';
+      else if (slideXml.includes('<p:wedge')) parsedTransition = 'flip';
+    }
+
     let parsedAnimation = 'none';
     if (slideXml.includes('<p:timing')) {
       if (slideXml.includes('build="byParagraph"') || slideXml.includes('build="byLevel"')) parsedAnimation = 'stagger-bullets';
@@ -1725,6 +1745,7 @@ export async function parsePptxBuffer(buffer) {
       slideNumber: i + 1,
       title: slideTitle,
       bullets,
+      ...(parsedTransition !== 'none' ? { transition: parsedTransition } : {}),
       ...(parsedAnimation !== 'none' ? { animation: parsedAnimation } : {}),
       notes
     });

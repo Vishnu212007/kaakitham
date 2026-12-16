@@ -36,6 +36,17 @@
     ['wipe', 'Wipe'],
     ['bounce', 'Bounce']
   ];
+  const SLIDE_TRANSITIONS = [
+    ['none', 'None'],
+    ['fade', 'Fade'],
+    ['push', 'Push (Left)'],
+    ['wipe', 'Wipe (Right)'],
+    ['slide-left', 'Cover / Slide'],
+    ['split', 'Split'],
+    ['dissolve', 'Dissolve'],
+    ['zoom', 'Zoom'],
+    ['flip', 'Flip 3D']
+  ];
   const ANIMATION_CLASS_PREFIX = 'msppt-anim-';
   const ANIMATION_CLASSES = [
     'msppt-anim-fade-in',
@@ -72,6 +83,7 @@
   let presenterView = false;
   let presenterNotesVisible = true;
   let presenterTimer = null;
+  let autoAdvanceTimer = null;
   let presenterStartedAt = 0;
   let presenterElapsed = 0;
   let presenterPaused = false;
@@ -499,37 +511,51 @@
 
   function buildTransitionsPanel() {
     const panel = panels.Transitions;
-    const transitionGroup = group(panel, 'Transition');
-    const transition = select(transitionGroup, 'Slide transition', [
-      ['none', 'None'],
-      ['fade', 'Fade'],
-      ['slide-left', 'Slide Left'],
-      ['zoom', 'Zoom'],
-      ['flip', 'Flip']
-    ], 'none');
+    const transitionGroup = group(panel, 'Transition Effect');
+    const transition = select(transitionGroup, 'Slide transition', SLIDE_TRANSITIONS, 'none');
     transition.id = 'mspptTransition';
     transition.addEventListener('change', () => setTransition(transition.value));
-    const duration = textInput(transitionGroup, 'Transition duration in seconds', '0.5', 'range');
+    const previewBtn = button(transitionGroup, 'Preview', previewSlideTransition, 'Preview slide transition in editor');
+    previewBtn.id = 'mspptPreviewTransition';
+    previewBtn.classList.add('msppt-primary');
+
+    const timingGroup = group(panel, 'Timing & Advance');
+    const duration = textInput(timingGroup, 'Transition duration in seconds', '0.5', 'range');
     duration.id = 'mspptTransitionDuration';
     duration.min = '0.2';
-    duration.max = '1.2';
+    duration.max = '2.0';
     duration.step = '0.1';
     duration.addEventListener('input', () => setTransitionDuration(duration.value, false));
     duration.addEventListener('change', () => setTransitionDuration(duration.value, true));
     const durationLabel = document.createElement('output');
     durationLabel.id = 'mspptTransitionDurationValue';
     durationLabel.textContent = '0.5s';
-    transitionGroup.appendChild(durationLabel);
-    button(transitionGroup, 'Apply to All Slides', () => {
-      const value = transition.value;
-      const seconds = Number(duration.value) || 0.5;
-      pages.filter(isSlidePage).forEach(page => {
-        page.transition = value;
-        page.transitionDuration = seconds;
-      });
-      commitDocument(false);
-      notify('Transition applied to all slides');
+    timingGroup.appendChild(durationLabel);
+
+    const advWrap = document.createElement('label');
+    advWrap.className = 'msppt-stagger-toggle';
+    advWrap.title = 'Automatically advance slide after set seconds during presentation';
+    const advCheck = document.createElement('input');
+    advCheck.type = 'checkbox';
+    advCheck.id = 'mspptAdvanceToggle';
+    const advText = document.createElement('span');
+    advText.textContent = 'After (s):';
+    advWrap.append(advCheck, advText);
+    timingGroup.appendChild(advWrap);
+
+    const advSecs = textInput(timingGroup, 'Auto-advance delay in seconds', '5', 'number');
+    advSecs.id = 'mspptAdvanceSeconds';
+    advSecs.min = '1';
+    advSecs.max = '120';
+    advSecs.step = '1';
+    advSecs.style.width = '54px';
+    const syncAdvance = () => setSlideAdvanceAfter(advCheck.checked ? Number(advSecs.value || 5) : 0);
+    advCheck.addEventListener('change', syncAdvance);
+    advSecs.addEventListener('change', () => {
+      if (advCheck.checked) syncAdvance();
     });
+
+    button(timingGroup, 'Apply to All Slides', applyTransitionToAll);
   }
 
   function buildAnimationsPanel() {
@@ -601,6 +627,34 @@
     $('mspptSidebarAnimSelect').addEventListener('change', e => setSlideAnimation(e.target.value));
     $('mspptSidebarStagger').addEventListener('change', e => setSlideStagger(e.target.checked));
     $('mspptSidebarPreviewBtn').addEventListener('click', previewSlideAnimations);
+
+    const transSec = document.createElement('div');
+    transSec.className = 'right-section';
+    transSec.id = 'mspptSidebarTransSection';
+    transSec.hidden = true;
+    transSec.innerHTML =
+      '<div class="sidebar-heading">Slide Transition</div>' +
+      '<div class="inspector-box">' +
+      '<select class="ribbon-select input-sm" id="mspptSidebarTransSelect" aria-label="Slide transition" style="width:100%;">' +
+      SLIDE_TRANSITIONS.map(([k, l]) => `<option value="${k}">Transition: ${escapeHtml(l)}</option>`).join('') +
+      '</select>' +
+      '<div style="display:flex;gap:5px;align-items:center;">' +
+      '<select class="ribbon-select input-sm" id="mspptSidebarTransSpeed" aria-label="Transition speed" style="flex:1;">' +
+      '<option value="0.3">Fast (0.3s)</option><option value="0.5">Medium (0.5s)</option><option value="1">Slow (1.0s)</option>' +
+      '</select>' +
+      '<input type="number" class="input-sm" id="mspptSidebarAdvance" min="0" max="120" step="1" placeholder="Auto s" title="Auto-advance seconds (0 = manual)" style="width:62px;">' +
+      '</div>' +
+      '<div style="display:flex;gap:5px;">' +
+      '<button type="button" class="btn btn-sm" id="mspptSidebarTransPreview" style="flex:1;justify-content:center;">Preview</button>' +
+      '<button type="button" class="btn btn-sm" id="mspptSidebarTransApplyAll" style="flex:1;justify-content:center;">Apply All</button>' +
+      '</div>' +
+      '</div>';
+    side.insertBefore(transSec, zoomSec || null);
+    $('mspptSidebarTransSelect').addEventListener('change', e => setTransition(e.target.value));
+    $('mspptSidebarTransSpeed').addEventListener('change', e => setTransitionDuration(e.target.value, true));
+    $('mspptSidebarAdvance').addEventListener('change', e => setSlideAdvanceAfter(Number(e.target.value || 0)));
+    $('mspptSidebarTransPreview').addEventListener('click', previewSlideTransition);
+    $('mspptSidebarTransApplyAll').addEventListener('click', applyTransitionToAll);
   }
 
   function buildSlideShowPanel() {
@@ -666,47 +720,108 @@
   function setTransition(value) {
     const page = currentPage();
     if (!isSlidePage(page)) return notify('Select a slide first');
-    page.transition = value;
+    const valid = SLIDE_TRANSITIONS.some(([k]) => k === value) ? value : 'none';
+    page.transition = valid;
+    updateRibbonState();
     commitDocument(false);
+    if (valid !== 'none') previewSlideTransition();
+    else notify('Slide transition removed');
   }
 
   function setTransitionDuration(value, push) {
     const page = currentPage();
     if (!isSlidePage(page)) return;
-    page.transitionDuration = Math.max(0.2, Math.min(1.2, Number(value) || 0.5));
+    page.transitionDuration = Math.max(0.2, Math.min(2.0, Number(value) || 0.5));
     const output = $('mspptTransitionDurationValue');
     if (output) output.textContent = `${page.transitionDuration.toFixed(1)}s`;
+    const sbSpeed = $('mspptSidebarTransSpeed');
+    if (sbSpeed) sbSpeed.value = String(page.transitionDuration <= 0.35 ? 0.3 : (page.transitionDuration >= 0.85 ? 1 : 0.5));
     if (push) commitDocument(false);
     else if (typeof scheduleAutosave === 'function') scheduleAutosave();
+  }
+
+  function setSlideAdvanceAfter(seconds) {
+    const page = currentPage();
+    if (!isSlidePage(page)) return notify('Select a slide first');
+    const secs = Number(seconds);
+    page.advanceAfter = Number.isFinite(secs) && secs > 0 ? Math.min(120, Math.round(secs)) : 0;
+    updateRibbonState();
+    commitDocument(false);
+    notify(page.advanceAfter > 0 ? `Auto-advance set to ${page.advanceAfter}s` : 'Manual slide advance restored');
+  }
+
+  function applyTransitionToAll() {
+    if (!Array.isArray(pages)) return;
+    const cur = currentPage();
+    const value = (cur && cur.transition) || ($('mspptTransition') && $('mspptTransition').value) || 'none';
+    const seconds = Math.max(0.2, Math.min(2.0, Number((cur && cur.transitionDuration) || ($('mspptTransitionDuration') && $('mspptTransitionDuration').value) || 0.5)));
+    const adv = Number(cur && cur.advanceAfter) || 0;
+    pages.filter(isSlidePage).forEach(page => {
+      page.transition = value;
+      page.transitionDuration = seconds;
+      page.advanceAfter = adv;
+    });
+    commitDocument(false);
+    notify('Transition applied to all slides');
+  }
+
+  function previewSlideTransition() {
+    const page = currentPage();
+    if (!isSlidePage(page)) return notify('Select a slide first');
+    const card = Array.from(document.querySelectorAll('#pagesWrapper .doc-page'))[activePageIndex];
+    if (!card) return notify('Open slide in Editor view first');
+    if (!page.transition || page.transition === 'none') {
+      return notify('Choose a transition effect first');
+    }
+    transitionSlide(card, page, true);
+    notify(`Previewing ${page.transition} transition`);
   }
 
   function updateRibbonState() {
     const page = currentPage();
     const slideAnimVal = normalizeAnimName(page && page.animation);
     const staggerVal = !!(page && page.staggerBullets);
+    const slideTransVal = page && SLIDE_TRANSITIONS.some(([k]) => k === page.transition) ? page.transition : 'none';
+    const transDurVal = Math.max(0.2, Math.min(2.0, Number((page && page.transitionDuration) || 0.5)));
+    const advVal = Math.max(0, Number((page && page.advanceAfter) || 0));
+    const inSlide = typeof viewMode !== 'undefined' && viewMode === 'editor' && isSlidePage(page);
+
     const sbSection = $('mspptSidebarAnimSection');
-    if (sbSection) sbSection.hidden = !(typeof viewMode !== 'undefined' && viewMode === 'editor' && isSlidePage(page));
+    if (sbSection) sbSection.hidden = !inSlide;
     const sbSelect = $('mspptSidebarAnimSelect');
     if (sbSelect) sbSelect.value = slideAnimVal;
     const sbStagger = $('mspptSidebarStagger');
     if (sbStagger) sbStagger.checked = staggerVal;
 
+    const sbTransSec = $('mspptSidebarTransSection');
+    if (sbTransSec) sbTransSec.hidden = !inSlide;
+    const sbTransSel = $('mspptSidebarTransSelect');
+    if (sbTransSel) sbTransSel.value = slideTransVal;
+    const sbSpeed = $('mspptSidebarTransSpeed');
+    if (sbSpeed) sbSpeed.value = String(transDurVal <= 0.35 ? 0.3 : (transDurVal >= 0.85 ? 1 : 0.5));
+    const sbAdv = $('mspptSidebarAdvance');
+    if (sbAdv) sbAdv.value = advVal > 0 ? String(advVal) : '';
+
     if (!ribbon) return;
     const layout = $('mspptCurrentLayout');
     const transition = $('mspptTransition');
     const duration = $('mspptTransitionDuration');
+    const advToggle = $('mspptAdvanceToggle');
+    const advSecs = $('mspptAdvanceSeconds');
     const size = $('mspptSlideSize');
     const slideAnim = $('mspptSlideAnimation');
     const stagger = $('mspptStaggerBullets');
     if (layout) layout.value = page && page.slideLayout || 'content';
-    if (transition) transition.value = page && page.transition || 'none';
+    if (transition) transition.value = slideTransVal;
     if (slideAnim) slideAnim.value = slideAnimVal;
     if (stagger) stagger.checked = staggerVal;
     if (duration) {
-      duration.value = String(page && page.transitionDuration || 0.5);
+      duration.value = String(transDurVal);
       const output = $('mspptTransitionDurationValue');
       if (output) output.textContent = `${Number(duration.value).toFixed(1)}s`;
     }
+    if (advToggle) advToggle.checked = advVal > 0;
+    if (advSecs && advVal > 0) advSecs.value = String(advVal);
     if (size) size.textContent = page && page.slideSize === 'standard' ? '4:3 Standard' : '16:9 Widescreen';
     document.querySelectorAll('.msppt-theme-choice').forEach(choice => {
       choice.classList.toggle('active', !!page && choice.dataset.theme === page.theme);
@@ -1803,6 +1918,8 @@
 
   function stopShow() {
     clearInterval(presenterTimer);
+    clearTimeout(autoAdvanceTimer);
+    autoAdvanceTimer = null;
     presenterTimer = null;
     presenterPaused = false;
     const overlay = $('presentOverlay');
@@ -1880,17 +1997,33 @@
     renderPresenterPanel();
   }
 
-  function transitionSlide(card, page) {
-    if (!card || lastRenderedSlide === presentIndex || typeof card.animate !== 'function') return;
-    lastRenderedSlide = presentIndex;
-    const duration = Math.max(200, Math.min(1200, Number(page.transitionDuration || 0.5) * 1000));
+  function transitionSlide(card, page, forcePreview) {
+    if (!card || (!forcePreview && lastRenderedSlide === presentIndex) || typeof card.animate !== 'function') return;
+    if (!forcePreview) lastRenderedSlide = presentIndex;
+    const duration = Math.max(200, Math.min(2000, Number(page.transitionDuration || 0.5) * 1000));
+    const key = page.transition === 'slide' ? 'slide-left' : page.transition;
     const frames = {
       fade: [{ opacity: 0 }, { opacity: 1 }],
+      push: [{ opacity: 0.4, transform: 'translateX(100px)' }, { opacity: 1, transform: 'translateX(0)' }],
       'slide-left': [{ opacity: 0, transform: 'translateX(64px)' }, { opacity: 1, transform: 'translateX(0)' }],
-      zoom: [{ opacity: 0, transform: 'scale(.92)' }, { opacity: 1, transform: 'scale(1)' }],
+      wipe: [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }],
+      split: [{ opacity: 0.3, clipPath: 'inset(0 50% 0 50%)' }, { opacity: 1, clipPath: 'inset(0 0 0 0)' }],
+      dissolve: [{ opacity: 0, filter: 'blur(6px)' }, { opacity: 1, filter: 'blur(0px)' }],
+      zoom: [{ opacity: 0, transform: 'scale(.88)' }, { opacity: 1, transform: 'scale(1)' }],
       flip: [{ opacity: 0, transform: 'perspective(900px) rotateY(-70deg)' }, { opacity: 1, transform: 'perspective(900px) rotateY(0)' }]
-    }[page.transition];
+    }[key];
     if (frames) card.animate(frames, { duration, easing: 'cubic-bezier(.16,1,.3,1)' });
+    if (!forcePreview) {
+      clearTimeout(autoAdvanceTimer);
+      autoAdvanceTimer = null;
+      const adv = Number(page && page.advanceAfter);
+      if (Number.isFinite(adv) && adv > 0) {
+        autoAdvanceTimer = setTimeout(() => {
+          const overlay = $('presentOverlay');
+          if (overlay && overlay.classList.contains('open')) stepPresentation(1);
+        }, adv * 1000);
+      }
+    }
   }
 
   function renderPresenterPanel() {
@@ -2165,6 +2298,8 @@
       [
         { label: 'Slide Sorter', run: openSorter },
         { label: 'Slide Master Settings', run: openMasterModal },
+        { label: 'Preview Slide Transition', run: previewSlideTransition },
+        { label: 'Apply Transition to All Slides', run: applyTransitionToAll },
         { label: 'Preview Slide Animation', run: previewSlideAnimations },
         { label: 'Toggle Stagger Bullets', run: () => setSlideStagger(!(currentPage() && currentPage().staggerBullets)) },
         { label: 'Presenter View', run: startPresenterView },
@@ -2195,6 +2330,10 @@
       renderSmartArtSvg,
       getMasterConfig,
       previewSlideAnimations,
+      previewSlideTransition,
+      setTransition,
+      setTransitionDuration,
+      applyTransitionToAll,
       setSlideAnimation,
       setSlideStagger,
       getVisibleSlideIndexes: slideShowIndices,

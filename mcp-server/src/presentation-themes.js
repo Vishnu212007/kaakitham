@@ -84,7 +84,17 @@ export const SLIDE_LAYOUTS = [
   'blank'
 ];
 
-export const SLIDE_TRANSITIONS = ['none', 'fade', 'push', 'wipe', 'zoom'];
+export const SLIDE_TRANSITIONS = [
+  'none',
+  'fade',
+  'push',
+  'wipe',
+  'zoom',
+  'split',
+  'cover',
+  'dissolve',
+  'flip'
+];
 
 export const SLIDE_ANIMATIONS = [
   'none',

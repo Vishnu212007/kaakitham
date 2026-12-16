@@ -18,7 +18,7 @@ This optional service exposes nine remote MCP tools for AI clients to generate, 
 
 - **Themes (`theme`)**: `kaakitham-indigo` (default), `midnight-slate`, `emerald-paper`, `warm-sunset`, `clean-light`, `corporate-navy`, plus top-level `accentColor` hex overrides, per-call `themeColors` overrides (`primary`, `background`, `surface`, `text`, `muted`, `accent`), and per-slide `background` hex overrides.
 - **Layouts (`layout`)**: `title`, `title-bullets`, `title-and-bullets`, `two-column` (`leftContent` / `rightContent`), `image-plus-text`, `table`, `chart`, `key-takeaway`, `callout`, `blank`.
-- **Transitions (`transition`)**: `none`, `fade`, `push`, `wipe`, `zoom`.
+- **Transitions (`transition`)**: `none`, `fade`, `push`, `wipe`, `zoom`, `split`, `cover`, `dissolve`, `flip`.
 - **Animations (`animation`)**: `none`, `fade-in`, `fly-in`, `zoom-in`, `wipe`, `bounce`, `stagger-bullets` (injects ECMA-376 `<p:timing>` OOXML animation nodes into exported `.pptx` slides while rendering PDFs at full opacity).
 - **Charts, Tables & Images**: Native bar, line, and pie charts; themed tables with headers and custom column widths; and images from `dataUrl`, `base64`, or SSRF-checked `http`/`https` URLs (5s timeout, 5 MB limit).
 - **Multilingual Scripts**: Detects Tamil (`\u0B80–\u0BFF`) and Hindi/Devanagari (`\u0900–\u097F`) text and applies `Noto Sans Tamil` / `Noto Sans Devanagari` font selections (or local TTF fonts when exporting PDF).

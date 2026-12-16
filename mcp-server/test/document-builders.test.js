@@ -369,3 +369,29 @@ test('PowerPoint builder injects strict ECMA-376 <p:timing> animations across te
   assert.equal(pdfBuffer.subarray(0, 5).toString(), '%PDF-');
   assert.ok(pdfBuffer.length > 1500);
 });
+
+test('PowerPoint builder supports extended OOXML slide transitions (split, cover, dissolve, flip) and round-trips them', async () => {
+  const { buffer, slideCount, warnings } = await buildPowerPointDetailed({
+    title: 'Transitions Test',
+    slides: [
+      { title: 'Split', transition: 'split', bullets: ['Item A'] },
+      { title: 'Cover', transition: 'cover', bullets: ['Item B'] },
+      { title: 'Dissolve', transition: 'dissolve', bullets: ['Item C'] },
+      { title: 'Flip', transition: 'flip', bullets: ['Item D'] }
+    ]
+  });
+  assert.equal(slideCount, 4);
+  assert.equal(warnings.length, 0);
+
+  const zip = await JSZip.loadAsync(buffer);
+  assert.match(await zip.file('ppt/slides/slide1.xml').async('string'), /<p:transition[^>]*><p:split\b/);
+  assert.match(await zip.file('ppt/slides/slide2.xml').async('string'), /<p:transition[^>]*><p:cover\b/);
+  assert.match(await zip.file('ppt/slides/slide3.xml').async('string'), /<p:transition[^>]*><p:dissolve\b/);
+  assert.match(await zip.file('ppt/slides/slide4.xml').async('string'), /<p:transition[^>]*><p:wedge\b/);
+
+  const reparsed = await parsePptxBuffer(buffer);
+  assert.equal(reparsed.slides[0].transition, 'split');
+  assert.equal(reparsed.slides[1].transition, 'cover');
+  assert.equal(reparsed.slides[2].transition, 'dissolve');
+  assert.equal(reparsed.slides[3].transition, 'flip');
+});
