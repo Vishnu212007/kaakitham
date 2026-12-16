@@ -198,15 +198,19 @@ function normalizeColumnItems(val) {
 }
 
 function normalizeSlideInput(slide) {
-  const bullets = Array.isArray(slide.bullets) && slide.bullets.length
+  const hasExplicitBullets = Array.isArray(slide.bullets);
+  const hasContent = slide.content !== undefined;
+  const bullets = hasExplicitBullets
     ? slide.bullets.map((b) => String(b).trim()).filter(Boolean)
-    : parseSlideContent(slide.content ?? '');
+    : hasContent
+      ? parseSlideContent(slide.content)
+      : undefined;
   const leftColumn = normalizeColumnItems(slide.leftColumn ?? slide.leftContent);
   const rightColumn = normalizeColumnItems(slide.rightColumn ?? slide.rightContent);
   return {
     ...slide,
-    content: slide.content ?? bullets.map((b) => `- ${b}`).join('\n'),
-    bullets,
+    ...(hasContent ? { content: slide.content } : bullets ? { content: bullets.map((b) => `- ${b}`).join('\n') } : {}),
+    ...(bullets !== undefined ? { bullets } : {}),
     ...(leftColumn ? { leftColumn, leftContent: leftColumn } : {}),
     ...(rightColumn ? { rightColumn, rightContent: rightColumn } : {})
   };
@@ -260,23 +264,30 @@ const downloadTtlFields = {
 };
 
 const wordSectionOperationSchema = z.object({
-  heading: z.string().min(1).max(500).describe('Exact heading text identifying the section'),
-  action: z.enum(['replace', 'append', 'remove', 'update', 'insert', 'delete'])
-    .describe('Replace/update the section body, append/insert content to it, or remove/delete the heading and its contents'),
+  heading: z.string().min(1).max(500).optional().describe('Exact heading text identifying the section (provide heading or blockIndex)'),
+  blockIndex: z.number().int().min(0).max(299).optional().describe('Zero-based block index (provide heading or blockIndex)'),
+  action: z.enum(['replace', 'append', 'remove', 'update', 'insert', 'delete', 'before'])
+    .describe('Replace/update, append/insert, insert before, or remove/delete by heading or blockIndex'),
   content: z.string().max(180000).optional()
-    .describe('Markdown content (headings, bullets, callouts, or pipe tables) for replace/update/append/insert; omit for remove/delete')
+    .describe('Markdown content (headings, bullets, callouts, or pipe tables) for replace/update/append/insert/before; omit for remove/delete')
 }).superRefine((operation, context) => {
+  const hasHeading = operation.heading !== undefined;
+  const hasIndex = operation.blockIndex !== undefined;
+  if (hasHeading === hasIndex) {
+    context.addIssue({ code: 'custom', path: ['heading'], message: 'Provide either heading or blockIndex for a Word section operation, not both.' });
+  }
   const isDelete = operation.action === 'remove' || operation.action === 'delete';
   if (!isDelete && operation.content === undefined) {
-    context.addIssue({ code: 'custom', path: ['content'], message: 'content is required for replace, update, append, and insert operations.' });
+    context.addIssue({ code: 'custom', path: ['content'], message: 'content is required for replace, update, append, insert, and before operations.' });
   }
   if (isDelete && operation.content !== undefined) {
     context.addIssue({ code: 'custom', path: ['content'], message: 'content must be omitted for remove and delete operations.' });
   }
 });
 
-const accentColorSchema = z.string().max(20).optional()
-  .describe('Optional hex accent color (e.g. #4F46E5) applied to primary and accent theme colors');
+const accentColorSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'accentColor must be a 6-digit hex color like #0D9488.')
+  .optional()
+  .describe('Optional 6-digit hex accent color (e.g. #0D9488) applied to accent bar, title underline, and bullets');
 
 const themeColorsSchema = z.object({
   primary: z.string().max(20).optional(),
@@ -335,17 +346,37 @@ const slideInputSchema = z.object({
   notes: z.string().max(12000).optional().describe('Optional speaker notes for this slide')
 });
 
+const operationSlideSchema = slideInputSchema.partial().describe('Slide object (title required for insert; partial fields allowed for update)');
+
 const powerpointSlideOperationFields = {
   slideNumber: z.number().int().min(0).max(60).optional().describe('1-based slide number; 0 is allowed only for insert_after/insert to prepend'),
-  slideIndex: z.number().int().min(0).max(59).optional().describe('Zero-based index for replace, update, delete, or update_notes'),
-  position: z.number().int().min(0).max(60).optional().describe('Zero-based insertion position for insert_at/insert (0 prepends; slideCount appends)'),
-  action: z.enum(['replace', 'insert_after', 'insert_at', 'delete', 'update_notes', 'update', 'insert']).optional().default('replace'),
-  slide: slideInputSchema.optional().describe('Updated or new slide (required for replace, update, and insert actions)'),
-  notes: z.string().max(12000).optional().describe('Replacement speaker notes for update_notes; an empty string clears notes')
+  slideIndex: z.number().int().min(0).max(59).optional().describe('Zero-based index for update, replace, delete, reorder, or update_notes'),
+  position: z.number().int().min(0).max(60).optional().describe('Zero-based target index for insert_at, insert, or reorder (0 prepends; slideCount appends)'),
+  toSlideNumber: z.number().int().min(1).max(60).optional().describe('Target 1-based slide number when action is reorder'),
+  toIndex: z.number().int().min(0).max(59).optional().describe('Target 0-based index when action is reorder'),
+  order: z.array(z.number().int().min(1).max(60)).min(1).max(60).optional().describe('Full 1-based permutation of slide numbers when action is reorder (e.g. [2, 1, 3])'),
+  action: z.enum(['replace', 'insert_after', 'insert_at', 'delete', 'update_notes', 'update', 'insert', 'reorder']).optional().default('replace'),
+  slide: operationSlideSchema.optional().describe('Full slide object (required for insert; partial or full slide allowed for update/replace)'),
+  title: z.string().min(1).max(500).optional().describe('Updated slide title for action=update'),
+  content: z.string().max(6000).optional().describe('Updated slide content for action=update'),
+  bullets: z.array(z.string().max(1000)).max(24).optional().describe('Updated bullet list for action=update'),
+  layout: z.enum(SLIDE_LAYOUTS).optional().describe('Updated slide layout for action=update'),
+  background: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional().describe('Updated hex background for action=update'),
+  transition: z.enum(SLIDE_TRANSITIONS).optional().describe('Updated slide transition for action=update'),
+  notes: z.string().max(12000).optional().describe('Speaker notes for update_notes or update; an empty string clears notes')
 };
 
 function validateSlideOperation(input, context) {
   const targetCount = Number(input.slideNumber !== undefined) + Number(input.slideIndex !== undefined);
+  if (input.action === 'reorder') {
+    const hasOrder = Array.isArray(input.order) && input.order.length > 0;
+    const hasMoveTarget = input.toSlideNumber !== undefined || input.toIndex !== undefined || input.position !== undefined;
+    if (!hasOrder && (targetCount !== 1 || !hasMoveTarget)) {
+      context.addIssue({ code: 'custom', path: ['action'], message: 'For reorder, provide either order:[...] or slideNumber/slideIndex plus toSlideNumber/toIndex/position.' });
+    }
+    return;
+  }
+
   if (input.action === 'insert_after') {
     if (input.slideNumber === undefined) context.addIssue({ code: 'custom', path: ['slideNumber'], message: 'slideNumber is required for insert_after.' });
     if (input.slideIndex !== undefined || input.position !== undefined) context.addIssue({ code: 'custom', path: ['position'], message: 'Use only slideNumber for insert_after.' });
@@ -364,11 +395,18 @@ function validateSlideOperation(input, context) {
     context.addIssue({ code: 'custom', path: ['slideNumber'], message: 'Provide exactly one of slideNumber or slideIndex for this action.' });
   }
 
-  const needsSlide = input.action === 'replace' || input.action === 'update' || input.action === 'insert_after' || input.action === 'insert_at' || input.action === 'insert';
-  if (needsSlide && !input.slide) context.addIssue({ code: 'custom', path: ['slide'], message: 'slide is required for this action.' });
-  if (!needsSlide && input.slide) context.addIssue({ code: 'custom', path: ['slide'], message: 'slide is only used for replace, update, and insert actions.' });
+  const isInsert = input.action === 'insert_after' || input.action === 'insert_at' || input.action === 'insert';
+  const isUpdate = input.action === 'replace' || input.action === 'update';
+  if (isInsert && (!input.slide || !input.slide.title)) context.addIssue({ code: 'custom', path: ['slide'], message: 'slide with a title is required for insert actions.' });
+  if (isUpdate) {
+    const hasPartial = input.title !== undefined || input.content !== undefined || input.bullets !== undefined || input.notes !== undefined || input.layout !== undefined || input.background !== undefined || input.transition !== undefined;
+    if (!input.slide && !hasPartial) {
+      context.addIssue({ code: 'custom', path: ['slide'], message: 'Provide slide or at least one field (title, content, notes, layout) to update.' });
+    }
+  }
+  if (!isInsert && !isUpdate && input.slide) context.addIssue({ code: 'custom', path: ['slide'], message: 'slide is only used for replace, update, and insert actions.' });
   if (input.action === 'update_notes' && input.notes === undefined) context.addIssue({ code: 'custom', path: ['notes'], message: 'notes is required for update_notes; use an empty string to clear them.' });
-  if (input.action !== 'update_notes' && input.notes !== undefined) context.addIssue({ code: 'custom', path: ['notes'], message: 'notes is only used with update_notes.' });
+  if (input.action !== 'update_notes' && !isUpdate && input.notes !== undefined) context.addIssue({ code: 'custom', path: ['notes'], message: 'notes is only used with update_notes or update.' });
 }
 
 const powerpointSlideOperationSchema = z.object(powerpointSlideOperationFields).superRefine(validateSlideOperation);
@@ -383,14 +421,14 @@ function createMcpServer() {
   server.registerTool(
     'create_or_revise_word_document',
     {
-      description: 'Create a full Word document or revise one by documentId using named heading-section operations (replace/update, append/insert, remove/delete). Supports Markdown headings (#-###), bullet lists, callouts (> [!NOTE] / > ... / :::callout), pipe tables (| H1 | H2 |), and English, Tamil, and Hindi scripts. Returns a DOCX link and documentId.',
+      description: 'Create a full Word document or revise one by documentId using sectionOperations (append, insert, replace/update, delete/remove by heading or blockIndex). Avoids duplicating title when content starts with a matching "# Title". Supports Markdown headings (#-###), bullets, callouts (> [!NOTE] / :::callout), pipe tables, and English/Tamil/Hindi scripts. Returns DOCX link, documentId, downloadTtlMinutes, and expiresAt.',
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: z.object({
         title: z.string().min(1).max(180).optional().describe('Document title; required for creation and optional when revising by documentId'),
-        content: z.string().min(1).max(180000).optional().describe('Complete document body in Markdown (headings #-###, - bullets, > [!NOTE] or :::callout blocks, | pipe | tables) for creation or full replacement. Omit when applying sectionOperations.'),
+        content: z.string().min(1).max(180000).optional().describe('Document body in Markdown (headings #-###, - bullets, > [!NOTE] or :::callout blocks, | pipe | tables). Do not repeat title as a leading # Title. Omit when applying sectionOperations.'),
         documentId: z.string().min(1).max(120).optional().describe('ID returned when the document was created; required for targeted section revisions'),
         sectionOperations: z.array(wordSectionOperationSchema).min(1).max(30).optional()
-          .describe('Ordered targeted operations (update/replace, insert/append, delete/remove) on uniquely named heading sections.'),
+          .describe('Ordered targeted operations (append, insert, replace/update, delete/remove) by unique heading or 0-based blockIndex.'),
         ...downloadTtlFields,
         returnBase64: z.boolean().optional().describe('Set true to include base64-encoded DOCX payload in the response')
       }).superRefine((input, context) => {
@@ -475,17 +513,17 @@ function createMcpServer() {
   server.registerTool(
     'create_or_revise_powerpoint',
     {
-      description: `Create a new PowerPoint deck or revise an existing deck by deckId (using full slides or targeted slideOperations). Supports themes (${themeNames.join(', ')}), accentColor, custom themeColors, layouts (${SLIDE_LAYOUTS.join(', ')}), two-column content, images, charts, tables, transitions, and Tamil/Hindi scripts.`,
+      description: `Create a new PowerPoint deck or revise an existing deck by deckId (using full slides or targeted slideOperations: update, insert, delete, reorder, update_notes). Supports themes (${themeNames.join(', ')}; default kaakitham-indigo), accentColor (#RRGGBB), custom themeColors, layouts (${SLIDE_LAYOUTS.join(', ')}), two-column content, images, charts, tables, transitions, and Tamil/Hindi scripts. Returns PPTX link, deckId, downloadTtlMinutes, and expiresAt.`,
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: z.object({
         deckId: z.string().min(1).max(120).optional().describe('Existing presentation deckId for full replacement or targeted slideOperations'),
         title: z.string().min(1).max(180).optional().describe('Presentation title (required when creating without deckId)'),
-        theme: z.string().min(1).max(60).optional().describe(`Theme name: ${themeNames.join(', ')}`),
+        theme: z.enum(themeNames).optional().describe(`Presentation theme (default "kaakitham-indigo"): ${themeNames.join(', ')}`),
         accentColor: accentColorSchema,
         themeColors: themeColorsSchema,
         slides: z.array(slideInputSchema).min(1).max(60).optional().describe('Slides in display order (required when creating without deckId; omit when using slideOperations)'),
         slideOperations: z.array(powerpointSlideOperationSchema).min(1).max(30).optional()
-          .describe('Targeted per-slide revisions (update/replace, insert/insert_after/insert_at, delete, update_notes) when revising by deckId'),
+          .describe('Targeted per-slide revisions (update, insert, delete, reorder, update_notes) when revising by deckId'),
         slideEdits: z.array(powerpointSlideOperationSchema).min(1).max(30).optional()
           .describe('Alias for slideOperations'),
         ...downloadTtlFields,
@@ -596,6 +634,42 @@ function createMcpServer() {
   );
 
   server.registerTool(
+    'read_word_document',
+    {
+      description: 'Read a previously created or revised Word document by documentId into indexed structured blocks (headings, paragraphs, bullets, callouts, tables) so you can review its structure before making targeted sectionOperations.',
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      inputSchema: z.object({
+        documentId: z.string().min(1).max(120).describe('Stored Word documentId')
+      })
+    },
+    async ({ documentId }) => {
+      try {
+        cleanExpiredFiles();
+        const doc = storedWordDocuments.get(documentId);
+        if (!doc) {
+          throw new Error(`Word document "${documentId}" was not found or has expired.`);
+        }
+        return {
+          content: [{
+            type: 'text',
+            text: JSON.stringify({
+              documentId: doc.documentId,
+              title: doc.title,
+              blockCount: doc.blocks.length,
+              fileId: doc.fileId,
+              updatedAt: new Date(doc.updatedAt).toISOString(),
+              expiresAt: new Date(doc.expiresAt).toISOString(),
+              blocks: doc.blocks.map((block, blockIndex) => ({ blockIndex, ...block }))
+            }, null, 2)
+          }]
+        };
+      } catch (error) {
+        return errorResult(error);
+      }
+    }
+  );
+
+  server.registerTool(
     'read_presentation',
     {
       description: 'Read a previously created deck by deckId or parse an uploaded pptxBase64 file into structured JSON slides so individual slides can be inspected and edited.',
@@ -689,7 +763,7 @@ function createMcpServer() {
         deckId: z.string().min(1).max(120).describe('Stored presentation deckId'),
         ...powerpointSlideOperationFields,
         title: z.string().min(1).max(180).optional().describe('Optional updated presentation title'),
-        theme: z.string().min(1).max(60).optional().describe('Optional updated presentation theme'),
+        theme: z.enum(themeNames).optional().describe(`Optional updated presentation theme (${themeNames.join(', ')})`),
         accentColor: accentColorSchema,
         themeColors: themeColorsSchema,
         ...downloadTtlFields,

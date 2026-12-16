@@ -303,26 +303,50 @@ export async function buildWordDocumentDetailed({ title, blocks }) {
   const scripts = { hasTamil: false, hasHindi: false };
   trackScripts(title, scripts);
 
+  const effectiveBlocks = [...blocks];
+  const normalizedTitle = String(title ?? '').trim().toLowerCase();
+  if (
+    normalizedTitle &&
+    effectiveBlocks[0]?.type === 'heading' &&
+    effectiveBlocks[0]?.level === 1 &&
+    String(effectiveBlocks[0]?.text ?? '').trim().toLowerCase() === normalizedTitle
+  ) {
+    effectiveBlocks.shift();
+  }
+
   const titleFont = resolveFontForText(title, 'Calibri');
-  const titleParagraph = titleFont.hasTamil || titleFont.hasHindi
-    ? new Paragraph({
-        heading: HeadingLevel.TITLE,
-        children: [new TextRun({ text: title, font: titleFont.font })]
+  const titleParagraph = new Paragraph({
+    heading: HeadingLevel.TITLE,
+    spacing: { after: 220 },
+    children: [
+      new TextRun({
+        text: String(title ?? ''),
+        bold: true,
+        size: 56,
+        color: '182230',
+        ...(titleFont.hasTamil || titleFont.hasHindi ? { font: titleFont.font } : {})
       })
-    : new Paragraph({ text: title, heading: HeadingLevel.TITLE });
+    ]
+  });
 
   const children = [titleParagraph];
+  const headingStyleSpec = {
+    1: { heading: HeadingLevel.HEADING_1, size: 40, color: '1E1B4B', spacing: { before: 280, after: 120 } },
+    2: { heading: HeadingLevel.HEADING_2, size: 30, color: '312E81', spacing: { before: 220, after: 90 } },
+    3: { heading: HeadingLevel.HEADING_3, size: 25, color: '334155', spacing: { before: 160, after: 60 } }
+  };
 
-  for (const block of blocks) {
+  for (const block of effectiveBlocks) {
     if (block.type === 'heading') {
-      const heading = {
-        1: HeadingLevel.HEADING_1,
-        2: HeadingLevel.HEADING_2,
-        3: HeadingLevel.HEADING_3
-      }[block.level] || HeadingLevel.HEADING_1;
+      const spec = headingStyleSpec[block.level] || headingStyleSpec[1];
       children.push(new Paragraph({
-        heading,
-        children: parseInlineMarkdownRuns(block.text ?? '', scripts)
+        heading: spec.heading,
+        spacing: spec.spacing,
+        children: parseInlineMarkdownRuns(block.text ?? '', scripts, {
+          bold: true,
+          size: spec.size,
+          color: spec.color
+        })
       }));
       continue;
     }
@@ -446,10 +470,49 @@ export async function buildWordDocumentDetailed({ title, blocks }) {
   const document = new Document({
     creator: 'Kaakitham MCP',
     title,
+    styles: {
+      paragraphStyles: [
+        {
+          id: 'Title',
+          name: 'Title',
+          basedOn: 'Normal',
+          next: 'Normal',
+          run: { font: 'Calibri', size: 56, bold: true, color: '182230' },
+          paragraph: { spacing: { after: 220 } }
+        },
+        {
+          id: 'Heading1',
+          name: 'heading 1',
+          basedOn: 'Normal',
+          next: 'Normal',
+          quickFormat: true,
+          run: { font: 'Calibri', size: 40, bold: true, color: '1E1B4B' },
+          paragraph: { spacing: { before: 280, after: 120 }, outlineLevel: 0 }
+        },
+        {
+          id: 'Heading2',
+          name: 'heading 2',
+          basedOn: 'Normal',
+          next: 'Normal',
+          quickFormat: true,
+          run: { font: 'Calibri', size: 30, bold: true, color: '312E81' },
+          paragraph: { spacing: { before: 220, after: 90 }, outlineLevel: 1 }
+        },
+        {
+          id: 'Heading3',
+          name: 'heading 3',
+          basedOn: 'Normal',
+          next: 'Normal',
+          quickFormat: true,
+          run: { font: 'Calibri', size: 25, bold: true, color: '334155' },
+          paragraph: { spacing: { before: 160, after: 60 }, outlineLevel: 2 }
+        }
+      ]
+    },
     sections: [{ children }]
   });
   const buffer = await Packer.toBuffer(document);
-  return { buffer, warnings, blockCount: blocks.length };
+  return { buffer, warnings, blockCount: effectiveBlocks.length };
 }
 
 export async function buildWordDocument({ title, blocks }) {
@@ -532,7 +595,7 @@ function addBulletsText(slide, items, box, theme, fontSize, tracker) {
         fontFace: font,
         fontSize,
         color: theme.text,
-        bullet: { indent: 18 },
+        bullet: { indent: 18, color: theme.accent || theme.primary },
         breakLine: idx < items.length - 1
       }
     });
@@ -568,6 +631,17 @@ function addSlideTitle(slide, titleText, box, theme, fontSize, align, tracker) {
     valign: 'mid',
     margin: 0,
     fit: 'shrink'
+  });
+  const underlineW = align === 'center' ? Math.min(2.4, box.w * 0.35) : Math.min(2.2, box.w * 0.25);
+  const underlineX = align === 'center' ? box.x + (box.w - underlineW) / 2 : box.x;
+  const underlineY = Math.min(SLIDE_H - 0.85, box.y + box.h + 0.04);
+  slide.addShape('rect', {
+    x: underlineX,
+    y: underlineY,
+    w: underlineW,
+    h: 0.045,
+    fill: { color: theme.accent || theme.primary },
+    line: { color: theme.accent || theme.primary, transparency: 100 }
   });
 }
 
@@ -844,8 +918,10 @@ export async function buildPowerPointDetailed({
     let bgHex = resolvedTheme.background;
     if (s.background) {
       const customBg = normalizeHex(s.background);
-      if (customBg) bgHex = customBg;
-      else warnings.push(`Slide ${index + 1}: invalid background hex "${s.background}".`);
+      if (!customBg) {
+        throw new Error(`Slide ${index + 1}: invalid background hex "${s.background}". Expected a 6-digit hex color like "#0F172A".`);
+      }
+      bgHex = customBg;
     }
 
     let transition = s.transition || 'none';

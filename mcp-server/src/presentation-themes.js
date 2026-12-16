@@ -108,10 +108,12 @@ export function normalizeHex(raw) {
 
 export function resolveTheme(themeName = 'kaakitham-indigo', themeColors = null, accentColor = null) {
   const warnings = [];
-  const key = typeof themeName === 'string' && themeName.trim() ? themeName.trim() : 'kaakitham-indigo';
-  const base = PRESENTATION_THEMES[key] ?? PRESENTATION_THEMES['kaakitham-indigo'];
-  if (!PRESENTATION_THEMES[key] && themeName) {
-    warnings.push(`Unknown theme "${themeName}", using "kaakitham-indigo".`);
+  const key = themeName === undefined || themeName === null || String(themeName).trim() === ''
+    ? 'kaakitham-indigo'
+    : String(themeName).trim();
+  const base = PRESENTATION_THEMES[key];
+  if (!base) {
+    throw new Error(`Unknown theme "${themeName}". Supported themes: ${Object.keys(PRESENTATION_THEMES).join(', ')}.`);
   }
 
   const theme = {
@@ -120,15 +122,15 @@ export function resolveTheme(themeName = 'kaakitham-indigo', themeColors = null,
   };
 
   if (accentColor !== undefined && accentColor !== null && String(accentColor).trim() !== '') {
-    const normAccent = normalizeHex(String(accentColor));
-    if (normAccent) {
-      theme.primary = normAccent;
-      theme.accent = normAccent;
-      if (theme.chartColors.length) {
-        theme.chartColors[0] = normAccent;
-      }
-    } else {
-      warnings.push(`Invalid hex color for accentColor: "${accentColor}".`);
+    const rawAccent = String(accentColor).trim();
+    if (!/^#[0-9A-Fa-f]{6}$/.test(rawAccent)) {
+      throw new Error(`Invalid accentColor "${accentColor}". Expected a 6-digit hex color like "#0D9488".`);
+    }
+    const normAccent = rawAccent.slice(1).toUpperCase();
+    theme.primary = normAccent;
+    theme.accent = normAccent;
+    if (theme.chartColors.length) {
+      theme.chartColors[0] = normAccent;
     }
   }
 
@@ -136,11 +138,10 @@ export function resolveTheme(themeName = 'kaakitham-indigo', themeColors = null,
     for (const field of ['primary', 'background', 'surface', 'text', 'muted', 'accent', 'border']) {
       if (themeColors[field] === undefined || themeColors[field] === null || themeColors[field] === '') continue;
       const norm = normalizeHex(themeColors[field]);
-      if (norm) {
-        theme[field] = norm;
-      } else {
-        warnings.push(`Invalid hex color for themeColors.${field}: "${themeColors[field]}".`);
+      if (!norm) {
+        throw new Error(`Invalid hex color for themeColors.${field}: "${themeColors[field]}".`);
       }
+      theme[field] = norm;
     }
   }
 

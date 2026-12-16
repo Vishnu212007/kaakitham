@@ -91,6 +91,8 @@ kaakitham/
 ├── kaakitham-ai-studio.js      # Bring-your-own-key AI drafting for Word and PowerPoint
 ├── kaakitham-web-browser.js    # Online Browser, Web Search & Page Reader / Clipper
 ├── mcp-server/                 # Optional remote MCP service for AI document generation & web browsing
+├── .well-known/assetlinks.json # Android Digital Asset Links template for Play Store TWA
+├── .nojekyll                   # Ensures GitHub Pages serves .well-known/assetlinks.json
 ├── favicon.svg                 # App SVG icon
 ├── manifest.json               # PWA web app manifest
 ├── sw.js                       # Service worker (cache-first local, network-first CDN)
@@ -118,3 +120,22 @@ Because Kaakitham Studio is 100% static HTML/JS/JSON/SVG with no build step:
 
 - **GitHub Pages**: Push this folder to a GitHub repository, open **Settings → Pages**, choose **Deploy from a branch** (`main` / `/(root)`), and save. Your site will be served directly from `index.html`.
 - **Netlify**: Drag and drop the folder into **Netlify Drop** (`app.netlify.com/drop`) or connect your Git repository with an empty build command and publish directory `.`.
+
+## Google Play Store (Trusted Web Activity)
+
+Kaakitham Studio can be packaged as an Android Trusted Web Activity (TWA) app pointing to `https://vishnu212007.github.io/kaakitham/`:
+
+1. **Generate the Android Project (Bubblewrap CLI or PWABuilder)**:
+   - **Bubblewrap CLI**:
+     ```bash
+     npm install -g @bubblewrap/cli
+     bubblewrap init --manifest="https://vishnu212007.github.io/kaakitham/manifest.json"
+     bubblewrap build
+     ```
+   - **PWABuilder**: Enter `https://vishnu212007.github.io/kaakitham/`, select **Store Package → Android (Trusted Web Activity)**, set package ID `com.vishnu212007.kaakitham`, and download the `.aab` bundle + signing key info.
+2. **Configure Digital Asset Links (`.well-known/assetlinks.json`)**:
+   - Copy the **SHA-256 certificate fingerprint** from Bubblewrap (or **Play Console → Setup → App integrity → Play App Signing** after uploading your first release).
+   - Replace `REPLACE_WITH_SHA256_SIGNING_CERT_FINGERPRINT_FROM_BUBBLEWRAP_OR_PLAY_APP_SIGNING` in [`.well-known/assetlinks.json`](./.well-known/assetlinks.json) and push to `main`.
+   - `.nojekyll` is already included at the repo root so GitHub Pages serves `https://vishnu212007.github.io/kaakitham/.well-known/assetlinks.json` directly (verify it returns HTTP `200` JSON with no browser address bar in the TWA).
+3. **Upload to Google Play Console**:
+   - Create an app in **Google Play Console**, complete store listing/content rating/data safety declarations, and upload the signed `.aab` (`app-release-bundle.aab`) to an Internal or Production track.

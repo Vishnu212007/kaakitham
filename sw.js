@@ -1,5 +1,5 @@
-const STATIC_CACHE = 'kaakitham-static-v26';
-const RUNTIME_CACHE = 'kaakitham-runtime-v26';
+const STATIC_CACHE = 'kaakitham-static-v29';
+const RUNTIME_CACHE = 'kaakitham-runtime-v29';
 
 const CORE_ASSETS = [
   './',
@@ -21,6 +21,7 @@ const CORE_ASSETS = [
   './kaakitham-msppt.js',
   './kaakitham-word-ultra.js',
   './kaakitham-ai-studio.js',
+  './kaakitham-web-browser.js',
   './logo.png',
   './manifest.json'
 ];

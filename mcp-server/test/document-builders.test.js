@@ -10,6 +10,7 @@ import {
   parseWordMarkdown
 } from '../src/document-builders.js';
 import { getDefaultDownloadTtlMinutes, resolveDownloadTtl } from '../src/download-config.js';
+import { resolveTheme } from '../src/presentation-themes.js';
 import { applyPowerPointSlideOperation, applyWordSectionOperations } from '../src/revision-operations.js';
 
 test('builds a DOCX containing Unicode text', async () => {
@@ -109,4 +110,112 @@ test('DOWNLOAD_TTL_MINUTES defaults to 60 and honors configured values', () => {
   assert.equal(getDefaultDownloadTtlMinutes({ DOWNLOAD_TTL_MINUTES: '90' }), 90);
   assert.equal(getDefaultDownloadTtlMinutes({ FILE_TTL_HOURS: '2' }), 120);
   assert.equal(resolveDownloadTtl({ ttlMinutes: 45, defaultTtlMinutes: 60 }).effectiveMinutes, 45);
+});
+
+test('Word skips duplicate leading H1 matching title and defines Title/H1/H2/H3 hierarchy', async () => {
+  const md = '# Render Smoke Test Doc\n\n## Overview\n\nBody text\n\n### Details\n\nMore text';
+  const blocks = parseWordMarkdown(md);
+  const { buffer, blockCount } = await buildWordDocumentDetailed({ title: 'Render Smoke Test Doc', blocks });
+  assert.equal(blockCount, 4); // leading duplicate H1 skipped
+  const zip = await JSZip.loadAsync(buffer);
+  const docXml = await zip.file('word/document.xml').async('string');
+  const stylesXml = await zip.file('word/styles.xml').async('string');
+  const titleMatches = docXml.match(/Render Smoke Test Doc/g) || [];
+  assert.equal(titleMatches.length, 1);
+  assert.match(stylesXml, /w:val="56"/);
+  assert.match(stylesXml, /w:val="40"/);
+  assert.match(stylesXml, /w:val="30"/);
+  assert.match(stylesXml, /w:val="25"/);
+});
+
+test('PowerPoint midnight-slate + #0D9488 emits dark slate bg and teal accent XML colors', async () => {
+  const { buffer } = await buildPowerPointDetailed({
+    title: 'Smoke Deck',
+    theme: 'midnight-slate',
+    accentColor: '#0D9488',
+    slides: [
+      { title: 'Cover', layout: 'title', bullets: ['Subtitle'] },
+      { title: 'Details', layout: 'title-and-bullets', bullets: ['Bullet A', 'Bullet B'] }
+    ]
+  });
+  const zip = await JSZip.loadAsync(buffer);
+  const slide2Xml = await zip.file('ppt/slides/slide2.xml').async('string');
+  assert.match(slide2Xml, /0F172A/i);
+  assert.match(slide2Xml, /0D9488/i);
+  assert.equal(/5948D6/i.test(slide2Xml), false);
+});
+
+test('Rejects unknown theme, invalid hex accent, out-of-range slide index, and supports reorder & blockIndex', () => {
+  assert.throws(() => resolveTheme('nonexistent-theme'), /Unknown theme/);
+  assert.throws(() => resolveTheme('midnight-slate', null, 'teal'), /Invalid accentColor/);
+
+  assert.throws(
+    () => applyPowerPointSlideOperation([{ title: 'One', bullets: [] }], { action: 'delete', slideNumber: 5 }),
+    /slideNumber must be between/
+  );
+
+  const reordered = applyPowerPointSlideOperation(
+    [{ title: 'S1', bullets: [] }, { title: 'S2', bullets: [] }, { title: 'S3', bullets: [] }],
+    { action: 'reorder', slideNumber: 1, toSlideNumber: 3 }
+  );
+  assert.deepEqual(reordered.map((s) => s.title), ['S2', 'S3', 'S1']);
+
+  const partial = applyPowerPointSlideOperation(
+    [{ title: 'S1', bullets: ['Keep'], notes: 'Old' }],
+    { action: 'update', slideNumber: 1, notes: 'New' }
+  );
+  assert.deepEqual(partial[0].bullets, ['Keep']);
+  assert.equal(partial[0].notes, 'New');
+
+  const byIdx = applyWordSectionOperations(
+    [{ type: 'heading', level: 2, text: 'Overview' }, { type: 'paragraph', text: 'First' }],
+    [{ blockIndex: 1, action: 'append', content: '- Added bullet' }]
+  );
+  assert.equal(byIdx.length, 3);
+  assert.equal(byIdx[2].type, 'bullet');
+  assert.throws(
+    () => applyWordSectionOperations(byIdx, [{ blockIndex: 99, action: 'delete' }]),
+    /blockIndex must be between/
+  );
+});
+
+test('PowerPoint renders charts (bar/line/pie), data tables, and embedded base64 images', async () => {
+  const png1x1Base64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const { buffer, slideCount, warnings } = await buildPowerPointDetailed({
+    title: 'Charts Tables & Images',
+    theme: 'corporate-navy',
+    slides: [
+      {
+        title: 'Revenue Bar Chart',
+        layout: 'chart',
+        chart: {
+          type: 'bar',
+          title: 'Quarterly Revenue ($M)',
+          categories: ['Q1', 'Q2', 'Q3', 'Q4'],
+          series: [{ name: '2026', values: [12, 16, 21, 28] }]
+        }
+      },
+      {
+        title: 'Metric Breakdown',
+        layout: 'table',
+        table: {
+          headers: ['Region', 'Growth', 'Status'],
+          rows: [['APAC', '+32%', 'On Track'], ['EMEA', '+19%', 'On Track']]
+        }
+      },
+      {
+        title: 'Visual Architecture',
+        layout: 'image-plus-text',
+        bullets: ['Edge PWA on GitHub Pages', 'Stateless Render MCP connector'],
+        image: { base64: png1x1Base64, mimeType: 'image/png', position: 'right', caption: 'Architecture badge' }
+      }
+    ]
+  });
+
+  assert.equal(slideCount, 3);
+  assert.equal(warnings.length, 0);
+  const zip = await JSZip.loadAsync(buffer);
+  assert.ok(Object.keys(zip.files).some((k) => k.startsWith('ppt/charts/chart')));
+  assert.match(await zip.file('ppt/slides/slide2.xml').async('string'), /<a:tbl>/);
+  assert.ok(Object.keys(zip.files).some((k) => k.startsWith('ppt/media/')));
 });
