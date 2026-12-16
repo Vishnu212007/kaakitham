@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Serif:ital,wght@0,400;0,700;1,400;1,700&family=Plus+Jakarta+Sans:wght@600;700;800&family=Tinos:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet" />
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1101,18 +1101,73 @@
     }
 
     .doc-page {
+      --kt-pad-y: 56px;
+      --kt-pad-x: 64px;
       width: 794px;
       min-height: 1123px;
       background: #ffffff;
       color: #0f172a;
-      border-radius: 6px;
-      box-shadow: var(--shadow-page);
-      padding: 56px 64px;
+      border-radius: 3px;
+      border: 1px solid rgba(15, 23, 42, 0.14);
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.07), 0 16px 36px -10px rgba(15, 23, 42, 0.16);
+      padding: var(--kt-pad-y) var(--kt-pad-x);
       position: relative;
       outline: none;
       user-select: text;
       transition: box-shadow 0.2s ease, background 0.2s ease;
       overflow: hidden;
+    }
+    body[data-page-margins="narrow"] .doc-page:not(.ppt-slide) {
+      --kt-pad-y: 28px;
+      --kt-pad-x: 32px;
+    }
+    body[data-page-margins="wide"] .doc-page:not(.ppt-slide) {
+      --kt-pad-y: 84px;
+      --kt-pad-x: 96px;
+    }
+    .kt-a4-margin-guides {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      user-select: none;
+      z-index: 1;
+    }
+    .kt-a4-margin-guides span {
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      border-color: rgba(148, 163, 184, 0.55);
+      border-style: solid;
+      border-width: 0;
+    }
+    .kt-a4-margin-guides span:nth-child(1) {
+      top: calc(var(--kt-pad-y) - 1px);
+      left: calc(var(--kt-pad-x) - 14px);
+      border-top-width: 1px;
+      border-right-width: 1px;
+    }
+    .kt-a4-margin-guides span:nth-child(2) {
+      top: calc(var(--kt-pad-y) - 1px);
+      right: calc(var(--kt-pad-x) - 14px);
+      border-top-width: 1px;
+      border-left-width: 1px;
+    }
+    .kt-a4-margin-guides span:nth-child(3) {
+      bottom: calc(var(--kt-pad-y) - 1px);
+      left: calc(var(--kt-pad-x) - 14px);
+      border-bottom-width: 1px;
+      border-right-width: 1px;
+    }
+    .kt-a4-margin-guides span:nth-child(4) {
+      bottom: calc(var(--kt-pad-y) - 1px);
+      right: calc(var(--kt-pad-x) - 14px);
+      border-bottom-width: 1px;
+      border-left-width: 1px;
+    }
+    body.msw-web-layout .kt-a4-margin-guides,
+    body.kaakitham-capturing .kt-a4-margin-guides,
+    body.kaakitham-capturing .kaakitham-export-hide {
+      display: none !important;
     }
     .doc-page.active-page {
       box-shadow: 0 0 0 2px var(--brand), var(--shadow-page);
@@ -1148,8 +1203,8 @@
       position: relative;
       z-index: 2;
     }
-    .page-editable h1 { font-size: 28px; line-height: 1.25; margin-bottom: 14px; font-family: 'Plus Jakarta Sans', sans-serif; }
-    .page-editable h2 { font-size: 21px; line-height: 1.3; margin: 16px 0 8px; font-family: 'Plus Jakarta Sans', sans-serif; }
+    .page-editable h1 { font-size: 28px; line-height: 1.25; margin-bottom: 14px; font-family: var(--word-doc-font, 'Plus Jakarta Sans', sans-serif); }
+    .page-editable h2 { font-size: 21px; line-height: 1.3; margin: 16px 0 8px; font-family: var(--word-doc-font, 'Plus Jakarta Sans', sans-serif); }
     .page-editable h3 { font-size: 17px; margin: 12px 0 6px; }
     .page-editable p  { margin-bottom: 10px; }
     .page-editable ul, .page-editable ol { margin: 8px 0 12px 24px; }
@@ -1691,10 +1746,17 @@
       <option value="BLOCKQUOTE">Quote</option>
       <option value="PRE">Code Block</option>
     </select>
-    <select class="ribbon-select" id="fontFamilySelect" onchange="execCmd('fontName', this.value)" title="Font Family">
-      <option value="Inter, sans-serif">Inter</option>
-      <option value="Plus Jakarta Sans, sans-serif">Jakarta Sans</option>
+    <select class="ribbon-select" id="fontFamilySelect" onchange="execCmd('fontName', this.value)" title="Font Family / Letter Type">
+      <option value="Times New Roman, Tinos, Georgia, serif">Times New Roman</option>
+      <option value="Calibri, Inter, sans-serif">Calibri</option>
+      <option value="Arial, Helvetica, sans-serif">Arial</option>
+      <option value="Cambria, Georgia, serif">Cambria</option>
       <option value="Georgia, serif">Georgia</option>
+      <option value="Garamond, Noto Serif, serif">Garamond</option>
+      <option value="Inter, sans-serif" selected>Inter</option>
+      <option value="Plus Jakarta Sans, sans-serif">Jakarta Sans</option>
+      <option value="Verdana, sans-serif">Verdana</option>
+      <option value="Courier New, JetBrains Mono, monospace">Courier New</option>
       <option value="JetBrains Mono, monospace">JetBrains Mono</option>
     </select>
     <select class="ribbon-select" id="fontSizeSelect" onchange="execCmd('fontSize', this.value)" title="Font Size">
@@ -2112,7 +2174,8 @@
           <button class="btn btn-sm" style="flex:1;justify-content:center;" onclick="changeZoom(-0.1)" aria-label="Zoom out">-</button>
           <button class="btn btn-sm mono" id="zoomLabel" onclick="setZoom(1)" title="Click to reset to 100%" style="min-width:54px;justify-content:center;">100%</button>
           <button class="btn btn-sm" style="flex:1;justify-content:center;" onclick="changeZoom(0.1)" aria-label="Zoom in">+</button>
-          <button class="btn btn-sm" onclick="fitZoomToStage()" title="Fit to viewport width">Fit</button>
+          <button class="btn btn-sm" onclick="fitZoomToStage()" title="Fit A4 page width">Width</button>
+          <button class="btn btn-sm" onclick="fitZoomToPage()" title="Fit whole A4 page in view">Page</button>
         </div>
       </div>
     </aside>
@@ -2705,7 +2768,14 @@
         ? `<h1>Presentation Title</h1><p>Click anywhere to edit slide text, choose a slide theme above, or press Present.</p>`
         : `<h1>Untitled ${type.toUpperCase()} Document</h1><p>Start typing or use the Edit ribbon above to format text, add tables, draw, or sign.</p>`;
 
-      pages = [{ html: starter, isSlide: type === 'ppt', theme: 'clean', drawing: null, boxes: [] }];
+      pages = [{
+        html: starter,
+        isSlide: type === 'ppt',
+        theme: 'clean',
+        drawing: null,
+        boxes: [],
+        pageSetup: type === 'ppt' ? undefined : { size: 'A4', orientation: 'portrait' }
+      }];
       activePageIndex = 0;
       document.getElementById('docTitle').value = `Untitled_${type.toUpperCase()}`;
       setViewMode('editor');
@@ -2833,8 +2903,17 @@
 
         const chipBar = document.createElement('div');
         chipBar.className = 'page-chip-bar';
+        const paperMeta = (() => {
+          if (p.isSlide) return '';
+          const setup = typeof window.getKaakithamPageSetup === 'function'
+            ? window.getKaakithamPageSetup(p)
+            : (p.pageSetup || { size: 'A4', orientation: 'portrait' });
+          const mmMap = { A4: '210 × 297 mm', Letter: '215.9 × 279.4 mm', Legal: '215.9 × 355.6 mm', A5: '148 × 210 mm' };
+          const orientLabel = setup.orientation === 'landscape' ? ' Landscape' : '';
+          return ` · ${setup.size || 'A4'}${orientLabel} (${mmMap[setup.size] || mmMap.A4})`;
+        })();
         chipBar.innerHTML = `
-          <span>${p.isSlide ? 'Slide' : 'Page'} ${idx + 1} of ${pages.length}</span>
+          <span>${p.isSlide ? 'Slide' : 'Page'} ${idx + 1} of ${pages.length}${paperMeta}</span>
           <div class="page-chip-actions">
             <button class="page-overflow-btn" type="button" onclick="splitPageOverflow(${idx})" title="Move overflowing content to a new page">Split overflow</button>
             <button class="thumb-mini-btn" onclick="duplicatePage(${idx})" title="Duplicate">Duplicate</button>
@@ -2888,6 +2967,13 @@
         setupFreehandCanvas(canvas, idx, p.drawing);
 
         card.appendChild(editable);
+        if (!p.isSlide) {
+          const marginGuides = document.createElement('div');
+          marginGuides.className = 'kt-a4-margin-guides kaakitham-export-hide';
+          marginGuides.setAttribute('aria-hidden', 'true');
+          marginGuides.innerHTML = '<span></span><span></span><span></span><span></span>';
+          card.appendChild(marginGuides);
+        }
         card.appendChild(canvas);
 
         // Render persisted floating boxes
@@ -3052,14 +3138,19 @@
 
     function addPage() {
       if (pages.length === 0) return createNewDocument('word');
-      const isSlide = docMode === 'ppt' || (pages[activePageIndex] && pages[activePageIndex].isSlide);
-      const theme = isSlide ? ((pages[activePageIndex] && pages[activePageIndex].theme) || 'clean') : 'clean';
+      const refPage = pages[activePageIndex] || pages[0];
+      const isSlide = docMode === 'ppt' || (refPage && refPage.isSlide);
+      const theme = isSlide ? ((refPage && refPage.theme) || 'clean') : 'clean';
+      const setup = !isSlide
+        ? (refPage && refPage.pageSetup ? { ...refPage.pageSetup } : { size: 'A4', orientation: 'portrait' })
+        : undefined;
       pages.push({
         html: isSlide ? `<h2>New Slide</h2><p>Click to edit slide content...</p>` : `<p>New page content...</p>`,
         isSlide,
         theme,
         drawing: null,
-        boxes: []
+        boxes: [],
+        pageSetup: setup
       });
       activePageIndex = pages.length - 1;
       renderPages();
@@ -4355,6 +4446,7 @@
       const domPages = Array.from(document.querySelectorAll('#pagesWrapper .doc-page'));
       const activeMarked = document.querySelector('#pagesWrapper .doc-page.active-page');
       if (activeMarked) activeMarked.classList.remove('active-page');
+      document.body.classList.add('kaakitham-capturing', 'kaakitham-forms-capturing');
 
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 
@@ -4402,6 +4494,7 @@
         console.error(err);
         showToast('PDF export failed');
       } finally {
+        document.body.classList.remove('kaakitham-capturing', 'kaakitham-forms-capturing');
         applyZoomLayout();
         if (activeMarked) activeMarked.classList.add('active-page');
       }
@@ -4532,6 +4625,20 @@
       const available = Math.max(240, stage.clientWidth - 48);
       setZoom(Math.min(1.15, available / targetWidth));
     }
+
+    function fitZoomToPage() {
+      const stage = document.getElementById('middleStage');
+      if (!stage || !pages.length) return setZoom(1);
+      const active = pages[activePageIndex] || pages[0];
+      const dims = typeof window.getKaakithamPageDimensions === 'function'
+        ? window.getKaakithamPageDimensions(active)
+        : (active.isSlide ? { width: 960, height: 540 } : { width: 794, height: 1123 });
+      const availW = Math.max(240, stage.clientWidth - 56);
+      const availH = Math.max(240, stage.clientHeight - 76);
+      setZoom(Math.min(1.15, availW / (dims.width || 794), availH / (dims.height || 1123)));
+    }
+    window.fitZoomToPage = fitZoomToPage;
+    window.fitZoomToStage = fitZoomToStage;
 
     function autoFitOnNarrowViewport() {
       const stage = document.getElementById('middleStage');
@@ -4712,6 +4819,7 @@
         { label: 'Export as Plain Text (.txt)', kbd: '', run: () => exportToTXT() },
         { label: 'Toggle Dark / Light Theme', kbd: '', run: () => toggleTheme() },
         { label: 'Zoom Fit to Viewport', kbd: '', run: () => fitZoomToStage() },
+        { label: 'Zoom Fit Whole A4 Page', kbd: '', run: () => fitZoomToPage() },
         { label: 'Zoom Reset 100%', kbd: '', run: () => setZoom(1) },
         { label: 'Undo', kbd: 'Ctrl+Z', run: () => undoAction() },
         { label: 'Redo', kbd: 'Ctrl+Y', run: () => redoAction() }

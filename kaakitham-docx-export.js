@@ -22,7 +22,19 @@
     } catch (_) {
       key = 'clean-report';
     }
-    return WORD_STYLE_PRESET_MAP[key] || WORD_STYLE_PRESET_MAP['clean-report'];
+    const base = WORD_STYLE_PRESET_MAP[key] || WORD_STYLE_PRESET_MAP['clean-report'];
+    let docFont = '';
+    try {
+      docFont = (typeof document !== 'undefined' && document.body && document.body.getAttribute('data-word-doc-font'))
+        || localStorage.getItem('kaakitham_word_doc_font_v1')
+        || '';
+    } catch (_) {
+      docFont = '';
+    }
+    const cleanDocFont = docFont && docFont !== 'auto'
+      ? docFont.split(',')[0].replace(/["']/g, '').trim()
+      : '';
+    return cleanDocFont ? Object.assign({}, base, { font: cleanDocFont }) : base;
   }
 
   let docxLoadPromise = null;
@@ -442,6 +454,17 @@
           if (Number.isFinite(value) && value > 0) next.fontSizePt = fontSize[2].toLowerCase() === 'px' ? value * 0.75 : value;
         }
         if (curr.style.fontFamily) next.font = curr.style.fontFamily.replace(/["']/g, '').split(',')[0].trim();
+        if (curr.style.letterSpacing && curr.style.letterSpacing !== 'normal') {
+          const lsMatch = String(curr.style.letterSpacing).match(/^(-?[\d.]+)\s*(pt|px|em)$/i);
+          if (lsMatch) {
+            const num = Number(lsMatch[1]);
+            const unit = lsMatch[2].toLowerCase();
+            if (Number.isFinite(num)) {
+              const basePt = next.fontSizePt || 11;
+              next.letterSpacingPt = unit === 'pt' ? num : (unit === 'px' ? num * 0.75 : num * basePt);
+            }
+          }
+        }
         const td = curr.style.textDecoration || '';
         if (td.includes('underline')) next.underline = true;
         if (td.includes('line-through')) next.strike = true;
@@ -452,9 +475,15 @@
         if (bg) next.fill = bg;
       }
 
-      if (tag === 'FONT' && curr.getAttribute('color')) {
-        const fg = toHex6(curr.getAttribute('color'), null);
-        if (fg) next.color = fg;
+      if (tag === 'FONT') {
+        if (curr.getAttribute('color')) {
+          const fg = toHex6(curr.getAttribute('color'), null);
+          if (fg) next.color = fg;
+        }
+        if (curr.getAttribute('face')) {
+          const face = curr.getAttribute('face').replace(/["']/g, '').split(',')[0].trim();
+          if (face) next.font = face;
+        }
       }
 
       Array.from(curr.childNodes).forEach(child => walk(child, next));
@@ -574,6 +603,10 @@
 
       if (sp.underline) {
         runOpts.underline = { type: UnderlineType.SINGLE };
+      }
+
+      if (Number.isFinite(sp.letterSpacingPt) && sp.letterSpacingPt !== 0) {
+        runOpts.characterSpacing = Math.max(-400, Math.min(1000, Math.round(sp.letterSpacingPt * 20)));
       }
 
       const color = sp.color || def.color;
@@ -1358,7 +1391,8 @@
     const pageSizes = {
       A4: [11906, 16838],
       Letter: [12240, 15840],
-      Legal: [12240, 20160]
+      Legal: [12240, 20160],
+      A5: [8391, 11906]
     };
     const marginPreset = (typeof document !== 'undefined' && document.body && document.body.getAttribute('data-page-margins')) || 'normal';
     const marginTwip = marginPreset === 'narrow' ? 720 : marginPreset === 'wide' ? 1800 : 1440;

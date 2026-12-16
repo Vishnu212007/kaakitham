@@ -11,7 +11,8 @@
   const PAGE_CM = {
     A4: [21, 29.7],
     Letter: [21.59, 27.94],
-    Legal: [21.59, 35.56]
+    Legal: [21.59, 35.56],
+    A5: [14.8, 21]
   };
 
   let settings = readSettings();
@@ -196,6 +197,19 @@
       const pt = block.style.marginBottom.endsWith('pt') ? Math.round(mb) : Math.round(mb * 72 / 96);
       const opt = Array.from(spaceAfter.options).find(o => Number(o.value) === pt);
       spaceAfter.value = opt ? opt.value : '';
+    }
+
+    const wsSel = $('mswWordSpacing');
+    if (wsSel && document.activeElement !== wsSel) {
+      const wsEl = el.closest('[style*="word-spacing"]') || block;
+      const inlineWs = wsEl && wsEl.style ? wsEl.style.wordSpacing : '';
+      wsSel.value = inlineWs && Array.from(wsSel.options).some(o => o.value === inlineWs) ? inlineWs : 'normal';
+    }
+    const lsSel = $('mswLetterSpacing');
+    if (lsSel && document.activeElement !== lsSel) {
+      const lsEl = el.closest('[style*="letter-spacing"]') || block;
+      const inlineLs = lsEl && lsEl.style ? lsEl.style.letterSpacing : '';
+      lsSel.value = inlineLs && Array.from(lsSel.options).some(o => o.value === inlineLs) ? inlineLs : 'normal';
     }
   }
 
@@ -2119,6 +2133,19 @@
     }
     const cp = currentPage();
     if (colsSel && cp) colsSel.value = String(Math.max(1, Math.min(3, Number(cp.mswColumns) || 1)));
+    const setup = cp && typeof window.getKaakithamPageSetup === 'function'
+      ? window.getKaakithamPageSetup(cp)
+      : ((cp && cp.pageSetup) || { size: 'A4', orientation: 'portrait' });
+    if ($('mswPageSize') && document.activeElement !== $('mswPageSize')) {
+      $('mswPageSize').value = setup.size || 'A4';
+    }
+    if ($('mswOrientation') && document.activeElement !== $('mswOrientation')) {
+      $('mswOrientation').value = setup.orientation || 'portrait';
+    }
+    if ($('mswPaperStatus')) {
+      const oText = setup.orientation === 'landscape' ? 'Landscape' : 'Portrait';
+      $('mswPaperStatus').textContent = `${setup.size || 'A4'} · ${oText}`;
+    }
 
     const activeBorder = normalizeBorderPreset(
       (cp && !cp.isSlide && cp.pageBorder) ||
@@ -2312,7 +2339,8 @@
     });
     const sizeDown = makeButton('A−', 'mswFontSmaller', 'Decrease font size');
     const sizeUp = makeButton('A+', 'mswFontLarger', 'Increase font size');
-    fontGroup.append(fontSize, sizeList, sizeDown, sizeUp);
+    const applyDocFontBtn = makeButton('Doc Font', 'mswApplyFontDoc', 'Apply selected font as the whole document default font (e.g. Times New Roman)', 'msw-word-only');
+    fontGroup.append(fontSize, sizeList, sizeDown, sizeUp, applyDocFontBtn);
 
     const scriptGroup = group(home, 'Script');
     scriptGroup.append(
@@ -2336,6 +2364,36 @@
 
     const painterGroup = group(home, 'Clipboard');
     painterGroup.appendChild(makeButton('Format Painter', 'mswFormatPainter', 'Copy formatting and apply it to the next text selection'));
+
+    const textSpacingGroup = group(home, 'Text Spacing', 'msw-word-only');
+    const wordSpacingSel = document.createElement('select');
+    wordSpacingSel.id = 'mswWordSpacing';
+    wordSpacingSel.className = 'ribbon-select input-sm';
+    wordSpacingSel.setAttribute('aria-label', 'Word spacing');
+    wordSpacingSel.title = 'Word Spacing (select words or active paragraph)';
+    wordSpacingSel.innerHTML = [
+      '<option value="normal">Word Space: Normal</option>',
+      '<option value="-1px">Word: Tight (-1px)</option>',
+      '<option value="-0.5px">Word: Compact (-0.5px)</option>',
+      '<option value="1.5px">Word: Relaxed (+1.5px)</option>',
+      '<option value="3px">Word: Wide (+3px)</option>',
+      '<option value="6px">Word: Extra Wide (+6px)</option>',
+      '<option value="10px">Word: Double (+10px)</option>'
+    ].join('');
+    const letterSpacingSel = document.createElement('select');
+    letterSpacingSel.id = 'mswLetterSpacing';
+    letterSpacingSel.className = 'ribbon-select input-sm';
+    letterSpacingSel.setAttribute('aria-label', 'Letter spacing');
+    letterSpacingSel.title = 'Letter / Character Spacing';
+    letterSpacingSel.innerHTML = [
+      '<option value="normal">Letter Space: Normal</option>',
+      '<option value="-0.03em">Letter: Tight (-0.03em)</option>',
+      '<option value="-0.015em">Letter: Compact (-0.015em)</option>',
+      '<option value="0.03em">Letter: Expanded (+0.03em)</option>',
+      '<option value="0.06em">Letter: Wide (+0.06em)</option>',
+      '<option value="0.12em">Letter: Display (+0.12em)</option>'
+    ].join('');
+    textSpacingGroup.append(wordSpacingSel, letterSpacingSel);
 
     const stylesGroup = group(home, 'Quick Styles', 'msw-word-only');
     const styles = document.createElement('div');
@@ -2476,6 +2534,38 @@
 
     /* ---- LAYOUT ---- */
     const layout = panels.Layout;
+    const paperGroup = group(layout, 'A4 & Paper Format', 'msw-word-only');
+    const pageSizeSel = document.createElement('select');
+    pageSizeSel.id = 'mswPageSize';
+    pageSizeSel.className = 'ribbon-select input-sm';
+    pageSizeSel.setAttribute('aria-label', 'Page size');
+    pageSizeSel.title = 'Paper Format (A4, Letter, Legal, A5)';
+    pageSizeSel.innerHTML = '<option value="A4">A4 (210×297mm)</option><option value="Letter">Letter</option><option value="Legal">Legal</option><option value="A5">A5 (148×210mm)</option>';
+    const orientSel = document.createElement('select');
+    orientSel.id = 'mswOrientation';
+    orientSel.className = 'ribbon-select input-sm';
+    orientSel.setAttribute('aria-label', 'Page orientation');
+    orientSel.title = 'Orientation';
+    orientSel.innerHTML = '<option value="portrait">Portrait</option><option value="landscape">Landscape</option>';
+    const docFontSel = document.createElement('select');
+    docFontSel.id = 'mswDocFont';
+    docFontSel.className = 'ribbon-select input-sm';
+    docFontSel.setAttribute('aria-label', 'Document default letter type');
+    docFontSel.title = 'Document Default Font / Letter Type';
+    docFontSel.innerHTML = [
+      '<option value="auto">Doc Font: Auto</option>',
+      '<option value="Times New Roman, Tinos, Georgia, serif">Times New Roman</option>',
+      '<option value="Calibri, Inter, sans-serif">Calibri</option>',
+      '<option value="Arial, Helvetica, sans-serif">Arial</option>',
+      '<option value="Cambria, Georgia, serif">Cambria</option>',
+      '<option value="Georgia, serif">Georgia</option>',
+      '<option value="Garamond, Noto Serif, serif">Garamond</option>',
+      '<option value="Inter, sans-serif">Inter</option>',
+      '<option value="Verdana, sans-serif">Verdana</option>',
+      '<option value="Courier New, JetBrains Mono, monospace">Courier New</option>'
+    ].join('');
+    paperGroup.append(pageSizeSel, orientSel, docFontSel);
+
     const pageSetupGroup = group(layout, 'Margins & Columns');
     const margins = document.createElement('select');
     margins.id = 'mswMargins';
@@ -2553,8 +2643,10 @@
     const view = panels.View;
     const viewGroup = group(view, 'Document Views');
     viewGroup.append(
-      makeButton('Print Layout', 'mswPrintLayout', 'Fixed-size pages for print and PDF'),
+      makeButton('Print Layout', 'mswPrintLayout', 'Fixed-size A4 pages for print and PDF'),
       makeButton('Web Layout', 'mswWebLayout', 'Continuous full-width editing'),
+      makeButton('A4 Full Page', 'mswFitPageBtn', 'Zoom to fit the entire A4 sheet in view'),
+      makeButton('Fit Width', 'mswFitWidthBtn', 'Zoom to fit page width'),
       makeButton('Show Ruler', 'mswRulerToggle', 'Show or hide the horizontal ruler'),
       makeButton('Outline Pane', 'mswOutlineToggle', 'Toggle Document Outline in left sidebar'),
       makeButton('Focus / Zen', 'mswViewZen', 'Distraction-free writing mode (Esc to exit)')
@@ -2732,6 +2824,65 @@
         event.target.blur();
       }
     });
+    if ($('mswApplyFontDoc')) {
+      $('mswApplyFontDoc').addEventListener('click', () => {
+        const famSel = $('fontFamilySelect');
+        if (famSel && typeof window.setKaakithamDocFont === 'function') {
+          window.setKaakithamDocFont(famSel.value, true);
+        }
+      });
+    }
+    if ($('mswWordSpacing')) {
+      $('mswWordSpacing').addEventListener('change', event => {
+        if (typeof window.setKaakithamWordSpacing === 'function') {
+          window.setKaakithamWordSpacing(event.target.value);
+        }
+      });
+    }
+    if ($('mswLetterSpacing')) {
+      $('mswLetterSpacing').addEventListener('change', event => {
+        if (typeof window.setKaakithamLetterSpacing === 'function') {
+          window.setKaakithamLetterSpacing(event.target.value);
+        }
+      });
+    }
+    const applyPaperFormatFromRibbon = () => {
+      const sz = $('mswPageSize') ? $('mswPageSize').value : 'A4';
+      const or = $('mswOrientation') ? $('mswOrientation').value : 'portrait';
+      if (typeof window.setKaakithamPageFormat === 'function') {
+        window.setKaakithamPageFormat(sz, or, true);
+      }
+      lastRulerKey = '';
+      updateRuler();
+    };
+    if ($('mswPageSize')) $('mswPageSize').addEventListener('change', applyPaperFormatFromRibbon);
+    if ($('mswOrientation')) $('mswOrientation').addEventListener('change', applyPaperFormatFromRibbon);
+    if ($('mswDocFont')) {
+      try {
+        const savedDocFont = localStorage.getItem('kaakitham_word_doc_font_v1') || 'auto';
+        if ($('mswDocFont').querySelector(`option[value="${savedDocFont}"]`)) {
+          $('mswDocFont').value = savedDocFont;
+        }
+      } catch (_) {}
+      $('mswDocFont').addEventListener('change', event => {
+        if (typeof window.setKaakithamDocFont === 'function') {
+          window.setKaakithamDocFont(event.target.value, true);
+        }
+      });
+    }
+    if ($('mswFitPageBtn')) {
+      $('mswFitPageBtn').addEventListener('click', () => {
+        setLayout('print');
+        if (typeof window.fitZoomToPage === 'function') window.fitZoomToPage();
+      });
+    }
+    if ($('mswFitWidthBtn')) {
+      $('mswFitWidthBtn').addEventListener('click', () => {
+        setLayout('print');
+        if (typeof window.fitZoomToStage === 'function') window.fitZoomToStage();
+      });
+    }
+
     $('mswColumns').addEventListener('change', event => setColumns(event.target.value));
 
     if ($('wordProPageSetup')) {
@@ -2813,6 +2964,11 @@
       const page = document.querySelectorAll('#pagesWrapper .doc-page')[activePageIndex];
       if (page) page.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
+    if ($('mswPaperStatus')) {
+      $('mswPaperStatus').addEventListener('click', () => {
+        if ($('wordProPageSetup')) $('wordProPageSetup').click();
+      });
+    }
     $('mswWordsStatus').addEventListener('click', openWordCount);
     $('mswZoomSlider').addEventListener('input', event => {
       if (typeof setZoom === 'function') setZoom(Number(event.target.value) / 100);
@@ -2943,6 +3099,7 @@
     status.setAttribute('role', 'status');
     status.innerHTML = [
       '<button type="button" class="msw-status-item" id="mswPageStatus">Page 0 of 0</button>',
+      '<button type="button" class="msw-status-item msw-word-only" id="mswPaperStatus" title="Paper format & orientation (click for Page Setup)">A4 · Portrait</button>',
       '<button type="button" class="msw-status-item" id="mswWordsStatus">Words: 0</button>',
       '<button type="button" class="msw-status-item msw-goal-pill" id="mswGoalPill" title="Click to set or update word count goal">Goal: Set</button>',
       '<span class="msw-status-item" id="mswSpellStatus">Spellcheck On</span>',

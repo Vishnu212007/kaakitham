@@ -4,7 +4,8 @@
   const sizes = {
     A4: [794, 1123, 595.28, 841.89],
     Letter: [816, 1056, 612, 792],
-    Legal: [816, 1344, 612, 1008]
+    Legal: [816, 1344, 612, 1008],
+    A5: [559, 794, 419.53, 595.28]
   };
 
   function pageSetup(page) {
@@ -60,6 +61,7 @@
     'body[data-word-style-preset="executive-memo"] .doc-page:not(.ppt-slide) .page-editable{font-family:"Segoe UI",Inter,"Noto Sans Tamil","Noto Sans Devanagari",system-ui,sans-serif;line-height:1.55;color:#1e293b;}',
     'body[data-word-style-preset="executive-memo"] .doc-page:not(.ppt-slide) .page-editable h1{color:#0f766e;border-left:4px solid #0d9488;padding-left:10px;}',
     'body[data-word-style-preset="executive-memo"] .doc-page:not(.ppt-slide) .page-editable h2{color:#0f766e;margin-top:16px;}',
+    'body[data-word-doc-font] .doc-page:not(.ppt-slide) .page-editable,body[data-word-doc-font] .doc-page:not(.ppt-slide) .page-editable p,body[data-word-doc-font] .doc-page:not(.ppt-slide) .page-editable li,body[data-word-doc-font] .doc-page:not(.ppt-slide) .page-editable h1,body[data-word-doc-font] .doc-page:not(.ppt-slide) .page-editable h2,body[data-word-doc-font] .doc-page:not(.ppt-slide) .page-editable h3{font-family:var(--word-doc-font)!important;}',
     '.kaakitham-toc{border:1px solid var(--border);border-radius:var(--radius-md);padding:16px 20px;margin:0 0 20px;background:var(--bg-subtle);color:var(--text-main);}',
     '.kaakitham-toc h2{margin:0 0 10px;font-size:1.2em;}',
     '.kaakitham-toc ul{margin:0;padding-left:22px;}',
@@ -100,7 +102,42 @@
   }
 
   const WORD_STYLE_STORAGE_KEY = 'kaakitham_word_style_preset_v1';
+  const WORD_DOC_FONT_KEY = 'kaakitham_word_doc_font_v1';
   const VALID_WORD_STYLE_PRESETS = ['clean-report', 'academic-ieee', 'executive-memo'];
+
+  function setWordDocFont(fontValue, notifyUser) {
+    const val = String(fontValue || '').trim();
+    const isAuto = !val || val === 'auto';
+    if (isAuto) {
+      document.documentElement.style.removeProperty('--word-doc-font');
+      if (document.body) document.body.removeAttribute('data-word-doc-font');
+    } else {
+      document.documentElement.style.setProperty('--word-doc-font', val);
+      if (document.body) document.body.setAttribute('data-word-doc-font', val);
+    }
+    try { localStorage.setItem(WORD_DOC_FONT_KEY, isAuto ? 'auto' : val); } catch (_) {}
+    if ($('wordProDocFont')) $('wordProDocFont').value = isAuto ? 'auto' : val;
+    if ($('mswDocFont')) $('mswDocFont').value = isAuto ? 'auto' : val;
+    if (Array.isArray(pages)) {
+      pages.forEach(p => {
+        if (p && !p.isSlide) {
+          p.pageSetup = Object.assign({ size: 'A4', orientation: 'portrait' }, p.pageSetup || {});
+          if (isAuto) delete p.pageSetup.fontFamily;
+          else p.pageSetup.fontFamily = val.split(',')[0].replace(/['"]/g, '').trim();
+        }
+      });
+    }
+    if (notifyUser) {
+      const label = isAuto ? 'Style Preset Default' : val.split(',')[0].replace(/['"]/g, '').trim();
+      showToast(`Document font: ${label}`);
+    }
+    return isAuto ? 'auto' : val;
+  }
+
+  try {
+    const savedDocFont = localStorage.getItem(WORD_DOC_FONT_KEY);
+    if (savedDocFont && savedDocFont !== 'auto') setWordDocFont(savedDocFont, false);
+  } catch (_) {}
 
   function setWordStylePreset(preset, notifyUser) {
     const normalized = VALID_WORD_STYLE_PRESETS.includes(preset) ? preset : 'clean-report';
@@ -132,6 +169,99 @@
     if (typeof pushHistorySnapshot === 'function') pushHistorySnapshot();
     if (typeof scheduleAutosave === 'function') scheduleAutosave();
     if (typeof updateStats === 'function') updateStats();
+  }
+
+  function applySpacingStyle(styleProp, cssAttrName, value, labelPrefix, scope) {
+    const raw = String(value == null ? '' : value).trim();
+    const isReset = !raw || raw === 'normal' || raw === '0' || raw === '0px' || raw === '0em';
+    const cssVal = isReset ? '' : raw;
+
+    if (scope === 'document' && Array.isArray(pages)) {
+      if (typeof syncAllEditablesToState === 'function') syncAllEditablesToState();
+      pages.forEach(p => {
+        if (!p || p.isSlide) return;
+        const holder = document.createElement('div');
+        holder.innerHTML = p.html || '';
+        const blocks = holder.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,div.kt-callout');
+        blocks.forEach(b => { b.style[styleProp] = cssVal; });
+        p.html = holder.innerHTML;
+      });
+      if (typeof renderPages === 'function') renderPages();
+      if (typeof pushHistorySnapshot === 'function') pushHistorySnapshot();
+      if (typeof scheduleAutosave === 'function') scheduleAutosave();
+      showToast(`${labelPrefix} (all pages): ${isReset ? 'Normal' : cssVal}`);
+      return;
+    }
+
+    const editable = activeEditable();
+    if (!editable) return showToast('Open a document page first');
+    const selection = window.getSelection();
+    const hasCursor = selection && selection.rangeCount > 0 && editable.contains(selection.anchorNode);
+
+    if (hasCursor && !selection.isCollapsed) {
+      const range = selection.getRangeAt(0);
+      const fragment = range.extractContents();
+      Array.from(fragment.querySelectorAll(`[style*="${cssAttrName}"]`)).forEach(el => {
+        el.style[styleProp] = '';
+      });
+      if (isReset) {
+        range.insertNode(fragment);
+      } else {
+        const span = document.createElement('span');
+        span.style[styleProp] = cssVal;
+        span.appendChild(fragment);
+        range.insertNode(span);
+        const nextRange = document.createRange();
+        nextRange.selectNodeContents(span);
+        selection.removeAllRanges();
+        selection.addRange(nextRange);
+      }
+      saveChange(editable);
+      showToast(`${labelPrefix}: ${isReset ? 'Normal' : cssVal}`);
+      return;
+    }
+
+    const blocks = Array.from(editable.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,div.kt-callout'));
+    let targets = [];
+    if (hasCursor) {
+      const anchorEl = selection.anchorNode.nodeType === 1 ? selection.anchorNode : selection.anchorNode.parentElement;
+      const closest = anchorEl && anchorEl.closest('p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,div.kt-callout');
+      if (closest && editable.contains(closest)) targets = [closest];
+    }
+    if (!targets.length) targets = blocks;
+    (targets.length ? targets : [editable]).forEach(block => { block.style[styleProp] = cssVal; });
+    saveChange(editable);
+    showToast(`${labelPrefix}: ${isReset ? 'Normal' : cssVal}`);
+  }
+
+  function setWordSpacing(value, scope) {
+    applySpacingStyle('wordSpacing', 'word-spacing', value, 'Word spacing', scope);
+  }
+
+  function setLetterSpacing(value, scope) {
+    applySpacingStyle('letterSpacing', 'letter-spacing', value, 'Letter spacing', scope);
+  }
+
+  function setPageFormatQuick(size, orientation, notifyUser) {
+    if (!Array.isArray(pages) || !pages.some(p => !p.isSlide)) {
+      if (notifyUser) showToast('Page format applies to document pages');
+      return;
+    }
+    if (typeof syncAllEditablesToState === 'function') syncAllEditablesToState();
+    const validSize = Object.prototype.hasOwnProperty.call(sizes, size) ? size : 'A4';
+    const validOrient = orientation === 'landscape' ? 'landscape' : 'portrait';
+    pages.forEach(page => {
+      if (page && !page.isSlide) {
+        const prev = page.pageSetup && typeof page.pageSetup === 'object' ? page.pageSetup : {};
+        page.pageSetup = Object.assign({}, prev, { size: validSize, orientation: validOrient });
+      }
+    });
+    if (typeof renderPages === 'function') renderPages();
+    if (typeof window.applyZoomLayout === 'function') window.applyZoomLayout();
+    document.dispatchEvent(new CustomEvent('kaakitham:pagesetup', { detail: { size: validSize, orientation: validOrient } }));
+    if (typeof pushHistorySnapshot === 'function') pushHistorySnapshot();
+    if (typeof scheduleAutosave === 'function') scheduleAutosave();
+    if (notifyUser) showToast(`${validSize} ${validOrient} view applied`);
   }
 
   function applyLineSpacing(value) {
@@ -245,6 +375,12 @@
       const m = document.body.getAttribute('data-page-margins');
       marginsField.value = m === 'narrow' || m === 'wide' ? m : 'normal';
     }
+    const fontField = $('wordProDocFont');
+    if (fontField) {
+      let savedFont = 'auto';
+      try { savedFont = localStorage.getItem(WORD_DOC_FONT_KEY) || 'auto'; } catch (_) {}
+      fontField.value = fontField.querySelector(`option[value="${savedFont}"]`) ? savedFont : 'auto';
+    }
     $('wordProPageSetupModal').classList.add('open');
   }
 
@@ -254,12 +390,20 @@
 
   function applyPageSetup() {
     if (typeof syncAllEditablesToState === 'function') syncAllEditablesToState();
+    const fontField = $('wordProDocFont');
+    if (fontField) setWordDocFont(fontField.value, false);
     const setup = {
       size: $('wordProPageSize').value,
       orientation: $('wordProOrientation').value
     };
     pages.forEach(page => {
-      if (!page.isSlide) page.pageSetup = { ...setup };
+      if (!page.isSlide) {
+        const next = { ...setup };
+        if (fontField && fontField.value && fontField.value !== 'auto') {
+          next.fontFamily = fontField.value.split(',')[0].replace(/['"]/g, '').trim();
+        }
+        page.pageSetup = next;
+      }
     });
     const marginsField = $('wordProPageMargins');
     if (marginsField) syncMarginsPreset(marginsField.value);
@@ -348,9 +492,10 @@
     '<div class="modal-card" style="max-width:430px;display:flex;flex-direction:column;gap:14px;">',
     '<div style="display:flex;justify-content:space-between;align-items:center;"><strong>Page Setup</strong>',
     '<button class="tool-btn" type="button" id="wordProSetupClose" aria-label="Close">✕</button></div>',
-    '<label class="word-pro-field">Page Size<select class="input-sm" id="wordProPageSize"><option>A4</option><option>Letter</option><option>Legal</option></select></label>',
+    '<label class="word-pro-field">Page Size<select class="input-sm" id="wordProPageSize"><option value="A4">A4 (210 × 297 mm)</option><option value="Letter">Letter (8.5 × 11 in)</option><option value="Legal">Legal (8.5 × 14 in)</option><option value="A5">A5 (148 × 210 mm)</option></select></label>',
     '<label class="word-pro-field">Orientation<select class="input-sm" id="wordProOrientation"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>',
     '<label class="word-pro-field">Margins<select class="input-sm" id="wordProPageMargins"><option value="normal">Normal</option><option value="narrow">Narrow</option><option value="wide">Wide</option></select></label>',
+    '<label class="word-pro-field">Document Letter Type (Default Font)<select class="input-sm" id="wordProDocFont"><option value="auto">Auto (Preset Default)</option><option value="Times New Roman, Tinos, Georgia, serif">Times New Roman</option><option value="Calibri, Inter, sans-serif">Calibri</option><option value="Arial, Helvetica, sans-serif">Arial</option><option value="Cambria, Georgia, serif">Cambria</option><option value="Georgia, serif">Georgia</option><option value="Garamond, Noto Serif, serif">Garamond</option><option value="Inter, sans-serif">Inter</option><option value="Verdana, sans-serif">Verdana</option><option value="Courier New, JetBrains Mono, monospace">Courier New</option></select></label>',
     '<p class="word-pro-dialog-note">This applies to all document pages and is included in PDF export. Slide dimensions are unchanged.</p>',
     '<div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn" type="button" id="wordProSetupCancel">Cancel</button>',
     '<button class="btn btn-primary" type="button" id="wordProSetupApply">Apply</button></div></div>'
@@ -377,6 +522,14 @@
         { label: 'Outdent Selection', run: () => applyCommand('outdent') },
         { label: 'Clear Formatting', run: clearFormatting },
         { label: 'Page Setup', run: openPageSetup },
+        { label: 'Page Format: A4 Portrait', run: () => setPageFormatQuick('A4', 'portrait', true) },
+        { label: 'Page Format: A4 Landscape', run: () => setPageFormatQuick('A4', 'landscape', true) },
+        { label: 'Document Font: Times New Roman', run: () => setWordDocFont('Times New Roman, Tinos, Georgia, serif', true) },
+        { label: 'Word Spacing: Normal', run: () => setWordSpacing('normal') },
+        { label: 'Word Spacing: Relaxed (+2px)', run: () => setWordSpacing('2px') },
+        { label: 'Word Spacing: Wide (+5px)', run: () => setWordSpacing('5px') },
+        { label: 'Letter Spacing: Normal', run: () => setLetterSpacing('normal') },
+        { label: 'Letter Spacing: Expanded (+0.04em)', run: () => setLetterSpacing('0.04em') },
         { label: 'Insert Table of Contents', run: insertTableOfContents },
         { label: 'Document Style: Clean Report', run: () => setWordStylePreset('clean-report', true) },
         { label: 'Document Style: Academic / IEEE', run: () => setWordStylePreset('academic-ieee', true) },
@@ -409,4 +562,8 @@
   window.getKaakithamPageSetup = pageSetup;
   window.syncKaakithamPageMargins = syncMarginsPreset;
   window.setKaakithamWordStylePreset = setWordStylePreset;
+  window.setKaakithamWordSpacing = setWordSpacing;
+  window.setKaakithamLetterSpacing = setLetterSpacing;
+  window.setKaakithamDocFont = setWordDocFont;
+  window.setKaakithamPageFormat = setPageFormatQuick;
 })();
