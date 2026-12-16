@@ -28,6 +28,22 @@
     ['callout', 'Callout Bubble'],
     ['divider', 'Divider Line']
   ];
+  const SLIDE_ANIMATIONS = [
+    ['none', 'None'],
+    ['fade-in', 'Fade In'],
+    ['fly-in', 'Fly In'],
+    ['zoom-in', 'Zoom In'],
+    ['wipe', 'Wipe'],
+    ['bounce', 'Bounce']
+  ];
+  const ANIMATION_CLASS_PREFIX = 'msppt-anim-';
+  const ANIMATION_CLASSES = [
+    'msppt-anim-fade-in',
+    'msppt-anim-fly-in',
+    'msppt-anim-zoom-in',
+    'msppt-anim-wipe',
+    'msppt-anim-bounce'
+  ];
   const PAGE_W = 960;
   const WIDE_H = 540;
   const STANDARD_H = 720;
@@ -90,6 +106,15 @@
   function safeColor(value, fallback) {
     const color = String(value || '');
     return /^#[0-9a-f]{6}$/i.test(color) ? color : fallback;
+  }
+
+  function normalizeAnimName(value) {
+    const raw = String(value || '').trim().toLowerCase();
+    if (raw === 'fade' || raw === 'appear') return 'fade-in';
+    if (raw === 'fly-up') return 'fly-in';
+    if (raw === 'zoom') return 'zoom-in';
+    if (['none', 'fade-in', 'fly-in', 'zoom-in', 'wipe', 'bounce'].includes(raw)) return raw;
+    return 'none';
   }
 
   const MASTER_STORAGE_KEY = 'kaakitham_ppt_master_v1';
@@ -509,14 +534,42 @@
 
   function buildAnimationsPanel() {
     const panel = panels.Animations;
-    const groupElement = group(panel, 'Entrance');
-    const animation = select(groupElement, 'Entrance animation', [
-      ['none', 'None'],
-      ['appear', 'Appear'],
-      ['fade', 'Fade In'],
-      ['fly-up', 'Fly Up'],
-      ['zoom', 'Zoom In']
-    ], 'fade');
+    const slideGroup = group(panel, 'Slide Animation');
+    const slideAnim = select(slideGroup, 'Slide entrance animation', SLIDE_ANIMATIONS, 'none');
+    slideAnim.id = 'mspptSlideAnimation';
+    slideAnim.addEventListener('change', () => setSlideAnimation(slideAnim.value));
+
+    const staggerWrap = document.createElement('label');
+    staggerWrap.className = 'msppt-stagger-toggle';
+    staggerWrap.title = 'Reveal bullets & elements click-by-click in Presenter View instead of all-at-once';
+    const staggerInput = document.createElement('input');
+    staggerInput.type = 'checkbox';
+    staggerInput.id = 'mspptStaggerBullets';
+    staggerInput.addEventListener('change', () => setSlideStagger(staggerInput.checked));
+    const staggerText = document.createElement('span');
+    staggerText.textContent = 'Stagger Bullets';
+    staggerWrap.append(staggerInput, staggerText);
+    slideGroup.appendChild(staggerWrap);
+
+    const previewBtn = button(slideGroup, 'Preview Animation', previewSlideAnimations, 'Preview slide animation in editor');
+    previewBtn.id = 'mspptPreviewAnimation';
+    previewBtn.classList.add('msppt-primary');
+
+    button(slideGroup, 'Apply to All Slides', () => {
+      if (!Array.isArray(pages)) return;
+      const cur = currentPage();
+      const anim = normalizeAnimName(cur && cur.animation);
+      const stagger = !!(cur && cur.staggerBullets);
+      pages.filter(isSlidePage).forEach(page => {
+        page.animation = anim;
+        page.staggerBullets = stagger;
+      });
+      commitDocument(false);
+      notify('Slide animation applied to all slides');
+    });
+
+    const groupElement = group(panel, 'Element Entrance');
+    const animation = select(groupElement, 'Element entrance animation', SLIDE_ANIMATIONS, 'fade-in');
     animation.id = 'mspptAnimation';
     const order = select(groupElement, 'Animation step order', [
       ['1', 'Step 1'],
@@ -525,6 +578,29 @@
     ], '1');
     order.id = 'mspptAnimationOrder';
     button(groupElement, 'Apply to Selection', () => setAnimation(animation.value, Number(order.value)));
+  }
+
+  function buildSidebarAnimationInspector() {
+    const side = $('rightSidebar');
+    if (!side || $('mspptSidebarAnimSection')) return;
+    const sec = document.createElement('div');
+    sec.className = 'right-section';
+    sec.id = 'mspptSidebarAnimSection';
+    sec.hidden = true;
+    sec.innerHTML =
+      '<div class="sidebar-heading">Slide Animation</div>' +
+      '<div class="inspector-box">' +
+      '<select class="ribbon-select input-sm" id="mspptSidebarAnimSelect" aria-label="Slide entrance animation" style="width:100%;">' +
+      SLIDE_ANIMATIONS.map(([k, l]) => `<option value="${k}">Anim: ${escapeHtml(l)}</option>`).join('') +
+      '</select>' +
+      '<label class="msppt-stagger-toggle" style="font-size:.76rem;"><input type="checkbox" id="mspptSidebarStagger"><span>Stagger Bullets (click-by-click)</span></label>' +
+      '<button type="button" class="btn btn-sm" id="mspptSidebarPreviewBtn" style="justify-content:center;">Preview Animation</button>' +
+      '</div>';
+    const zoomSec = $('rightZoomSection');
+    side.insertBefore(sec, zoomSec || null);
+    $('mspptSidebarAnimSelect').addEventListener('change', e => setSlideAnimation(e.target.value));
+    $('mspptSidebarStagger').addEventListener('change', e => setSlideStagger(e.target.checked));
+    $('mspptSidebarPreviewBtn').addEventListener('click', previewSlideAnimations);
   }
 
   function buildSlideShowPanel() {
@@ -605,14 +681,27 @@
   }
 
   function updateRibbonState() {
-    if (!ribbon) return;
     const page = currentPage();
+    const slideAnimVal = normalizeAnimName(page && page.animation);
+    const staggerVal = !!(page && page.staggerBullets);
+    const sbSection = $('mspptSidebarAnimSection');
+    if (sbSection) sbSection.hidden = !(typeof viewMode !== 'undefined' && viewMode === 'editor' && isSlidePage(page));
+    const sbSelect = $('mspptSidebarAnimSelect');
+    if (sbSelect) sbSelect.value = slideAnimVal;
+    const sbStagger = $('mspptSidebarStagger');
+    if (sbStagger) sbStagger.checked = staggerVal;
+
+    if (!ribbon) return;
     const layout = $('mspptCurrentLayout');
     const transition = $('mspptTransition');
     const duration = $('mspptTransitionDuration');
     const size = $('mspptSlideSize');
+    const slideAnim = $('mspptSlideAnimation');
+    const stagger = $('mspptStaggerBullets');
     if (layout) layout.value = page && page.slideLayout || 'content';
     if (transition) transition.value = page && page.transition || 'none';
+    if (slideAnim) slideAnim.value = slideAnimVal;
+    if (stagger) stagger.checked = staggerVal;
     if (duration) {
       duration.value = String(page && page.transitionDuration || 0.5);
       const output = $('mspptTransitionDurationValue');
@@ -627,13 +716,12 @@
   }
 
   function updateRibbonVisibility() {
-    if (!ribbon) return;
     const page = currentPage();
     const editingSlide = typeof viewMode !== 'undefined' && viewMode === 'editor' && isSlidePage(page);
     const ribbonOpen = !!($('editRibbon') && $('editRibbon').classList.contains('open'));
     document.body.classList.toggle('msppt-active', editingSlide);
-    ribbon.hidden = !(editingSlide && ribbonOpen);
-    if (editingSlide) updateRibbonState();
+    if (ribbon) ribbon.hidden = !(editingSlide && ribbonOpen);
+    updateRibbonState();
   }
 
   function applyBackground(element, page) {
@@ -829,7 +917,10 @@
     selectedObject = { element: target, boxData: data || null };
     const animation = $('mspptAnimation');
     const order = $('mspptAnimationOrder');
-    if (animation) animation.value = data && data.animation || target.dataset.mspptAnimation || 'fade';
+    if (animation) {
+      const normalized = normalizeAnimName(data && data.animation || target.dataset.mspptAnimation);
+      animation.value = normalized === 'none' ? 'fade-in' : normalized;
+    }
     if (order) order.value = String(data && data.animationOrder || target.dataset.mspptOrder || 1);
   }
 
@@ -935,10 +1026,80 @@
     if (editor) editor.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
+  function setSlideAnimation(value) {
+    const page = currentPage();
+    if (!isSlidePage(page)) return notify('Select a slide first');
+    page.animation = normalizeAnimName(value);
+    updateRibbonState();
+    commitDocument(false);
+    notify(page.animation === 'none' ? 'Slide animation cleared' : `Slide animation: ${page.animation}`);
+  }
+
+  function setSlideStagger(enabled) {
+    const page = currentPage();
+    if (!isSlidePage(page)) return notify('Select a slide first');
+    page.staggerBullets = !!enabled;
+    updateRibbonState();
+    commitDocument(false);
+    notify(page.staggerBullets ? 'Stagger Bullets enabled (click-by-click reveal)' : 'Slide elements animate all-at-once');
+  }
+
+  function collectSlideStaggerElements(card) {
+    if (!card) return [];
+    const editable = card.querySelector('.page-editable');
+    const bodyNodes = editable
+      ? Array.from(editable.querySelectorAll('h2,h3,li,p,blockquote,table')).filter(el => {
+        if (el.closest('li') && el.tagName !== 'LI') return false;
+        if (el.closest('table') && el.tagName !== 'TABLE') return false;
+        return (el.textContent || '').trim().length > 0 || !!el.querySelector('img,svg');
+      })
+      : [];
+    const h1 = editable ? Array.from(editable.querySelectorAll('h1')).filter(el => (el.textContent || '').trim()) : [];
+    const boxes = Array.from(card.querySelectorAll('.floating-box'));
+    const combined = [...bodyNodes, ...boxes];
+    if (!combined.length && h1.length) return h1;
+    return combined.length ? combined : (editable ? Array.from(editable.children) : []);
+  }
+
+  function triggerElementCssAnimation(element, animName, delayMs) {
+    const normalized = normalizeAnimName(animName);
+    if (!element || normalized === 'none') return;
+    element.classList.remove(...ANIMATION_CLASSES);
+    void element.offsetWidth;
+    element.style.animationDelay = delayMs > 0 ? `${delayMs}ms` : '';
+    element.classList.add(`${ANIMATION_CLASS_PREFIX}${normalized}`);
+  }
+
+  function previewSlideAnimations() {
+    const page = currentPage();
+    if (!isSlidePage(page)) return notify('Select a slide first');
+    const cards = Array.from(document.querySelectorAll('#pagesWrapper .doc-page'));
+    const card = cards[activePageIndex];
+    if (!card) return notify('Open slide in Editor view first');
+    const slideAnim = normalizeAnimName(page.animation);
+    const stagger = !!page.staggerBullets;
+    const explicitTargets = Array.from(card.querySelectorAll('[data-msppt-animation]:not([data-msppt-animation="none"])'));
+    const slideTargets = slideAnim !== 'none' ? collectSlideStaggerElements(card) : [];
+    const targets = [];
+    explicitTargets.forEach(el => targets.push({ el, anim: el.dataset.mspptAnimation, order: Number(el.dataset.mspptOrder || 1) }));
+    slideTargets.forEach((el, idx) => {
+      if (!explicitTargets.includes(el)) targets.push({ el, anim: slideAnim, order: stagger ? idx + 1 : 1 });
+    });
+    if (!targets.length) {
+      return notify('Choose a slide or element animation first');
+    }
+    targets.sort((a, b) => a.order - b.order);
+    targets.forEach((item, idx) => {
+      const delay = stagger || item.order > 1 ? idx * 170 : 0;
+      triggerElementCssAnimation(item.el, item.anim, delay);
+    });
+    notify(`Previewing ${stagger ? 'staggered ' : ''}animation`);
+  }
+
   function setAnimation(value, order) {
     if (!selectedObject || !selectedObject.element || !selectedObject.element.isConnected) return notify('Select text, a shape, or an image first');
     const element = selectedObject.element;
-    const animation = ['none', 'appear', 'fade', 'fly-up', 'zoom'].includes(value) ? value : 'none';
+    const animation = normalizeAnimName(value);
     if (selectedObject.boxData) {
       selectedObject.boxData.animation = animation;
       selectedObject.boxData.animationOrder = Math.max(1, Math.min(3, order || 1));
@@ -959,7 +1120,7 @@
     }
     pushHistorySnapshot();
     if (typeof scheduleAutosave === 'function') scheduleAutosave();
-    notify(animation === 'none' ? 'Entrance animation removed' : `Animation set to step ${order}`);
+    notify(animation === 'none' ? 'Entrance animation removed' : `Animation set to ${animation} (step ${order})`);
   }
 
   function chartDataToSvg(spec) {
@@ -1667,6 +1828,16 @@
       revealNextAnimation();
       return;
     }
+    if (direction < 0 && animationStep > 0) {
+      animationStep -= 1;
+      const target = animationTargets[animationStep];
+      if (target) {
+        target.classList.remove(...ANIMATION_CLASSES);
+        target.classList.add('msppt-awaiting-animation');
+      }
+      renderPresenterPanel();
+      return;
+    }
     const position = presentationSlides.indexOf(presentIndex);
     const nextPosition = position + (direction < 0 ? -1 : 1);
     if (nextPosition < 0 || nextPosition >= presentationSlides.length) return;
@@ -1675,11 +1846,28 @@
     window.renderPresentSlide();
   }
 
-  function prepareAnimations(card) {
-    animationTargets = card ? Array.from(card.querySelectorAll('[data-msppt-animation]:not([data-msppt-animation="none"])')) : [];
-    animationTargets.sort((a, b) => Number(a.dataset.mspptOrder || 1) - Number(b.dataset.mspptOrder || 1));
+  function prepareAnimations(card, page) {
+    const explicit = card ? Array.from(card.querySelectorAll('[data-msppt-animation]:not([data-msppt-animation="none"])')) : [];
+    explicit.sort((a, b) => Number(a.dataset.mspptOrder || 1) - Number(b.dataset.mspptOrder || 1));
+    animationTargets = [...explicit];
+    const slideAnim = normalizeAnimName(page && page.animation);
+    const stagger = !!(page && page.staggerBullets);
+    if (card && slideAnim !== 'none') {
+      const slideNodes = collectSlideStaggerElements(card).filter(el => !explicit.includes(el));
+      if (stagger) {
+        slideNodes.forEach(el => {
+          el.dataset.mspptSlideAnim = slideAnim;
+          animationTargets.push(el);
+        });
+      } else {
+        slideNodes.forEach((el, idx) => triggerElementCssAnimation(el, slideAnim, idx * 45));
+      }
+    }
     animationStep = 0;
-    animationTargets.forEach(target => target.classList.add('msppt-awaiting-animation'));
+    animationTargets.forEach(target => {
+      target.classList.remove(...ANIMATION_CLASSES);
+      target.classList.add('msppt-awaiting-animation');
+    });
   }
 
   function revealNextAnimation() {
@@ -1687,15 +1875,8 @@
     if (!target) return;
     animationStep += 1;
     target.classList.remove('msppt-awaiting-animation');
-    const type = target.dataset.mspptAnimation;
-    const duration = 420;
-    const frames = {
-      appear: [{ opacity: 0 }, { opacity: 1 }],
-      fade: [{ opacity: 0 }, { opacity: 1 }],
-      'fly-up': [{ opacity: 0, transform: 'translateY(28px)' }, { opacity: 1, transform: 'translateY(0)' }],
-      zoom: [{ opacity: 0, transform: 'scale(.82)' }, { opacity: 1, transform: 'scale(1)' }]
-    }[type] || [{ opacity: 0 }, { opacity: 1 }];
-    if (typeof target.animate === 'function') target.animate(frames, { duration, easing: 'cubic-bezier(.16,1,.3,1)' });
+    const animType = normalizeAnimName(target.dataset.mspptAnimation || target.dataset.mspptSlideAnim || 'fade-in');
+    triggerElementCssAnimation(target, animType === 'none' ? 'fade-in' : animType, 0);
     renderPresenterPanel();
   }
 
@@ -1848,7 +2029,7 @@
     card.querySelectorAll('[data-msppt-animation]:not([data-msppt-animation="none"])').forEach(element => {
       element.classList.add('msppt-animation-target');
     });
-    prepareAnimations(card);
+    prepareAnimations(card, page);
     transitionSlide(card, page);
     renderPresenterPanel();
   }
@@ -1932,7 +2113,19 @@
       '.msppt-guide-x,.msppt-guide-y{position:absolute;z-index:50;display:none;pointer-events:none;background:rgba(234,88,12,.78);}.msppt-guide-x{top:0;bottom:0;left:50%;width:1px;}.msppt-guide-y{left:0;right:0;top:50%;height:1px;}',
       '.doc-page.msppt-guide-center-x .msppt-guide-x,.doc-page.msppt-guide-center-y .msppt-guide-y{display:block;}',
       '.msppt-animation-target{position:relative;}.msppt-animation-target::after{content:attr(data-msppt-order);position:absolute;top:-8px;right:-10px;display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#4f46e5;color:#fff;font:700 10px Inter,system-ui,sans-serif;box-shadow:0 1px 3px rgba(15,23,42,.25);}',
-      '.msppt-awaiting-animation{visibility:hidden!important;}.msppt-modal-backdrop{position:fixed;inset:0;z-index:2400;display:none;place-items:center;padding:18px;background:rgba(15,23,42,.54);}',
+      '.msppt-awaiting-animation{visibility:hidden!important;opacity:0!important;}',
+      '.msppt-stagger-toggle{display:inline-flex;align-items:center;gap:6px;font-size:.74rem;font-weight:600;color:var(--text-main);cursor:pointer;white-space:nowrap;}',
+      '@keyframes mspptFadeIn{from{opacity:0;}to{opacity:1;}}',
+      '@keyframes mspptFlyIn{from{opacity:0;transform:translate3d(0,30px,0);}to{opacity:1;transform:translate3d(0,0,0);}}',
+      '@keyframes mspptZoomIn{from{opacity:0;transform:scale(.78);}to{opacity:1;transform:scale(1);}}',
+      '@keyframes mspptWipe{from{opacity:0;clip-path:inset(0 100% 0 0);}to{opacity:1;clip-path:inset(0 0 0 0);}}',
+      '@keyframes mspptBounce{0%{opacity:0;transform:scale(.72) translateY(18px);}60%{opacity:1;transform:scale(1.06) translateY(-5px);}82%{transform:scale(.98) translateY(2px);}100%{opacity:1;transform:scale(1) translateY(0);}}',
+      '.msppt-anim-fade-in{animation:mspptFadeIn .48s cubic-bezier(.16,1,.3,1) both;}',
+      '.msppt-anim-fly-in{animation:mspptFlyIn .52s cubic-bezier(.16,1,.3,1) both;}',
+      '.msppt-anim-zoom-in{animation:mspptZoomIn .5s cubic-bezier(.16,1,.3,1) both;}',
+      '.msppt-anim-wipe{animation:mspptWipe .54s cubic-bezier(.22,1,.36,1) both;}',
+      '.msppt-anim-bounce{animation:mspptBounce .62s cubic-bezier(.34,1.56,.64,1) both;}',
+      '.msppt-modal-backdrop{position:fixed;inset:0;z-index:2400;display:none;place-items:center;padding:18px;background:rgba(15,23,42,.54);}',
       '.msppt-modal-backdrop.open{display:grid;}.msppt-modal-card{width:min(620px,96vw);max-height:min(86vh,760px);overflow:auto;padding:18px;background:var(--bg-surface);color:var(--text-main);border:1px solid var(--border-strong);border-radius:var(--radius-lg);box-shadow:var(--shadow-md);}',
       '.msppt-modal-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;}.msppt-modal-header h2{font-size:1.04rem;}.msppt-close{height:28px;}',
       '.msppt-modal-select{margin-bottom:10px;}.msppt-data-editor{display:grid;gap:6px;}.msppt-data-row{display:grid;grid-template-columns:minmax(0,1fr) 120px auto;gap:7px;align-items:center;}.msppt-data-row .msppt-input{width:100%;}.msppt-remove-row{height:28px;color:var(--danger);}',
@@ -1972,6 +2165,8 @@
       [
         { label: 'Slide Sorter', run: openSorter },
         { label: 'Slide Master Settings', run: openMasterModal },
+        { label: 'Preview Slide Animation', run: previewSlideAnimations },
+        { label: 'Toggle Stagger Bullets', run: () => setSlideStagger(!(currentPage() && currentPage().staggerBullets)) },
         { label: 'Presenter View', run: startPresenterView },
         { label: 'Insert Shape', run: openShapePopover },
         { label: 'Insert Chart', run: openChartModal },
@@ -1999,6 +2194,9 @@
       renderChartSvg,
       renderSmartArtSvg,
       getMasterConfig,
+      previewSlideAnimations,
+      setSlideAnimation,
+      setSlideStagger,
       getVisibleSlideIndexes: slideShowIndices,
       applyLayout
     };
@@ -2029,6 +2227,7 @@
   function init() {
     installStyles();
     makeRibbon();
+    buildSidebarAnimationInspector();
     bindSelection();
     wrapRenderers();
     installGlobalHooks();

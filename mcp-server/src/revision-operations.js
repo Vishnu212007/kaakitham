@@ -127,6 +127,7 @@ function mergePartialSlide(existing, patch) {
     'table',
     'background',
     'transition',
+    'animation',
     'notes'
   ];
 
@@ -160,7 +161,8 @@ export function applyPowerPointSlideOperation(slides, op) {
     bullets,
     layout,
     background,
-    transition
+    transition,
+    animation
   } = op;
   const rawAction = String(op.action || 'replace').toLowerCase();
   const nextSlides = [...slides];
@@ -255,7 +257,8 @@ export function applyPowerPointSlideOperation(slides, op) {
       ...(notes !== undefined ? { notes } : {}),
       ...(layout !== undefined ? { layout } : {}),
       ...(background !== undefined ? { background } : {}),
-      ...(transition !== undefined ? { transition } : {})
+      ...(transition !== undefined ? { transition } : {}),
+      ...(animation !== undefined ? { animation } : {})
     };
     if (!Object.keys(patch).length) {
       throw new Error('Provide slide or at least one field (title, content, notes, layout) to update.');

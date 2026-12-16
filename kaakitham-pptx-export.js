@@ -789,7 +789,169 @@
     });
   }
 
-  async function renderPageToSlides(pptx, page, slideIndex) {
+  function normalizeExportAnim(raw) {
+    const val = String(raw || '').trim().toLowerCase();
+    if (val === 'fade' || val === 'appear') return 'fade-in';
+    if (val === 'fly-up') return 'fly-in';
+    if (val === 'zoom') return 'zoom-in';
+    if (['fade-in', 'fly-in', 'zoom-in', 'wipe', 'bounce', 'stagger-bullets'].includes(val)) return val;
+    return 'none';
+  }
+
+  const PPTX_ANIMATION_MAP = {
+    'fade-in': { presetID: 10, presetSubtype: 0, filter: 'fade', dur: 500 },
+    'fly-in': { presetID: 2, presetSubtype: 4, filter: 'wipe(up)', dur: 550 },
+    'zoom-in': { presetID: 23, presetSubtype: 0, filter: 'box(in)', dur: 520 },
+    wipe: { presetID: 22, presetSubtype: 8, filter: 'wipe(right)', dur: 520 },
+    bounce: { presetID: 26, presetSubtype: 0, filter: 'plus(in)', dur: 620 },
+    'stagger-bullets': { presetID: 10, presetSubtype: 0, filter: 'fade', dur: 450 }
+  };
+
+  function getExportTransitionXml(transitionName) {
+    switch (transitionName) {
+      case 'fade':
+        return '<p:transition spd="med"><p:fade/></p:transition>';
+      case 'slide-left':
+      case 'slide':
+        return '<p:transition spd="med"><p:push dir="l"/></p:transition>';
+      case 'zoom':
+        return '<p:transition spd="med"><p:zoom dir="out"/></p:transition>';
+      case 'flip':
+        return '<p:transition spd="med"><p:wipe dir="r"/></p:transition>';
+      default:
+        return null;
+    }
+  }
+
+  function extractPptxContentTargets(slideXml) {
+    const targets = [];
+    const blockRegex = /<(p:sp|p:pic|p:graphicFrame)\b[\s\S]*?<\/\1>/g;
+    let match;
+    while ((match = blockRegex.exec(String(slideXml || ''))) !== null) {
+      const block = match[0];
+      if (/<p:ph\b[^>]*type="sldNum"/i.test(block)) continue;
+      const idMatch = block.match(/<p:cNvPr\b[^>]*\bid="(\d+)"/);
+      if (!idMatch) continue;
+      const spid = Number(idMatch[1]);
+      if (!Number.isInteger(spid) || spid <= 1) continue;
+      const pCount = (block.match(/<a:p\b/g) || []).length;
+      targets.push({ spid, tag: match[1], pCount });
+    }
+    return targets;
+  }
+
+  function buildExportTimingXml(slideXml, animName, staggerBullets) {
+    const normalized = normalizeExportAnim(animName);
+    if (normalized === 'none') return null;
+    const preset = PPTX_ANIMATION_MAP[normalized];
+    if (!preset) return null;
+    const targets = extractPptxContentTargets(slideXml);
+    if (!targets.length) return null;
+
+    const isStagger = staggerBullets || normalized === 'stagger-bullets';
+    let ctnId = 3;
+    const stepPars = [];
+    const bldEntries = [];
+
+    for (const target of targets) {
+      const useParagraphStagger = isStagger && target.tag === 'p:sp' && target.pCount > 1;
+      if (useParagraphStagger) {
+        bldEntries.push(`<p:bldP spid="${target.spid}" grpId="0" build="byLevel" bldLvl="1"/>`);
+        for (let pIdx = 0; pIdx < target.pCount; pIdx++) {
+          const parOuter = ctnId++;
+          const parWrap = ctnId++;
+          const parEff = ctnId++;
+          const setId = ctnId++;
+          const animId = ctnId++;
+          const tgt = `<p:spTgt spid="${target.spid}"><p:txEl><p:pRg st="${pIdx}" end="${pIdx}"/></p:txEl></p:spTgt>`;
+          stepPars.push(
+            `<p:par><p:cTn id="${parOuter}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst>` +
+            `<p:par><p:cTn id="${parWrap}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>` +
+            `<p:par><p:cTn id="${parEff}" presetID="${preset.presetID}" presetClass="entr" presetSubtype="${preset.presetSubtype}" fill="hold" grpId="0" nodeType="clickEffect">` +
+            `<p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>` +
+            `<p:set><p:cBhvr><p:cTn id="${setId}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>${tgt}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>` +
+            `<p:animEffect transition="in" filter="${preset.filter}"><p:cBhvr><p:cTn id="${animId}" dur="${preset.dur}"/>${tgt}</p:cBhvr></p:animEffect>` +
+            `</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`
+          );
+        }
+      } else {
+        bldEntries.push(`<p:bldP spid="${target.spid}" grpId="0"/>`);
+        const parOuter = ctnId++;
+        const parWrap = ctnId++;
+        const parEff = ctnId++;
+        const setId = ctnId++;
+        const animId = ctnId++;
+        const nodeType = isStagger ? 'clickEffect' : 'withEffect';
+        const delayAttr = isStagger ? 'indefinite' : String(Math.min(600, stepPars.length * 80));
+        const innerDelay = isStagger ? '0' : delayAttr;
+        const tgt = `<p:spTgt spid="${target.spid}"/>`;
+        stepPars.push(
+          `<p:par><p:cTn id="${parOuter}" fill="hold"><p:stCondLst><p:cond delay="${delayAttr}"/></p:stCondLst><p:childTnLst>` +
+          `<p:par><p:cTn id="${parWrap}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>` +
+          `<p:par><p:cTn id="${parEff}" presetID="${preset.presetID}" presetClass="entr" presetSubtype="${preset.presetSubtype}" fill="hold" grpId="0" nodeType="${nodeType}">` +
+          `<p:stCondLst><p:cond delay="${innerDelay}"/></p:stCondLst><p:childTnLst>` +
+          `<p:set><p:cBhvr><p:cTn id="${setId}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>${tgt}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>` +
+          `<p:animEffect transition="in" filter="${preset.filter}"><p:cBhvr><p:cTn id="${animId}" dur="${preset.dur}"/>${tgt}</p:cBhvr></p:animEffect>` +
+          `</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`
+        );
+      }
+    }
+
+    return (
+      `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>` +
+      `<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${stepPars.join('')}</p:childTnLst></p:cTn>` +
+      `<p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst>` +
+      `<p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst>` +
+      `</p:seq></p:childTnLst></p:cTn></p:par></p:tnLst><p:bldLst>${bldEntries.join('')}</p:bldLst></p:timing>`
+    );
+  }
+
+  async function postProcessPptxBlob(blob, slideSpecs) {
+    if (typeof window.JSZip !== 'function') return blob;
+    const needsTiming = slideSpecs.some(spec => spec && (normalizeExportAnim(spec.animation) !== 'none' || getExportTransitionXml(spec.transition)));
+    if (!needsTiming) return blob;
+    const zip = await window.JSZip.loadAsync(blob);
+    for (let i = 0; i < slideSpecs.length; i++) {
+      const spec = slideSpecs[i];
+      if (!spec) continue;
+      const slidePath = `ppt/slides/slide${i + 1}.xml`;
+      const entry = zip.file(slidePath);
+      if (!entry) continue;
+      let xml = await entry.async('string');
+      const transXml = getExportTransitionXml(spec.transition);
+      if (transXml && !xml.includes('<p:transition')) {
+        xml = xml.replace('</p:sld>', `${transXml}</p:sld>`);
+      }
+      const timingXml = buildExportTimingXml(xml, spec.animation, spec.staggerBullets);
+      if (timingXml && !xml.includes('<p:timing')) {
+        xml = xml.replace('</p:sld>', `${timingXml}</p:sld>`);
+      }
+      zip.file(slidePath, xml);
+    }
+    return zip.generateAsync({
+      type: 'blob',
+      mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      compression: 'DEFLATE',
+      compressionOptions: { level: 6 }
+    });
+  }
+
+  function saveExportBlob(blob, fileName) {
+    if (typeof triggerBlobDownload === 'function') {
+      triggerBlobDownload(blob, fileName);
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function renderPageToSlides(pptx, page, slideIndex, exportedSlideSpecs) {
     const slideH = slideHeight(page);
     const master = window.KaakithamMsPpt && typeof window.KaakithamMsPpt.getMasterConfig === 'function'
       ? window.KaakithamMsPpt.getMasterConfig()
@@ -807,8 +969,21 @@
     tmp.innerHTML = cleanHtml(page.html || '');
     const blocks = collectBlocks(tmp);
 
+    const slideAnim = normalizeExportAnim(page.animation);
+    const boxHasAnim = Array.isArray(page.boxes) && page.boxes.some(b => b && normalizeExportAnim(b.animation) !== 'none');
+    const resolvedAnim = slideAnim !== 'none'
+      ? slideAnim
+      : (boxHasAnim ? normalizeExportAnim(page.boxes.find(b => b && normalizeExportAnim(b.animation) !== 'none')?.animation) : 'none');
+
     const createSlide = () => {
       const s = pptx.addSlide();
+      if (Array.isArray(exportedSlideSpecs)) {
+        exportedSlideSpecs.push({
+          transition: page.transition || 'none',
+          animation: resolvedAnim,
+          staggerBullets: !!(page.staggerBullets || boxHasAnim)
+        });
+      }
       if (customBackground && customBackground.type === 'solid') {
         s.background = { color: customBackground.color };
       } else if (customBackground && customBackground.type === 'image') {
@@ -1212,11 +1387,14 @@
       pptx.title = docTitle;
       pptx.author = 'Kaakitham Studio';
 
+      const exportedSlideSpecs = [];
       for (let i = 0; i < currentPages.length; i++) {
-        await renderPageToSlides(pptx, currentPages[i] || {}, i + 1);
+        await renderPageToSlides(pptx, currentPages[i] || {}, i + 1, exportedSlideSpecs);
       }
 
-      await pptx.writeFile({ fileName: `${docTitle}.pptx` });
+      const rawBlob = await pptx.write({ outputType: 'blob' });
+      const finalBlob = await postProcessPptxBlob(rawBlob, exportedSlideSpecs);
+      saveExportBlob(finalBlob, `${docTitle}.pptx`);
       notify('PowerPoint (.pptx) exported');
       return true;
     } catch (err) {

@@ -6,6 +6,7 @@ import {
   buildPowerPointDetailed,
   buildWordDocument,
   buildWordDocumentDetailed,
+  parsePptxBuffer,
   parseSlideContent,
   parseWordMarkdown
 } from '../src/document-builders.js';
@@ -274,6 +275,58 @@ test('PowerPoint builder & PDF exporter support global footerText, showSlideNumb
 
   const { buffer: pdfBuffer, slideCount: pdfSlides } = await buildPresentationPdf(deckSpec);
   assert.equal(pdfSlides, 2);
+  assert.equal(pdfBuffer.subarray(0, 5).toString(), '%PDF-');
+  assert.ok(pdfBuffer.length > 1500);
+});
+
+test('PowerPoint builder injects OOXML <p:timing> animations, preserves schema ordering, and renders PDF at full opacity', async () => {
+  const animDeck = {
+    title: 'Animated Deck',
+    theme: 'kaakitham-indigo',
+    slides: [
+      { title: 'Intro Slide', transition: 'fade', animation: 'fade-in', bullets: ['Overview', 'Highlights'] },
+      { title: 'Step Reveal', transition: 'push', animation: 'stagger-bullets', bullets: ['First point', 'Second point', 'Third point'] },
+      { title: 'Bounce Finish', animation: 'bounce', bullets: ['Ship with confidence'] }
+    ]
+  };
+
+  const { buffer, slideCount, warnings } = await buildPowerPointDetailed(animDeck);
+  assert.equal(slideCount, 3);
+  assert.equal(warnings.length, 0);
+
+  const zip = await JSZip.loadAsync(buffer);
+  const s1Xml = await zip.file('ppt/slides/slide1.xml').async('string');
+  const s2Xml = await zip.file('ppt/slides/slide2.xml').async('string');
+  const s3Xml = await zip.file('ppt/slides/slide3.xml').async('string');
+
+  assert.match(s1Xml, /<p:timing><p:tnLst>/);
+  assert.match(s1Xml, /filter="fade"/);
+  assert.match(s1Xml, /<p:bldLst>/);
+  assert.ok(s1Xml.indexOf('<p:clrMapOvr>') < s1Xml.indexOf('<p:transition'));
+  assert.ok(s1Xml.indexOf('<p:transition') < s1Xml.indexOf('<p:timing>'));
+
+  assert.match(s2Xml, /<p:timing><p:tnLst>/);
+  assert.match(s2Xml, /build="byLevel"/);
+  assert.match(s2Xml, /<p:txEl><p:pRg st="0" end="0"\/><\/p:txEl>/);
+
+  assert.match(s3Xml, /presetID="26"/);
+  assert.match(s3Xml, /filter="plus\(in\)"/);
+
+  const reparsed = await parsePptxBuffer(buffer);
+  assert.equal(reparsed.slides[0].animation, 'fade-in');
+  assert.equal(reparsed.slides[1].animation, 'stagger-bullets');
+  assert.equal(reparsed.slides[2].animation, 'bounce');
+
+  const revised = applyPowerPointSlideOperation(animDeck.slides, {
+    action: 'update',
+    slideNumber: 1,
+    animation: 'zoom-in'
+  });
+  assert.equal(revised[0].animation, 'zoom-in');
+  assert.equal(revised[0].title, 'Intro Slide');
+
+  const { buffer: pdfBuffer, slideCount: pdfSlides } = await buildPresentationPdf(animDeck);
+  assert.equal(pdfSlides, 3);
   assert.equal(pdfBuffer.subarray(0, 5).toString(), '%PDF-');
   assert.ok(pdfBuffer.length > 1500);
 });

@@ -86,6 +86,16 @@ export const SLIDE_LAYOUTS = [
 
 export const SLIDE_TRANSITIONS = ['none', 'fade', 'push', 'wipe', 'zoom'];
 
+export const SLIDE_ANIMATIONS = [
+  'none',
+  'fade-in',
+  'fly-in',
+  'zoom-in',
+  'wipe',
+  'bounce',
+  'stagger-bullets'
+];
+
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const IMAGE_FETCH_TIMEOUT_MS = 5000;
 const ALLOWED_IMAGE_MIME = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif']);

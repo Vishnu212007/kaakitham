@@ -3,7 +3,7 @@ import { createServer as createHttpServer } from 'node:http';
 import { McpServer } from '@modelcontextprotocol/server';
 import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
 import * as z from 'zod/v4';
-import { PRESENTATION_THEMES, SLIDE_LAYOUTS, SLIDE_TRANSITIONS } from './presentation-themes.js';
+import { PRESENTATION_THEMES, SLIDE_ANIMATIONS, SLIDE_LAYOUTS, SLIDE_TRANSITIONS } from './presentation-themes.js';
 import {
   buildPowerPointDetailed,
   buildWordDocumentDetailed,
@@ -343,6 +343,7 @@ const slideInputSchema = z.object({
   table: slideTableSchema,
   background: z.string().max(20).optional().describe('Per-slide hex background color override'),
   transition: z.enum(SLIDE_TRANSITIONS).optional().describe(`Slide transition (${SLIDE_TRANSITIONS.join(', ')})`),
+  animation: z.enum(SLIDE_ANIMATIONS).optional().describe(`Slide entrance animation (${SLIDE_ANIMATIONS.join(', ')})`),
   notes: z.string().max(12000).optional().describe('Optional speaker notes for this slide')
 });
 
@@ -363,6 +364,7 @@ const powerpointSlideOperationFields = {
   layout: z.enum(SLIDE_LAYOUTS).optional().describe('Updated slide layout for action=update'),
   background: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional().describe('Updated hex background for action=update'),
   transition: z.enum(SLIDE_TRANSITIONS).optional().describe('Updated slide transition for action=update'),
+  animation: z.enum(SLIDE_ANIMATIONS).optional().describe(`Updated slide entrance animation (${SLIDE_ANIMATIONS.join(', ')}) for action=update`),
   notes: z.string().max(12000).optional().describe('Speaker notes for update_notes or update; an empty string clears notes')
 };
 
@@ -399,7 +401,7 @@ function validateSlideOperation(input, context) {
   const isUpdate = input.action === 'replace' || input.action === 'update';
   if (isInsert && (!input.slide || !input.slide.title)) context.addIssue({ code: 'custom', path: ['slide'], message: 'slide with a title is required for insert actions.' });
   if (isUpdate) {
-    const hasPartial = input.title !== undefined || input.content !== undefined || input.bullets !== undefined || input.notes !== undefined || input.layout !== undefined || input.background !== undefined || input.transition !== undefined;
+    const hasPartial = input.title !== undefined || input.content !== undefined || input.bullets !== undefined || input.notes !== undefined || input.layout !== undefined || input.background !== undefined || input.transition !== undefined || input.animation !== undefined;
     if (!input.slide && !hasPartial) {
       context.addIssue({ code: 'custom', path: ['slide'], message: 'Provide slide or at least one field (title, content, notes, layout) to update.' });
     }
@@ -549,7 +551,7 @@ function createMcpServer() {
   server.registerTool(
     'create_or_revise_powerpoint',
     {
-      description: `Create a new PowerPoint deck or revise an existing deck by deckId (using full slides or targeted slideOperations: update, insert, delete, reorder, update_notes). Supports themes (${themeNames.join(', ')}; default kaakitham-indigo), accentColor (#RRGGBB), custom themeColors, layouts (${SLIDE_LAYOUTS.join(', ')}), two-column content, images, charts, tables, transitions, and Tamil/Hindi scripts. Returns PPTX link, deckId, downloadTtlMinutes, and expiresAt.`,
+      description: `Create a new PowerPoint deck or revise an existing deck by deckId (using full slides or targeted slideOperations: update, insert, delete, reorder, update_notes). Supports themes (${themeNames.join(', ')}; default kaakitham-indigo), accentColor (#RRGGBB), custom themeColors, layouts (${SLIDE_LAYOUTS.join(', ')}), two-column content, images, charts, tables, transitions, animations (${SLIDE_ANIMATIONS.join(', ')}), and Tamil/Hindi scripts. Returns PPTX link, deckId, downloadTtlMinutes, and expiresAt.`,
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: z.object({
         deckId: z.string().min(1).max(120).optional().describe('Existing presentation deckId for full replacement or targeted slideOperations'),
@@ -760,6 +762,7 @@ function createMcpServer() {
           const normalizedSlides = (parsed.slides ?? []).map((s) => normalizeSlideInput({
             title: s.title || `Slide ${s.slideNumber ?? 1}`,
             bullets: s.bullets ?? [],
+            ...(s.animation ? { animation: s.animation } : {}),
             notes: s.notes
           }));
           if (!normalizedSlides.length) {
@@ -823,7 +826,7 @@ function createMcpServer() {
         }
       })
     },
-    async ({ deckId, slideNumber, slideIndex, position, action = 'replace', slide, notes, title, theme, accentColor, themeColors, ttlMinutes, ttlHours, returnBase64 }) => {
+    async ({ deckId, slideNumber, slideIndex, position, toSlideNumber, toIndex, order, action = 'replace', slide, title, content, bullets, layout, background, transition, animation, notes, theme, accentColor, themeColors, ttlMinutes, ttlHours, returnBase64 }) => {
       try {
         cleanExpiredFiles();
         const deck = storedDecks.get(deckId);
@@ -837,7 +840,16 @@ function createMcpServer() {
           slideNumber,
           slideIndex,
           position,
+          toSlideNumber,
+          toIndex,
+          order,
           slide: normalizedSlide,
+          content,
+          bullets,
+          layout,
+          background,
+          transition,
+          animation,
           notes
         });
 

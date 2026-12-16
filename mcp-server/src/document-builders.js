@@ -21,6 +21,7 @@ import JSZip from 'jszip';
 import pptxgen from 'pptxgenjs';
 import {
   PRESENTATION_THEMES,
+  SLIDE_ANIMATIONS,
   SLIDE_LAYOUTS,
   SLIDE_TRANSITIONS,
   detectTextScripts,
@@ -30,7 +31,7 @@ import {
   resolveTheme
 } from './presentation-themes.js';
 
-export { PRESENTATION_THEMES, SLIDE_LAYOUTS, SLIDE_TRANSITIONS };
+export { PRESENTATION_THEMES, SLIDE_ANIMATIONS, SLIDE_LAYOUTS, SLIDE_TRANSITIONS };
 
 const MAX_WORD_BLOCKS = 300;
 const MAX_WORD_TEXT_LENGTH = 180000;
@@ -734,6 +735,105 @@ function getTransitionXml(transitionName) {
   }
 }
 
+const ANIMATION_PRESET_MAP = {
+  'fade-in': { presetID: 10, presetSubtype: 0, filter: 'fade', dur: 500 },
+  'fly-in': { presetID: 2, presetSubtype: 4, filter: 'wipe(up)', dur: 550 },
+  'zoom-in': { presetID: 23, presetSubtype: 0, filter: 'box(in)', dur: 520 },
+  wipe: { presetID: 22, presetSubtype: 8, filter: 'wipe(right)', dur: 520 },
+  bounce: { presetID: 26, presetSubtype: 0, filter: 'plus(in)', dur: 620 },
+  'stagger-bullets': { presetID: 10, presetSubtype: 0, filter: 'fade', dur: 450 }
+};
+
+function extractAnimatableSlideTargets(slideXml) {
+  const targets = [];
+  const blockRegex = /<(p:sp|p:pic|p:graphicFrame)\b[\s\S]*?<\/\1>/g;
+  let match;
+  while ((match = blockRegex.exec(String(slideXml || ''))) !== null) {
+    const block = match[0];
+    if (/<p:ph\b[^>]*type="sldNum"/i.test(block)) continue;
+    const idMatch = block.match(/<p:cNvPr\b[^>]*\bid="(\d+)"/);
+    if (!idMatch) continue;
+    const spid = Number(idMatch[1]);
+    if (!Number.isInteger(spid) || spid <= 1) continue;
+    const pCount = (block.match(/<a:p\b/g) || []).length;
+    targets.push({ spid, tag: match[1], pCount });
+  }
+  return targets;
+}
+
+function getTimingXmlForSlide(slideXml, animationName) {
+  if (!animationName || animationName === 'none') return null;
+  const preset = ANIMATION_PRESET_MAP[animationName];
+  if (!preset) return null;
+  const targets = extractAnimatableSlideTargets(slideXml);
+  if (!targets.length) return null;
+
+  const isStagger = animationName === 'stagger-bullets';
+  let ctnId = 3;
+  const stepPars = [];
+  const bldEntries = [];
+
+  for (const target of targets) {
+    const useParagraphStagger = isStagger && target.tag === 'p:sp' && target.pCount > 1;
+    if (useParagraphStagger) {
+      bldEntries.push(`<p:bldP spid="${target.spid}" grpId="0" build="byLevel" bldLvl="1"/>`);
+      for (let pIdx = 0; pIdx < target.pCount; pIdx++) {
+        const parOuter = ctnId++;
+        const parWrap = ctnId++;
+        const parEff = ctnId++;
+        const setId = ctnId++;
+        const animId = ctnId++;
+        const tgt = `<p:spTgt spid="${target.spid}"><p:txEl><p:pRg st="${pIdx}" end="${pIdx}"/></p:txEl></p:spTgt>`;
+        stepPars.push(
+          `<p:par><p:cTn id="${parOuter}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst>` +
+          `<p:par><p:cTn id="${parWrap}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>` +
+          `<p:par><p:cTn id="${parEff}" presetID="${preset.presetID}" presetClass="entr" presetSubtype="${preset.presetSubtype}" fill="hold" grpId="0" nodeType="clickEffect">` +
+          `<p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>` +
+          `<p:set><p:cBhvr><p:cTn id="${setId}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>${tgt}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>` +
+          `<p:animEffect transition="in" filter="${preset.filter}"><p:cBhvr><p:cTn id="${animId}" dur="${preset.dur}"/>${tgt}</p:cBhvr></p:animEffect>` +
+          `</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`
+        );
+      }
+    } else {
+      bldEntries.push(`<p:bldP spid="${target.spid}" grpId="0"/>`);
+      const parOuter = ctnId++;
+      const parWrap = ctnId++;
+      const parEff = ctnId++;
+      const setId = ctnId++;
+      const animId = ctnId++;
+      const nodeType = isStagger ? 'clickEffect' : (stepPars.length === 0 ? 'withEffect' : 'withEffect');
+      const tgt = `<p:spTgt spid="${target.spid}"/>`;
+      const delayAttr = isStagger ? 'indefinite' : String(Math.min(600, stepPars.length * 80));
+      const innerDelay = isStagger ? '0' : delayAttr;
+      const body =
+        `<p:par><p:cTn id="${parEff}" presetID="${preset.presetID}" presetClass="entr" presetSubtype="${preset.presetSubtype}" fill="hold" grpId="0" nodeType="${nodeType}">` +
+        `<p:stCondLst><p:cond delay="${innerDelay}"/></p:stCondLst><p:childTnLst>` +
+        `<p:set><p:cBhvr><p:cTn id="${setId}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>${tgt}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>` +
+        `<p:animEffect transition="in" filter="${preset.filter}"><p:cBhvr><p:cTn id="${animId}" dur="${preset.dur}"/>${tgt}</p:cBhvr></p:animEffect>` +
+        `</p:childTnLst></p:cTn></p:par>`;
+      if (isStagger) {
+        stepPars.push(
+          `<p:par><p:cTn id="${parOuter}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst>` +
+          `<p:par><p:cTn id="${parWrap}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${body}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`
+        );
+      } else {
+        stepPars.push(
+          `<p:par><p:cTn id="${parOuter}" fill="hold"><p:stCondLst><p:cond delay="${delayAttr}"/></p:stCondLst><p:childTnLst>` +
+          `<p:par><p:cTn id="${parWrap}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${body}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`
+        );
+      }
+    }
+  }
+
+  return (
+    `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>` +
+    `<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${stepPars.join('')}</p:childTnLst></p:cTn>` +
+    `<p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst>` +
+    `<p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst>` +
+    `</p:seq></p:childTnLst></p:cTn></p:par></p:tnLst><p:bldLst>${bldEntries.join('')}</p:bldLst></p:timing>`
+  );
+}
+
 function fitImageToBox(imgW, imgH, box) {
   const safeW = Math.max(1, Number(imgW) || 800);
   const safeH = Math.max(1, Number(imgH) || 600);
@@ -1116,6 +1216,7 @@ export async function buildPowerPointDetailed({
   };
 
   const slideTransitions = [];
+  const slideAnimations = [];
 
   for (let index = 0; index < normalizedSlides.length; index++) {
     const s = normalizedSlides[index];
@@ -1152,6 +1253,13 @@ export async function buildPowerPointDetailed({
       transition = 'none';
     }
     slideTransitions.push(transition);
+
+    let animation = s.animation || 'none';
+    if (!SLIDE_ANIMATIONS.includes(animation)) {
+      warnings.push(`Slide ${index + 1}: unknown animation "${animation}", ignored.`);
+      animation = 'none';
+    }
+    slideAnimations.push(animation);
 
     const isBlank = layout === 'blank';
     addSlideChrome(slide, resolvedTheme, bgHex, isBlank, { footerText, showSlideNumbers }, scripts);
@@ -1421,18 +1529,24 @@ export async function buildPowerPointDetailed({
   let buffer = await presentation.write({ outputType: 'nodebuffer' });
 
   const hasTransitions = slideTransitions.some((t) => t && t !== 'none');
-  if (hasTransitions) {
+  const hasAnimations = slideAnimations.some((a) => a && a !== 'none');
+  if (hasTransitions || hasAnimations) {
     const zip = await JSZip.loadAsync(buffer);
-    for (let i = 0; i < slideTransitions.length; i++) {
-      const xmlSnippet = getTransitionXml(slideTransitions[i]);
-      if (!xmlSnippet) continue;
+    const total = Math.max(slideTransitions.length, slideAnimations.length);
+    for (let i = 0; i < total; i++) {
       const slidePath = `ppt/slides/slide${i + 1}.xml`;
       const entry = zip.file(slidePath);
       if (!entry) continue;
-      const xml = await entry.async('string');
-      if (!xml.includes('<p:transition')) {
-        zip.file(slidePath, xml.replace('</p:sld>', `${xmlSnippet}</p:sld>`));
+      let xml = await entry.async('string');
+      const transXml = getTransitionXml(slideTransitions[i]);
+      if (transXml && !xml.includes('<p:transition')) {
+        xml = xml.replace('</p:sld>', `${transXml}</p:sld>`);
       }
+      const timingXml = getTimingXmlForSlide(xml, slideAnimations[i]);
+      if (timingXml && !xml.includes('<p:timing')) {
+        xml = xml.replace('</p:sld>', `${timingXml}</p:sld>`);
+      }
+      zip.file(slidePath, xml);
     }
     buffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
   }
@@ -1522,10 +1636,21 @@ export async function parsePptxBuffer(buffer) {
       }
     }
 
+    let parsedAnimation = 'none';
+    if (slideXml.includes('<p:timing')) {
+      if (slideXml.includes('build="byLevel"')) parsedAnimation = 'stagger-bullets';
+      else if (slideXml.includes('filter="wipe(up)"')) parsedAnimation = 'fly-in';
+      else if (slideXml.includes('filter="box(in)"')) parsedAnimation = 'zoom-in';
+      else if (slideXml.includes('filter="wipe(right)"')) parsedAnimation = 'wipe';
+      else if (slideXml.includes('filter="plus(in)"')) parsedAnimation = 'bounce';
+      else parsedAnimation = 'fade-in';
+    }
+
     slides.push({
       slideNumber: i + 1,
       title: slideTitle,
       bullets,
+      ...(parsedAnimation !== 'none' ? { animation: parsedAnimation } : {}),
       notes
     });
   }
