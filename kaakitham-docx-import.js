@@ -55,7 +55,11 @@
           const p = list[idx];
           if (p && !p.isSlide && p.pageSetup && p.pageSetup.importedDocx && p.pageSetup.pageMarginsPx) {
             const m = p.pageSetup.pageMarginsPx;
+            card.classList.add('kt-imported-docx');
             card.style.setProperty('padding', `${m.top}px ${m.right}px ${m.bottom}px ${m.left}px`, 'important');
+            const ed = card.querySelector('.page-editable');
+            if (ed && p.pageSetup.baseFontCss) ed.style.fontFamily = p.pageSetup.baseFontCss;
+            if (ed && p.pageSetup.baseSizePt) ed.style.fontSize = `${p.pageSetup.baseSizePt}pt`;
           }
         });
       } catch (_) {}
@@ -1329,7 +1333,7 @@
   async function extractDocxPagesWithFidelity(arrayBuffer, fileName) {
     injectFidelityStyles();
     installRenderMarginsWrapper();
-    if (typeof JSZip === 'undefined' || !arrayBuffer) return null;
+    if (typeof JSZip === 'undefined' || !arrayBuffer) { if (typeof showToast === 'function') showToast('DOCX Fidelity skipped: JSZip not loaded'); console.warn('[Kaakitham DOCX Importer] JSZip missing'); return null; }
 
     try {
       const zip = await JSZip.loadAsync(arrayBuffer);
@@ -1510,4 +1514,319 @@
   injectFidelityStyles();
   installRenderMarginsWrapper();
   window.extractKaakithamDocxPages = extractDocxPagesWithFidelity;
+})();
+/* Kaakitham DOCX Layout Polish (ktDocxLayoutPolishV3):
+   1. True-center cover page lines (strips manual leading/trailing/line-break tabs & indents)
+   2. Expand logo+header text containers to full printable width so header lines don't wrap early
+   3. Keep headings like DECLARATION together with their body on the next page */
+(function () {
+  'use strict';
+  if (typeof window === 'undefined' || typeof window.extractKaakithamDocxPages !== 'function') return;
+  if (window.extractKaakithamDocxPages.__ktPolishV3Wrapped) return;
+
+  const WS_RE = /[\s\u00A0\u2002\u2003\u2009\t]+/g;
+  const LEAD_WS_RE = /^[\s\u00A0\u2002\u2003\u2009\t]+/;
+  const TRAIL_WS_RE = /[\s\u00A0\u2002\u2003\u2009\t]+$/;
+
+  function isEmptyBlock(el) {
+    if (!el) return true;
+    if (el.nodeType === 3) return !el.textContent.replace(WS_RE, '');
+    if (el.nodeType !== 1) return true;
+    if (el.querySelector && el.querySelector('img, table, hr, svg, canvas')) return false;
+    return !el.textContent.replace(WS_RE, '');
+  }
+
+  function isWhitespaceTabSpan(node) {
+    if (!node || node.nodeType !== 1 || node.tagName !== 'SPAN') return false;
+    if (node.querySelector('img, svg, br')) return false;
+    const raw = node.textContent || '';
+    if (raw.replace(WS_RE, '').length > 0) return false;
+    return node.hasAttribute('data-docx-tab') ||
+      /tab/i.test(node.className || '') ||
+      (node.style && (node.style.display === 'inline-block' || node.style.width || node.style.minWidth)) ||
+      /[\t\u00A0\u2002\u2003\u2009]/.test(raw) ||
+      raw.length >= 2;
+  }
+
+  function cleanBlockTabsAndIndents(el, collapseInternalTabs) {
+    if (!el || el.nodeType !== 1) return;
+    if (el.style) {
+      el.style.textIndent = '0';
+      el.style.marginLeft = '0';
+      el.style.marginRight = '0';
+      el.style.paddingLeft = '0';
+      el.style.paddingRight = '0';
+      if (el.style.maxWidth && el.style.maxWidth !== 'none') el.style.maxWidth = 'none';
+      if (el.style.width && !el.querySelector('img, table')) el.style.width = 'auto';
+    }
+
+    /* Strip leading whitespace/tab spans at start of block and right after <br> */
+    let trimming = true;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, null);
+    let node = walker.nextNode();
+    while (node) {
+      if (node.nodeType === 1) {
+        if (node.tagName === 'BR') {
+          trimming = true;
+          node = walker.nextNode();
+          continue;
+        }
+        if (node.tagName === 'IMG' || node.tagName === 'SVG') {
+          node = walker.nextNode();
+          continue;
+        }
+        if (isWhitespaceTabSpan(node)) {
+          const next = walker.nextNode();
+          if (trimming) {
+            node.remove();
+          } else if (collapseInternalTabs) {
+            node.replaceWith(document.createTextNode(' '));
+          }
+          node = next;
+          continue;
+        }
+      } else if (node.nodeType === 3) {
+        if (trimming) {
+          const cleaned = node.nodeValue.replace(LEAD_WS_RE, '');
+          if (cleaned !== node.nodeValue) node.nodeValue = cleaned;
+          if (cleaned.length > 0) trimming = false;
+        }
+        if (collapseInternalTabs && node.nodeValue) {
+          node.nodeValue = node.nodeValue.replace(/[\t\u2002\u2003]+|\u00A0{2,}| {2,}/g, ' ');
+        }
+      }
+      node = walker.nextNode();
+    }
+
+    /* Strip trailing whitespace/tab spans */
+    while (el.lastChild) {
+      const last = el.lastChild;
+      if (last.nodeType === 3) {
+        const cleaned = last.nodeValue.replace(TRAIL_WS_RE, '');
+        if (!cleaned) { last.remove(); continue; }
+        last.nodeValue = cleaned;
+        break;
+      }
+      if (isWhitespaceTabSpan(last)) {
+        last.remove();
+        continue;
+      }
+      break;
+    }
+  }
+
+  function styleHeaderLogo(img) {
+    if (!img || !img.style) return;
+    img.style.maxWidth = '155px';
+    img.style.width = '150px';
+    img.style.height = 'auto';
+    img.style.objectFit = 'contain';
+  }
+
+  function cleanHeaderTextColumn(container) {
+    if (!container) return;
+    if (container.style) {
+      container.style.width = '100%';
+      container.style.maxWidth = 'none';
+      container.style.paddingLeft = '10px';
+      container.style.paddingRight = '0';
+      container.style.marginRight = '0';
+      container.style.verticalAlign = 'middle';
+    }
+    const blocks = container.querySelectorAll('p, div, h1, h2, h3, h4, h5, h6');
+    const targets = blocks.length ? Array.from(blocks) : [container];
+    targets.forEach(b => {
+      if (b.querySelector && b.querySelector('table')) return;
+      cleanBlockTabsAndIndents(b, true);
+      if (b.style) {
+        b.style.lineHeight = '1.25';
+        b.style.marginTop = '1px';
+        b.style.marginBottom = '2px';
+        b.style.whiteSpace = 'normal';
+        /* Slightly tighten 14pt+ header text so full institution name stays on 1 line like Word */
+        const fs = parseFloat(b.style.fontSize);
+        if (fs && fs >= 13.5) b.style.fontSize = `${Math.max(12, fs - 1)}pt`;
+      }
+      b.querySelectorAll('span, strong, b').forEach(sp => {
+        if (!sp.style || !sp.style.fontSize) return;
+        const unit = /px$/i.test(sp.style.fontSize) ? 'px' : 'pt';
+        const v = parseFloat(sp.style.fontSize);
+        if (unit === 'pt' && v >= 13.5) sp.style.fontSize = `${Math.max(12, v - 1)}pt`;
+        if (unit === 'px' && v >= 18) sp.style.fontSize = `${Math.max(15.5, v - 1.5)}px`;
+      });
+    });
+  }
+
+  function polishPageHtml(html, pageIndex) {
+    if (!html) return html;
+    const box = document.createElement('div');
+    box.innerHTML = html;
+    const children = Array.from(box.children);
+
+    /* A. Clean stray leading/trailing tabs inside explicitly centered paragraphs */
+    box.querySelectorAll('p, div, h1, h2, h3, h4, h5, h6').forEach(el => {
+      if (!el.style || el.querySelector('table')) return;
+      if ((el.style.textAlign || '').toLowerCase() === 'center') {
+        cleanBlockTabsAndIndents(el, false);
+      }
+    });
+
+    /* B. Page 1 cover-page cleanup: true-center every title/metadata line like MS Word */
+    if (pageIndex === 0) {
+      const nonEmpty = children.filter(el => !isEmptyBlock(el) && el.tagName !== 'TABLE');
+      const centeredCount = nonEmpty.filter(el => el.style && (el.style.textAlign || '').toLowerCase() === 'center').length;
+      const hasLongBody = nonEmpty.some(el => (el.textContent || '').replace(WS_RE, ' ').trim().length > 260);
+      const isCoverPage = nonEmpty.length >= 3 && centeredCount >= 2 && !hasLongBody;
+
+      if (isCoverPage) {
+        nonEmpty.forEach(el => {
+          if (el.querySelector && el.querySelector('table')) return;
+          const text = (el.textContent || '').replace(WS_RE, ' ').trim();
+          const align = ((el.style && el.style.textAlign) || '').toLowerCase();
+          if (align === 'right' || align === 'justify') return;
+          if (text.length > 200) return;
+          if (/^(date:|seal|signature|place:)/i.test(text)) return;
+
+          cleanBlockTabsAndIndents(el, true);
+          if (el.style) {
+            el.style.textAlign = 'center';
+            el.style.marginLeft = 'auto';
+            el.style.marginRight = 'auto';
+          }
+        });
+      }
+    }
+
+    /* C1. Logo + Header inside a 2-column <table> */
+    box.querySelectorAll('table').forEach(tbl => {
+      const rows = Array.from(tbl.querySelectorAll(':scope > tbody > tr, :scope > tr'));
+      if (rows.length > 2) return;
+      rows.forEach(tr => {
+        const cells = Array.from(tr.children).filter(c => c.tagName === 'TD' || c.tagName === 'TH');
+        if (cells.length === 2) {
+          const logoImg = cells[0].querySelector('img');
+          const rightText = (cells[1].textContent || '').replace(WS_RE, ' ').trim();
+          if (logoImg && rightText && rightText.length < 320) {
+            tbl.style.width = '100%';
+            tbl.style.maxWidth = '100%';
+            tbl.style.tableLayout = 'auto';
+            cells[0].style.width = '165px';
+            cells[0].style.minWidth = '155px';
+            cells[0].style.paddingRight = '6px';
+            cells[0].style.verticalAlign = 'middle';
+            styleHeaderLogo(logoImg);
+            cleanHeaderTextColumn(cells[1]);
+          }
+        }
+      });
+    });
+
+    /* C2. Logo + Header inside a flex/grid container */
+    box.querySelectorAll('div, section, header').forEach(wrap => {
+      const st = wrap.style;
+      if (!st || !/flex|grid/i.test(st.display || '')) return;
+      const kids = Array.from(wrap.children);
+      if (kids.length === 2) {
+        const logoImg = kids[0].querySelector && kids[0].querySelector('img');
+        const rightText = (kids[1].textContent || '').replace(WS_RE, ' ').trim();
+        if (logoImg && rightText && rightText.length < 320) {
+          wrap.style.width = '100%';
+          wrap.style.maxWidth = '100%';
+          wrap.style.alignItems = 'center';
+          kids[0].style.flex = '0 0 auto';
+          kids[1].style.flex = '1 1 auto';
+          styleHeaderLogo(logoImg);
+          cleanHeaderTextColumn(kids[1]);
+        }
+      }
+    });
+
+    /* C3. Logo + Header using left-floated or anchored <img> */
+    for (let i = 0; i < children.length; i++) {
+      const el = children[i];
+      const floatImg = el.querySelector('img[style*="float:left"], img[style*="float: left"], img[style*="position:absolute"], img[style*="position: absolute"]') ||
+        ((el.style && /left/i.test(el.style.float || '')) ? el.querySelector('img') : null);
+      if (!floatImg) continue;
+
+      styleHeaderLogo(floatImg);
+      floatImg.style.marginRight = '12px';
+      cleanBlockTabsAndIndents(el, true);
+      if (el.style) { el.style.lineHeight = '1.25'; el.style.marginBottom = '2px'; }
+
+      for (let j = i + 1; j < Math.min(children.length, i + 6); j++) {
+        const sib = children[j];
+        if (!sib || isEmptyBlock(sib)) break;
+        if (sib.style && (sib.style.clear === 'both' || (sib.style.textAlign || '').toLowerCase() === 'center')) break;
+        const sibText = (sib.textContent || '').replace(WS_RE, ' ').trim();
+        if (sibText.length > 140) break;
+        cleanBlockTabsAndIndents(sib, true);
+        if (sib.style) { sib.style.lineHeight = '1.25'; sib.style.marginBottom = '2px'; }
+      }
+    }
+
+    return box.innerHTML;
+  }
+
+  function fixOrphanHeadings(resultPages) {
+    if (!Array.isArray(resultPages) || resultPages.length < 2) return resultPages;
+
+    for (let i = 0; i < resultPages.length - 1; i++) {
+      const cur = resultPages[i];
+      const nxt = resultPages[i + 1];
+      if (!cur || !nxt || cur.isSlide || nxt.isSlide || !cur.html || !nxt.html) continue;
+
+      const curBox = document.createElement('div');
+      curBox.innerHTML = cur.html;
+      const nxtBox = document.createElement('div');
+      nxtBox.innerHTML = nxt.html;
+
+      while (curBox.lastElementChild && isEmptyBlock(curBox.lastElementChild)) {
+        curBox.removeChild(curBox.lastElementChild);
+      }
+
+      const lastEl = curBox.lastElementChild;
+      const firstNextEl = Array.from(nxtBox.children).find(el => !isEmptyBlock(el));
+      if (!lastEl || !firstNextEl) continue;
+
+      const text = (lastEl.textContent || '').replace(WS_RE, ' ').trim();
+      const isHeadingTag = /^H[1-6]$/.test(lastEl.tagName);
+      const hasKeepNext = lastEl.getAttribute('data-docx-keep-next') === '1' || (lastEl.style && lastEl.style.breakAfter === 'avoid');
+      const hasBold = !!(
+        (lastEl.style && /bold|[6-9]00/i.test(lastEl.style.fontWeight || '')) ||
+        lastEl.querySelector('strong, b, [style*="font-weight:700"], [style*="font-weight: 700"], [style*="font-weight:bold"], [style*="font-weight: bold"]')
+      );
+      const isShortTitle = text.length >= 3 && text.length <= 75 && !/[.,;:]$/.test(text);
+      const isAllCapsHeading = isShortTitle && hasBold && text === text.toUpperCase() && /[A-Z]{4,}/.test(text);
+      const isCenteredHeading = isShortTitle && hasBold && lastEl.style && (lastEl.style.textAlign || '').toLowerCase() === 'center';
+
+      const looksLikeMonthYear = /^(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)[A-Z]*\s+\d{4}$/i.test(text);
+      const nextHasMedia = !!(firstNextEl.querySelector && firstNextEl.querySelector('img, svg'));
+
+      if (!looksLikeMonthYear && !nextHasMedia && (isHeadingTag || hasKeepNext || isAllCapsHeading || isCenteredHeading)) {
+        while (nxtBox.firstElementChild && isEmptyBlock(nxtBox.firstElementChild)) {
+          nxtBox.removeChild(nxtBox.firstElementChild);
+        }
+        curBox.removeChild(lastEl);
+        while (curBox.lastElementChild && isEmptyBlock(curBox.lastElementChild)) {
+          curBox.removeChild(curBox.lastElementChild);
+        }
+        nxtBox.insertBefore(lastEl, nxtBox.firstChild);
+        cur.html = curBox.innerHTML;
+        nxt.html = nxtBox.innerHTML;
+      }
+    }
+    return resultPages;
+  }
+
+  const origExtract = window.extractKaakithamDocxPages;
+  const wrappedExtract = async function () {
+    const res = await origExtract.apply(this, arguments);
+    if (!Array.isArray(res) || res.length === 0) return res;
+    res.forEach((p, idx) => {
+      if (p && !p.isSlide && p.html) p.html = polishPageHtml(p.html, idx);
+    });
+    return fixOrphanHeadings(res);
+  };
+  wrappedExtract.__ktPolishV3Wrapped = true;
+  window.extractKaakithamDocxPages = wrappedExtract;
 })();
