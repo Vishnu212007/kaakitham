@@ -1,5 +1,5 @@
-const STATIC_CACHE = 'kaakitham-static-v50';
-const RUNTIME_CACHE = 'kaakitham-runtime-v50';
+const STATIC_CACHE = 'kaakitham-static-v51';
+const RUNTIME_CACHE = 'kaakitham-runtime-v51';
 
 const CORE_ASSETS = [
   './',
@@ -15,6 +15,7 @@ const CORE_ASSETS = [
   './kaakitham-docx-export.js',
   './kaakitham-docx-import.js',
   './kaakitham-pptx-import.js',
+  './kaakitham-ui-fixes.js',
   './kaakitham-stamps.js',
   './kaakitham-forms.js',
   './kaakitham-annotations.js',
