@@ -1,0 +1,61 @@
+.kkt-docx-pages-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding: 8px 0 36px;
+}
+
+.kkt-docx-page-outer {
+  position: relative;
+  margin: 0 auto;
+}
+
+.kkt-docx-page {
+  position: relative;
+  transform-origin: top left;
+  background: #ffffff;
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.14);
+  box-sizing: border-box;
+  overflow: hidden;
+  color: #000000;
+}
+
+.kkt-docx-content {
+  position: relative;
+  overflow: visible;
+  display: flow-root;
+  z-index: 1;
+}
+
+.kkt-docx-anchor {
+  position: absolute;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.kkt-docx-hf {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.kkt-docx-p {
+  position: relative;
+  box-sizing: border-box;
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: pre-wrap;
+}
+
+.kkt-docx-txbx {
+  display: inline-block;
+  vertical-align: top;
+  box-sizing: border-box;
+  overflow: visible;
+}
+
+.kkt-docx-tbl td {
+  overflow-wrap: break-word;
+}

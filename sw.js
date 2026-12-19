@@ -1,9 +1,15 @@
-const STATIC_CACHE = 'kaakitham-static-v62';
+const STATIC_CACHE = 'kaakitham-static-v63';
 const RUNTIME_CACHE = 'kaakitham-runtime-v62';
 
 const CORE_ASSETS = [
   './',
   './index.html',
+  './kaakitham-pptx-import-fix.js',
+  './kaakitham-pptx-import-fix.css',
+  './kaakitham-pptx-autohook.js',
+  './kaakitham-docx-import-fix.js',
+  './kaakitham-docx-import-fix.css',
+  './kaakitham-docx-autohook.js',
   './favicon.svg',
   './icons/icon-144.png',
   './icons/icon-192.png',
