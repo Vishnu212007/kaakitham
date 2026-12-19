@@ -5187,10 +5187,16 @@
       refreshIcons();
       window.addEventListener('load', releaseStartupLoading, { once: true });
       window.setTimeout(releaseStartupLoading, 12000);
-      if ('serviceWorker' in navigator && (location.protocol === 'http:' || location.protocol === 'https:')) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('./sw.js').catch(() => {});
-        });
+      const isLocalDev = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+      if ('serviceWorker' in navigator) {
+        if (isLocalDev) {
+          navigator.serviceWorker.getRegistrations().then(regs => regs.forEach(r => r.unregister())).catch(() => {});
+          if (window.caches) caches.keys().then(keys => keys.forEach(k => caches.delete(k))).catch(() => {});
+        } else if (location.protocol === 'https:') {
+          window.addEventListener('load', () => {
+            navigator.serviceWorker.register('./sw.js').catch(() => {});
+          });
+        }
       }
       try {
         const params = new URLSearchParams(window.location.search);
@@ -5240,5 +5246,6 @@
   <script src="kaakitham-ai-studio.js"></script>
   <script src="kaakitham-web-browser.js"></script>
   <script src="kaakitham-camera-scan.js"></script>
+  <script src="kaakitham-pptx-import.js"></script>
 </body>
 </html>

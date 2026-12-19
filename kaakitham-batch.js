@@ -115,10 +115,10 @@
   /* =================== STYLES =================== */
   const style = document.createElement('style');
   style.textContent = [
-    'body[data-page-margins="narrow"] .doc-page{padding:28px 32px!important;}',
+    'body[data-page-margins="narrow"] .doc-page:not(.ppt-slide):not(.kt-imported-docx){padding:28px 32px!important;}',
     'body[data-page-margins="narrow"] .doc-page.ppt-slide{padding:24px 30px!important;}',
     'body[data-page-margins="narrow"] .pdfpro-hf-band{left:32px!important;right:32px!important;}',
-    'body[data-page-margins="wide"] .doc-page{padding:84px 96px!important;}',
+    'body[data-page-margins="wide"] .doc-page:not(.ppt-slide):not(.kt-imported-docx){padding:84px 96px!important;}',
     'body[data-page-margins="wide"] .doc-page.ppt-slide{padding:68px 86px!important;}',
     'body[data-page-margins="wide"] .pdfpro-hf-band{left:96px!important;right:96px!important;}',
     'body.kaakitham-grayscale #pagesWrapper .doc-page{filter:grayscale(100%);}',
