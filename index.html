@@ -1141,6 +1141,20 @@
       flex-direction: column;
       justify-content: center;
     }
+    .doc-page.ppt-slide.kt-pptx-imported {
+      padding: 0 !important;
+      overflow: hidden !important;
+      display: block !important;
+    }
+    .doc-page.ppt-slide.kt-pptx-imported .page-editable {
+      width: 960px !important;
+      height: 540px !important;
+      min-height: 540px !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      position: relative !important;
+      overflow: hidden !important;
+    }
 
     /* 6 CURATED SLIDE THEMES */
     .slide-theme-clean { background: #ffffff; color: #0f172a; }
@@ -1585,6 +1599,46 @@
       .btn-export-main span { display: none; }
       .top-actions { gap: 4px; }
       .left-sidebar, .right-taskbar { top: 92px; }
+    }
+  </style>
+  <style id="ktPptxEdgeFix">
+    body .doc-page.ppt-slide.kt-pptx-imported,
+    body[data-page-margins] .doc-page.ppt-slide.kt-pptx-imported,
+    body .doc-page.ppt-slide:has([style*="position:absolute"]),
+    body .doc-page.ppt-slide:has([style*="position: absolute"]),
+    body .doc-page.ppt-slide:has(.kt-pptx-stage),
+    body .doc-page.ppt-slide:has(.kt-pptx-slide) {
+      padding: 0 !important;
+      overflow: hidden !important;
+      display: block !important;
+      width: 960px !important;
+      height: 540px !important;
+      min-height: 540px !important;
+    }
+    body .doc-page.ppt-slide.kt-pptx-imported .page-editable,
+    body .doc-page.ppt-slide:has([style*="position:absolute"]) .page-editable,
+    body .doc-page.ppt-slide:has([style*="position: absolute"]) .page-editable,
+    body .doc-page.ppt-slide:has(.kt-pptx-stage) .page-editable,
+    body .doc-page.ppt-slide:has(.kt-pptx-slide) .page-editable {
+      width: 960px !important;
+      height: 540px !important;
+      min-height: 540px !important;
+      max-height: 540px !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      position: relative !important;
+      overflow: hidden !important;
+      line-height: 1.2 !important;
+    }
+    body .doc-page.ppt-slide.kt-pptx-imported .page-editable > div,
+    body .doc-page.ppt-slide:has([style*="position:absolute"]) .page-editable > div,
+    body .doc-page.ppt-slide:has([style*="position: absolute"]) .page-editable > div {
+      margin: 0 !important;
+    }
+    body .doc-page.ppt-slide.kt-pptx-imported [style*="position:absolute"]:not(:has(> img:only-child)),
+    body .doc-page.ppt-slide.kt-pptx-imported [style*="position: absolute"]:not(:has(> img:only-child)),
+    body .doc-page.ppt-slide:has(.kt-pptx-stage) .kt-pptx-el:not(:has(> img:only-child)) {
+      overflow: visible !important;
     }
   </style>
 </head>
@@ -2938,7 +2992,7 @@
 
         const card = document.createElement('div');
         const themeCls = p.isSlide ? `slide-theme-${p.theme || 'clean'}` : '';
-        const importedCls = (!p.isSlide && p.pageSetup && p.pageSetup.importedDocx) ? 'kt-imported-docx' : '';
+        const importedCls = (!p.isSlide && p.pageSetup && p.pageSetup.importedDocx) ? 'kt-imported-docx' : ((p.isSlide && (p.ktPptxImported || /position\s*:\s*absolute/i.test(p.html || ''))) ? 'kt-pptx-imported' : '');
         card.className = `doc-page ${p.isSlide ? 'ppt-slide' : ''} ${themeCls} ${importedCls} ${idx === activePageIndex ? 'active-page' : ''}`;
         const pageDimensions = typeof window.getKaakithamPageDimensions === 'function'
           ? window.getKaakithamPageDimensions(p)
@@ -5230,7 +5284,6 @@
   <script src="kaakitham-pdf-pro.js"></script>
   <script src="kaakitham-pptx-export.js"></script>
   <script src="kaakitham-docx-export.js"></script>
-  <script src="=20261219"></script>
   <script src="kaakitham-stamps.js"></script>
   <script src="kaakitham-forms.js"></script>
   <script src="kaakitham-annotations.js"></script>
@@ -5246,10 +5299,9 @@
   <script src="kaakitham-ai-studio.js"></script>
   <script src="kaakitham-web-browser.js"></script>
   <script src="kaakitham-camera-scan.js"></script>
-  <script src="=20261219"></script>
-  <script src="=20261219"></script>
-  <script src="=20261219"></script>
-  <script src="=20261219g"></script>
-  <script src="=20261219g"></script>
+  <script src="kaakitham-docx-import.js?v=20261219n"></script>
+  <script src="kaakitham-pptx-import.js?v=20261219n"></script>
+  <script src="kaakitham-pdf-fidelity.js?v=20261219n"></script>
+  <script src="kaakitham-ui-fixes.js?v=20261219n"></script>
 </body>
 </html>
