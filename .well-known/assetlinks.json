@@ -1,12 +1,12 @@
 [
-  {
-    "relation": ["delegate_permission/common.handle_all_urls"],
-    "target": {
-      "namespace": "android_app",
-      "package_name": "com.vishnu212007.kaakitham",
-      "sha256_cert_fingerprints": [
-        "REPLACE_WITH_SHA256_SIGNING_CERT_FINGERPRINT_FROM_BUBBLEWRAP_OR_PLAY_APP_SIGNING"
-      ]
-    }
-  }
+{
+"relation": ["delegate_permission/common.handle_all_urls"],
+"target": {
+  "namespace": "android_app",
+  "package_name": "io.github.vishnu212007.kaakitham",
+  "sha256_cert_fingerprints": [
+    "4B:4D:0F:10:A4:61:5D:37:D3:10:04:97:AB:30:20:1D:38:5F:80:9B:83:0D:01:41:C6:DB:F3:89:03:47:5D:64"
+  ]
+}
+}
 ]
