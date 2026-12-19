@@ -2,3 +2,6 @@
 mcp-server/node_modules/
 mcp-server/.env
 *.log
+*.bak
+.claude/
+skills-lock.json
