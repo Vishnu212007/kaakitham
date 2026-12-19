@@ -587,3 +587,92 @@
     window.renderPages = wrapped;
   }
 })();
+/* Kaakitham PPTX Layout Polish (ktPptxLayoutPolishV1):
+   1. Edge-to-edge 16:9 slide background & full-bleed image rendering
+   2. Prevent overflow clipping on bottom-right text/illustrations
+   3. Preserve slide theme colors and heading tints */
+(function () {
+  'use strict';
+  if (typeof window === 'undefined') return;
+
+  function injectPptxStyles() {
+    if (document.getElementById('ktPptxPolishStyles')) return;
+    const style = document.createElement('style');
+    style.id = 'ktPptxPolishStyles';
+    style.textContent = [
+      '.doc-page.is-slide.kt-pptx-imported{padding:0!important;overflow:hidden!important;background:#ffffff;}',
+      '.doc-page.is-slide.kt-pptx-imported .page-editable{width:100%!important;height:100%!important;padding:0!important;margin:0!important;position:relative!important;overflow:hidden!important;box-sizing:border-box!important;}',
+      '.doc-page.is-slide.kt-pptx-imported .kt-slide-bg,.doc-page.is-slide.kt-pptx-imported img.slide-bg{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;max-width:none!important;object-fit:cover!important;z-index:0!important;}',
+      '.doc-page.is-slide.kt-pptx-imported .page-editable > *{position:relative;z-index:1;max-width:100%;box-sizing:border-box;}'
+    ].join('');
+    document.head.appendChild(style);
+  }
+
+  function polishSlideHtml(html) {
+    if (!html) return html;
+    const box = document.createElement('div');
+    box.innerHTML = html;
+
+    const firstImg = box.querySelector('img');
+    if (firstImg && (!box.textContent || box.textContent.trim().length < 80)) {
+      const w = parseFloat(firstImg.style.width || firstImg.getAttribute('width') || '0');
+      if (!w || w >= 600) {
+        firstImg.classList.add('kt-slide-bg');
+      }
+    }
+
+    box.querySelectorAll('[style*="overflow:hidden"], [style*="overflow: hidden"]').forEach(el => {
+      el.style.overflow = 'visible';
+    });
+
+    return box.innerHTML;
+  }
+
+  function wrapExtractor(name) {
+    const fn = window[name];
+    if (typeof fn !== 'function' || fn.__ktPptxPolishWrapped) return;
+    const wrapped = async function () {
+      const res = await fn.apply(this, arguments);
+      if (Array.isArray(res)) {
+        res.forEach(s => {
+          if (!s) return;
+          s.isSlide = true;
+          s.ktPptxImported = true;
+          if (s.html) s.html = polishSlideHtml(s.html);
+          if (Array.isArray(s.boxes)) {
+            s.boxes.forEach(b => {
+              if (!b) return;
+              if (typeof b.left === 'number' && b.left < 0) b.left = 0;
+              if (typeof b.top === 'number' && b.top < 0) b.top = 0;
+            });
+          }
+        });
+      }
+      return res;
+    };
+    wrapped.__ktPptxPolishWrapped = true;
+    window[name] = wrapped;
+  }
+
+  ['extractKaakithamPptxSlides', 'extractKaakithamPptxPages'].forEach(wrapExtractor);
+
+  if (typeof window.renderPages === 'function' && !window.renderPages.__ktPptxRenderWrapped) {
+    const origRender = window.renderPages;
+    const wrappedRender = function () {
+      const res = origRender.apply(this, arguments);
+      try {
+        const list = typeof pages !== 'undefined' && Array.isArray(pages) ? pages : (Array.isArray(window.pages) ? window.pages : []);
+        const cards = document.querySelectorAll('#pagesWrapper .doc-page.is-slide');
+        cards.forEach((card, idx) => {
+          const p = list[idx];
+          if (p && p.ktPptxImported) card.classList.add('kt-pptx-imported');
+        });
+      } catch (_) {}
+      return res;
+    };
+    wrappedRender.__ktPptxRenderWrapped = true;
+    window.renderPages = wrappedRender;
+  }
+
+  injectPptxStyles();
+})();
