@@ -1073,3 +1073,12 @@ img.kkt-main-img-dragging {
   outline: 2px solid #0284c7 !important;
   z-index: 9995 !important;
 }
+/* === v113 Fix Black Triangle Behind Slide Chart Bars === */
+svg path[fill="#000"],
+svg path[fill="#000000"],
+svg path[fill="black"],
+svg polygon[fill="#000"],
+svg polygon[fill="#000000"],
+svg polyline:not([fill="none"]) {
+  fill: none !important;
+}
