@@ -140,3 +140,14 @@ Kaakitham Studio can be packaged as an Android Trusted Web Activity (TWA) app po
    - `.nojekyll` is already included at the repo root so GitHub Pages serves `https://vishnu212007.github.io/kaakitham/.well-known/assetlinks.json` directly (verify it returns HTTP `200` JSON with no browser address bar in the TWA).
 3. **Upload to Google Play Console**:
    - Create an app in **Google Play Console**, complete store listing/content rating/data safety declarations, and upload the signed `.aab` (`app-release-bundle.aab`) to an Internal or Production track.
+
+## Recent Upgrades (v115–v117 & Multilingual PDF)
+
+- **PPT Workspace (`v115`–`v117`):**
+  - Smart Alignment Guides & Snap-to-Edges (indigo center/middle lines, pink edge lines, `Alt` freehand override, multi-select group drag).
+  - Rotation handle (`↻`) above selected objects (`Shift` 15° snap, double-click reset to `0°`) + floating Layer Z-Order bar (`Front`, `Fwd`, `Back`, `Bottom`, `Ctrl+]` / `Ctrl+[`).
+  - 8-point resize handles (`Shift` aspect-ratio lock) + Undo/Redo history (`Ctrl+Z` / `Ctrl+Y`).
+- **Multilingual PDF & MCP Tooling:**
+  - Bundled Regular & Bold Noto Indic subsets (`NotoSansTamil`, `NotoSansDevanagari`) with mixed-script run measurement for centered/right-aligned titles.
+  - Added `export_word_pdf` on the MCP server (supports stored `documentId` or inline Markdown, presets, page sizes, TOC, headers/footers, and page numbers).
+  - Normalized stored `deck.slides` before `buildPresentationPdf` so `deckId` PDF exports preserve full slide content.
