@@ -889,3 +889,92 @@ pointer-events: none !important;
   background: #0284c7 !important;
   color: #ffffff !important;
 }
+
+/* === v102 Clean Editable Images & 8-Point Resize === */
+#kkt-ppt-root .kkt-ppt-rz-handle {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  border: 2px solid #0284c7;
+  background: #ffffff;
+  z-index: 10070;
+  display: none;
+  pointer-events: auto;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.35);
+}
+#kkt-ppt-root .kkt-ppt-obj.kkt-ppt-obj-sel .kkt-ppt-rz-handle {
+  display: block;
+}
+#kkt-ppt-root .kkt-ppt-rz-nw { top: -6px; left: -6px; cursor: nwse-resize; }
+#kkt-ppt-root .kkt-ppt-rz-ne { top: -6px; right: -6px; cursor: nesw-resize; }
+#kkt-ppt-root .kkt-ppt-rz-sw { bottom: -6px; left: -6px; cursor: nesw-resize; }
+#kkt-ppt-root .kkt-ppt-rz-se { bottom: -6px; right: -6px; cursor: nwse-resize; }
+#kkt-ppt-root .kkt-ppt-rz-n  { top: -6px; left: calc(50% - 5.5px); cursor: ns-resize; }
+#kkt-ppt-root .kkt-ppt-rz-s  { bottom: -6px; left: calc(50% - 5.5px); cursor: ns-resize; }
+#kkt-ppt-root .kkt-ppt-rz-w  { top: calc(50% - 5.5px); left: -6px; cursor: ew-resize; }
+#kkt-ppt-root .kkt-ppt-rz-e  { top: calc(50% - 5.5px); right: -6px; cursor: ew-resize; }
+#kkt-ppt-root .kkt-ppt-obj-img-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 4px;
+}
+#kkt-ppt-root .kkt-ppt-obj-img-bar button {
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: rgba(30, 41, 59, 0.95);
+  color: #f8fafc;
+  font-size: 10px;
+  cursor: pointer;
+}
+#kkt-ppt-root .kkt-ppt-obj-img-bar button:hover {
+  background: #0284c7;
+}
+/* === v104 Drag Cursor & Non-Blocking Selection === */
+#kkt-ppt-root .kkt-ppt-obj.kkt-ppt-img-editable {
+  cursor: move !important;
+  touch-action: none;
+}
+#kkt-ppt-root .kkt-ppt-obj.kkt-ppt-img-editable img {
+  pointer-events: none !important;
+  -webkit-user-drag: none;
+  user-drag: none;
+}
+/* === v105 Smooth GPU Drag === */
+#kkt-ppt-root .kkt-ppt-obj.kkt-ppt-is-dragging {
+  will-change: transform !important;
+  z-index: 10080 !important;
+  transition: none !important;
+}
+#kkt-ppt-root .kkt-ppt-float-bar.kkt-ppt-bar-hidden {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+/* === v106 Kill Native Image Drag & Blur-Overlay Lag === */
+img {
+  -webkit-user-drag: none;
+  user-drag: none;
+}
+#kkt-ppt-root .kkt-ppt-obj,
+#kkt-ppt-root .kkt-ppt-obj img {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-user-drag: none !important;
+  user-drag: none !important;
+}
+/* === v107 Main Slide Editor Picture Drag === */
+img.kkt-main-img-draggable {
+  cursor: move !important;
+  touch-action: none !important;
+  -webkit-user-drag: none !important;
+  user-drag: none !important;
+  user-select: none !important;
+  position: relative;
+}
+img.kkt-main-img-dragging {
+  will-change: transform !important;
+  z-index: 9990 !important;
+  outline: 2px solid #0284c7 !important;
+}
