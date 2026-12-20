@@ -1,8 +1,17 @@
 /**
- * Kaakitham Studio — Editable Exact PowerPoint Workspace (v2)
+ * Kaakitham Studio — Editable Exact PowerPoint Workspace (v8)
  */
 (function (global) {
   const RIBBON_TAB_RE = /^(Home|Insert|Design|Transitions|Animations|Slide Show|Layout|Review|View|PDF Studio)$/i;
+  const P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main";
+  const R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const PKG_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships";
+  const CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types";
+  const SLIDE_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide";
+  const LAYOUT_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout";
+  const SLIDE_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.slide+xml";
+  const EMU_PER_PX = 9525;
+
   const domParser = new DOMParser();
   const xmlSer = new XMLSerializer();
 
@@ -14,7 +23,7 @@
       .replace(/>/g, "&" + "gt;")
       .replace(/"/g, "&" + "quot;");
 
-  function showToast(msg, ms = 2200) {
+  function showToast(msg, ms = 2400) {
     document.querySelectorAll(".kkt-ws-toast").forEach((n) => n.remove());
     const t = document.createElement("div");
     t.className = "kkt-ws-toast";
@@ -41,8 +50,13 @@
     docked: false,
     hostOrigClass: false,
     hiddenNodes: [],
+    sidebarHost: null,
+    sidebarHidden: [],
+    outerSlidePanels: [],
+    hostThumbsWrap: null,
     hostObserver: null,
     resizeObserver: null,
+    pptxDisconnect: null,
     resizeRaf: 0,
     lastW: 0,
     lastH: 0,
@@ -57,7 +71,7 @@
     zoomVal: 1,
     currentScale: 1,
     zenMode: false,
-    showStrip: true,
+    showStrip: false,
     transitionType: "fade",
     transitionDur: 0.5,
     animType: "fly",
@@ -107,9 +121,46 @@
     return null;
   }
 
+  function findLeftSlidesContainer() {
+    const card1 = Array.from(document.querySelectorAll("div,span")).find((el) => {
+      if (el.closest("#kkt-ppt-root")) return false;
+      const r = el.getBoundingClientRect();
+      return r.left < 260 && r.width > 0 && el.children.length === 0 && /^(Slide|Page)\s*1$/i.test((el.textContent || "").trim());
+    });
+    let cur = card1 ? card1.parentElement : null;
+    while (cur && cur !== document.body) {
+      const cs = getComputedStyle(cur);
+      const r = cur.getBoundingClientRect();
+      if (r.left < 250 && r.width >= 80 && r.width <= 340 && r.height >= 140 &&
+          (cs.overflowY === "auto" || cs.overflowY === "scroll")) {
+        return cur;
+      }
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  function hideOuterSlidesPanels() {
+    if (state.outerSlidePanels.length) return;
+    const winW = window.innerWidth;
+    const candidates = Array.from(document.querySelectorAll("aside,section,div")).filter((el) => {
+      if (el.closest("#kkt-ppt-root, #kkt-ppt-host-thumbs")) return false;
+      const r = el.getBoundingClientRect();
+      if (r.width < 90 || r.width > 340 || r.height < 220 || r.left > winW * 0.35) return false;
+      const txt = (el.textContent || "");
+      return /SLIDES\s*\d+/i.test(txt) && /Blank page|Slide\s*2/i.test(txt);
+    });
+    const outermost = candidates.filter((el) => !candidates.some((o) => o !== el && o.contains(el)));
+    for (const panel of outermost) {
+      if (panel === state.sidebarHost || panel.contains(state.sidebarHost)) continue;
+      panel.classList.add("kkt-ppt-host-sidebar-hidden");
+      state.outerSlidePanels.push(panel);
+    }
+  }
+
   function applyDockedRect() {
     if (!state.docked || !state.root || state.zenMode) return;
-    let top = 148, left = 190, right = 230, bottom = 32;
+    let top = 148, left = 190, right = 0, bottom = 32;
     if (state.host) {
       const r = state.host.getBoundingClientRect();
       if (r.width >= window.innerWidth * 0.3 && r.height >= 200) {
@@ -154,10 +205,10 @@
       const r = el.getBoundingClientRect();
       if (r.width === 0 || r.height === 0) return;
       if (r.top > winH - 55 && /^(Page|Slide)\s+\d+\s+of\s+\d+$/i.test(txt)) pageCands.push(el);
-      if (el.children.length === 0 && r.left > winW * 0.72 && r.top > winH - 135 && /^\d{2,3}%$/.test(txt)) {
+      if (el.children.length === 0 && r.left > winW * 0.72 && r.top > winH - 145 && /^\d{2,3}%$/.test(txt)) {
         hc.zoomLabels.push(el);
       }
-      if (!hc.sidebarBadge && r.left < 200 && r.top > 90 && r.top < 360 && /^(SLIDES|PAGES)\s*\d+$/i.test(txt)) {
+      if (!hc.sidebarBadge && r.left < 220 && r.top > 90 && r.top < 360 && /^(SLIDES|PAGES)\s*\d+$/i.test(txt)) {
         const numChild = Array.from(el.querySelectorAll("span,div")).find((c) => /^\d+$/.test((c.textContent || "").trim()));
         if (numChild) {
           hc.sidebarBadge = numChild;
@@ -177,6 +228,15 @@
     state.hostCache.zoomLabels = [];
     state.hostCache.zoomSelects = [];
     state.hostCache.sidebarBadge = null;
+
+    for (const panel of state.outerSlidePanels) panel.classList.remove("kkt-ppt-host-sidebar-hidden");
+    state.outerSlidePanels = [];
+
+    if (state.hostThumbsWrap) { state.hostThumbsWrap.remove(); state.hostThumbsWrap = null; }
+    for (const n of state.sidebarHidden) n.classList.remove("kkt-ppt-hidden-orig");
+    state.sidebarHidden = [];
+    state.sidebarHost = null;
+    if (state.root) state.root.classList.remove("kkt-ppt-has-host-sidebar");
   }
 
   function syncHostStatusAndZoom() {
@@ -209,38 +269,32 @@
 
   function applyZoom() {
     if (!state.scroll || !state.stage || !state.slides.length) return;
-    const availW = Math.max(240, state.scroll.clientWidth - 48);
-    const availH = Math.max(180, state.scroll.clientHeight - 44);
-    let scale = 1;
-    if (state.zoomMode === "page") {
-      scale = Math.max(0.25, Math.min(1.6, Math.min(availW / state.slideW, availH / state.slideH)));
-    } else if (state.zoomMode === "width") {
-      scale = Math.max(0.25, Math.min(1.8, availW / state.slideW));
-    } else {
-      scale = Math.max(0.25, Math.min(2.5, state.zoomVal));
-    }
-    state.currentScale = scale;
-    const targetW = Math.round(state.slideW * scale);
-    const targetH = Math.round(state.slideH * scale);
-    state.stage.style.width = `${targetW}px`;
+    const availW = Math.max(200, state.scroll.clientWidth - 32);
+    const availH = Math.max(140, state.scroll.clientHeight - 32);
+    let lastScale = 1;
 
-    // Explicitly sync both imported & manually added slides so Fit Slide never clips on right
     for (const s of state.slides) {
-      s.el.style.width = `${targetW}px`;
-      s.el.style.height = `${targetH}px`;
-      s.el.style.overflow = "hidden";
-      const inner = s.el.firstElementChild;
-      if (inner && inner.nodeType === 1) {
-        if (s.isManual || (inner.style.transform && inner.style.transform.includes("scale")) ||
-            Math.abs(parseFloat(inner.style.width) - state.slideW) < 4) {
-          inner.style.width = `${state.slideW}px`;
-          inner.style.height = `${state.slideH}px`;
-          inner.style.transformOrigin = "top left";
-          inner.style.transform = `scale(${scale})`;
-        }
+      const natW = s.natW || state.slideW || 960;
+      const natH = s.natH || state.slideH || 540;
+      let scale = 1;
+      if (state.zoomMode === "page") {
+        scale = Math.max(0.15, Math.min(1.5, Math.min(availW / natW, availH / natH)));
+      } else if (state.zoomMode === "width") {
+        scale = Math.max(0.15, Math.min(1.8, availW / natW));
+      } else {
+        scale = Math.max(0.15, Math.min(2.5, state.zoomVal));
       }
+      lastScale = scale;
+      const boxW = Math.floor(natW * scale);
+      const boxH = Math.floor(natH * scale);
+      s.el.style.setProperty("width", `${boxW}px`, "important");
+      s.el.style.setProperty("height", `${boxH}px`, "important");
+      s.innerEl.style.width = `${natW}px`;
+      s.innerEl.style.height = `${natH}px`;
+      s.innerEl.style.transform = `scale(${scale.toFixed(4)})`;
     }
 
+    state.currentScale = lastScale;
     updateModeButtons();
     syncHostStatusAndZoom();
   }
@@ -260,20 +314,45 @@
     requestAnimationFrame(applyZoom);
   }
 
+  function getActiveThumbContainer() {
+    if (!state.sidebarHost && !state.zenMode) {
+      state.sidebarHost = findLeftSlidesContainer();
+      if (state.sidebarHost) {
+        for (const ch of Array.from(state.sidebarHost.children)) {
+          if (ch.id === "kkt-ppt-host-thumbs") continue;
+          if (!ch.classList.contains("kkt-ppt-hidden-orig")) {
+            ch.classList.add("kkt-ppt-hidden-orig");
+            state.sidebarHidden.push(ch);
+          }
+        }
+        state.hostThumbsWrap = document.createElement("div");
+        state.hostThumbsWrap.id = "kkt-ppt-host-thumbs";
+        state.sidebarHost.appendChild(state.hostThumbsWrap);
+        state.showStrip = false;
+        if (state.root) state.root.classList.add("kkt-ppt-has-host-sidebar", "kkt-ppt-hide-strip");
+      }
+      hideOuterSlidesPanels();
+    }
+    if (state.hostThumbsWrap && !state.zenMode) return state.hostThumbsWrap;
+    if (state.root && state.zenMode) state.root.classList.remove("kkt-ppt-has-host-sidebar", "kkt-ppt-hide-strip");
+    return state.strip;
+  }
+
   function rebuildFilmstrip() {
-    if (!state.strip) return;
-    state.strip.innerHTML = "";
+    const target = getActiveThumbContainer();
+    if (!target) return;
+    target.innerHTML = "";
     const frag = document.createDocumentFragment();
     state.slides.forEach((s, i) => {
       s.idx = i;
       const card = document.createElement("div");
       card.className = "kkt-ppt-thumb" + (i === state.activeIdx ? " kkt-ppt-thumb-active" : "");
-      const snippet = (s.el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 72) || "(Blank slide)";
+      const snippet = (s.innerEl.textContent || "").replace(/\s+/g, " ").trim().slice(0, 72) || "(Visual slide)";
       card.innerHTML = `<div class="kkt-ppt-thumb-txt">${esc(snippet)}</div><div class="kkt-ppt-thumb-num">Slide ${i + 1}</div>`;
       card.onclick = () => selectSlide(i, true);
       frag.appendChild(card);
     });
-    state.strip.appendChild(frag);
+    target.appendChild(frag);
   }
 
   function selectSlide(idx, withTransition = false) {
@@ -283,8 +362,9 @@
     state.slides.forEach((s, i) => {
       s.el.classList.toggle("kkt-ppt-slide-hidden", state.viewLayout === "single" && i !== clamped);
     });
-    if (state.strip) {
-      state.strip.querySelectorAll(".kkt-ppt-thumb").forEach((c, i) => {
+    const thumbBox = getActiveThumbContainer();
+    if (thumbBox) {
+      thumbBox.querySelectorAll(".kkt-ppt-thumb").forEach((c, i) => {
         c.classList.toggle("kkt-ppt-thumb-active", i === clamped);
         if (i === clamped) c.scrollIntoView({ block: "nearest" });
       });
@@ -297,20 +377,32 @@
     syncHostStatusAndZoom();
   }
 
+  function makeFitWrapper(contentNode, natW, natH) {
+    const fitBox = document.createElement("div");
+    fitBox.className = "kkt-ppt-fit-box";
+    const fitInner = document.createElement("div");
+    fitInner.className = "kkt-ppt-fit-inner";
+    fitInner.style.width = `${natW}px`;
+    fitInner.style.height = `${natH}px`;
+    fitInner.appendChild(contentNode);
+    fitBox.appendChild(fitInner);
+    return { fitBox, fitInner };
+  }
+
   function addBlankSlide() {
     if (!state.active || !state.stage) return;
     const insertIdx = Math.min(state.slides.length, state.activeIdx + 1);
-    const outer = document.createElement("div");
-    outer.className = "kkt-pptx-slide-outer";
-    outer.style.cssText = `position:relative;margin:0 auto 18px;box-shadow:0 4px 16px rgba(15,23,42,0.14);background:#ffffff;`;
+    const natW = state.slideW;
+    const natH = state.slideH;
 
-    const inner = document.createElement("div");
-    inner.style.cssText = `position:relative;width:${state.slideW}px;height:${state.slideH}px;background:#ffffff;box-sizing:border-box;padding:56px 64px;font-family:"Aptos","Calibri","Segoe UI",Arial,sans-serif;color:#0f172a;display:flex;flex-direction:column;gap:24px;`;
+    const canvas = document.createElement("div");
+    canvas.style.cssText = `position:relative;width:${natW}px;height:${natH}px;background:#ffffff;box-sizing:border-box;padding:56px 64px;font-family:"Aptos","Calibri","Segoe UI",Arial,sans-serif;color:#0f172a;display:flex;flex-direction:column;gap:24px;`;
 
     const titleEl = document.createElement("div");
     titleEl.setAttribute("contenteditable", "true");
     titleEl.setAttribute("spellcheck", "true");
     titleEl.dataset.kktPptEdit = "1";
+    titleEl.dataset.kktPptRole = "title";
     titleEl.style.cssText = "font-size:36px;font-weight:700;line-height:1.2;color:#0f172a;padding:6px;border-bottom:2px solid #e2e8f0;";
     titleEl.textContent = `Slide ${insertIdx + 1} Title`;
 
@@ -318,21 +410,21 @@
     bodyEl.setAttribute("contenteditable", "true");
     bodyEl.setAttribute("spellcheck", "true");
     bodyEl.dataset.kktPptEdit = "1";
-    bodyEl.style.cssText = "font-size:22px;line-height:1.5;color:#334155;padding:6px;flex:1;";
+    bodyEl.dataset.kktPptRole = "body";
+    bodyEl.style.cssText = "font-size:22px;line-height:1.5;color:#334155;padding:6px;flex:1;white-space:pre-wrap;";
     bodyEl.textContent = "Click to add slide content...";
 
-    inner.appendChild(titleEl);
-    inner.appendChild(bodyEl);
-    outer.appendChild(inner);
+    canvas.appendChild(titleEl);
+    canvas.appendChild(bodyEl);
 
+    const { fitBox, fitInner } = makeFitWrapper(canvas, natW, natH);
     const refEl = state.slides[insertIdx]?.el || null;
-    if (refEl) state.stage.insertBefore(outer, refEl);
-    else state.stage.appendChild(outer);
+    if (refEl) state.stage.insertBefore(fitBox, refEl);
+    else state.stage.appendChild(fitBox);
 
     const rec = {
-      idx: insertIdx,
-      el: outer,
-      isManual: true,
+      idx: insertIdx, el: fitBox, innerEl: fitInner, natW, natH,
+      kind: "blank", origPath: null, origSldId: null, origRId: null, dupFromPath: null,
       editItems: [
         { el: titleEl, origText: titleEl.textContent },
         { el: bodyEl, origText: bodyEl.textContent }
@@ -348,16 +440,27 @@
   function duplicateActiveSlide() {
     if (!state.active || !state.slides.length) return;
     const src = state.slides[state.activeIdx];
-    const clone = src.el.cloneNode(true);
+    const clonedInner = src.innerEl.firstElementChild.cloneNode(true);
+    const { fitBox, fitInner } = makeFitWrapper(clonedInner, src.natW, src.natH);
+
     const insertIdx = state.activeIdx + 1;
     const refEl = state.slides[insertIdx]?.el || null;
-    if (refEl) state.stage.insertBefore(clone, refEl);
-    else state.stage.appendChild(clone);
+    if (refEl) state.stage.insertBefore(fitBox, refEl);
+    else state.stage.appendChild(fitBox);
 
-    const editItems = Array.from(clone.querySelectorAll('[data-kkt-ppt-edit="1"]')).map((el) => ({
-      el, origText: (el.textContent || "").replace(/\s+/g, " ").trim()
+    const srcOrigMap = src.editItems.map((it) => it.origText);
+    const editItems = Array.from(fitInner.querySelectorAll('[data-kkt-ppt-edit="1"]')).map((el, i) => ({
+      el,
+      origText: srcOrigMap[i] !== undefined ? srcOrigMap[i] : (el.textContent || "").replace(/\s+/g, " ").trim()
     }));
-    state.slides.splice(insertIdx, 0, { idx: insertIdx, el: clone, isManual: true, editItems });
+
+    const sourcePath = src.origPath || src.dupFromPath || null;
+    state.slides.splice(insertIdx, 0, {
+      idx: insertIdx, el: fitBox, innerEl: fitInner, natW: src.natW, natH: src.natH,
+      kind: sourcePath ? "dup" : "blank",
+      origPath: null, origSldId: null, origRId: null, dupFromPath: sourcePath,
+      editItems
+    });
     rebuildFilmstrip();
     selectSlide(insertIdx, true);
     applyZoom();
@@ -410,28 +513,104 @@
     if (state.root) {
       state.root.classList.toggle("kkt-ppt-zen", state.zenMode);
       if (!state.zenMode && state.docked) applyDockedRect();
+      if (state.zenMode) {
+        state.showStrip = true;
+        state.root.classList.remove("kkt-ppt-has-host-sidebar", "kkt-ppt-hide-strip");
+      } else if (state.hostThumbsWrap) {
+        state.showStrip = false;
+        state.root.classList.add("kkt-ppt-has-host-sidebar", "kkt-ppt-hide-strip");
+      }
     }
+    rebuildFilmstrip();
     updateModeButtons();
     requestAnimationFrame(applyZoom);
     if (state.zenMode) showToast("Focus / Zen Mode — press Esc to exit.");
   }
 
-  function wireEditableSlides() {
+  async function readOriginalSlideMeta(buf) {
+    const out = [];
+    try {
+      const zip = await JSZip.loadAsync(buf);
+      const presFile = zip.file("ppt/presentation.xml");
+      const relsFile = zip.file("ppt/_rels/presentation.xml.rels");
+      if (!presFile || !relsFile) return out;
+      const pDoc = domParser.parseFromString(await presFile.async("text"), "application/xml");
+      const rDoc = domParser.parseFromString(await relsFile.async("text"), "application/xml");
+      const relMap = {};
+      Array.from(rDoc.getElementsByTagName("Relationship")).forEach((rel) => {
+        relMap[rel.getAttribute("Id")] = rel.getAttribute("Target") || "";
+      });
+      const q = [pDoc.documentElement];
+      while (q.length) {
+        const n = q.shift();
+        if (ln(n) === "sldId") {
+          const sldId = n.getAttribute("id") || "";
+          const rid = n.getAttributeNS(R_NS, "id") || n.getAttribute("r:id") || "";
+          const tgt = relMap[rid] || "";
+          const norm = tgt ? (tgt.startsWith("ppt/") ? tgt : "ppt/" + tgt.replace(/^\/+/, "")) : "";
+          out.push({ path: norm, sldId, rId: rid });
+        }
+        for (const c of n.children) q.push(c);
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  function extractIntrinsicCanvas(rawEl) {
+    const rect = rawEl.getBoundingClientRect();
+    let best = rawEl;
+    let bestW = Number(state.slideW) || 960;
+    let bestH = Number(state.slideH) || 540;
+
+    const candidates = [rawEl, ...Array.from(rawEl.querySelectorAll("div"))];
+    for (const el of candidates) {
+      const sw = parseFloat(el.style.width) || 0;
+      const sh = parseFloat(el.style.height) || 0;
+      if (sw >= 500 && sh >= 260) {
+        best = el;
+        bestW = sw;
+        bestH = sh;
+        break;
+      }
+    }
+    if (best === rawEl && rect.width > 200 && rect.height > 120) {
+      const ratio = bestW / Math.max(1, bestH);
+      bestW = Math.max(bestW, Math.round(rect.width));
+      bestH = Math.round(bestW / ratio);
+    }
+
+    best.style.transform = "none";
+    best.style.transformOrigin = "top left";
+    best.style.margin = "0";
+    best.style.maxWidth = "none";
+    best.style.overflow = "visible";
+    best.style.width = `${bestW}px`;
+    best.style.height = `${bestH}px`;
+    best.style.position = "relative";
+    return { canvasEl: best, natW: bestW, natH: bestH };
+  }
+
+  function wireEditableSlides(origMeta = []) {
     state.slides = [];
     const rawSlides = Array.from(state.stage.children).filter(
       (el) => el.nodeType === 1 && ((el.className || "").toLowerCase().includes("slide") || el.offsetHeight > 40)
     );
+    state.stage.innerHTML = "";
 
-    rawSlides.forEach((slideEl, idx) => {
+    rawSlides.forEach((rawEl, idx) => {
+      const { canvasEl, natW, natH } = extractIntrinsicCanvas(rawEl);
+      const { fitBox, fitInner } = makeFitWrapper(canvasEl, natW, natH);
+      state.stage.appendChild(fitBox);
+
       const editItems = [];
       const seen = new Set();
-      slideEl.querySelectorAll("p, li, td, th, div").forEach((el) => {
+      canvasEl.querySelectorAll("p, li, td, th, div").forEach((el) => {
         if (el.closest("svg")) return;
         if (el.querySelector("p, li, table, img, svg")) return;
         const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
         if (!txt) return;
         let cur = el.parentElement;
-        while (cur && cur !== slideEl) {
+        while (cur && cur !== canvasEl) {
           if (seen.has(cur)) return;
           cur = cur.parentElement;
         }
@@ -441,7 +620,17 @@
         el.dataset.kktPptEdit = "1";
         editItems.push({ el, origText: txt });
       });
-      state.slides.push({ idx, el: slideEl, isManual: false, editItems });
+
+      const meta = origMeta[idx] || {};
+      state.slides.push({
+        idx, el: fitBox, innerEl: fitInner, natW, natH,
+        kind: "orig",
+        origPath: meta.path || `ppt/slides/slide${idx + 1}.xml`,
+        origSldId: meta.sldId || null,
+        origRId: meta.rId || null,
+        dupFromPath: null,
+        editItems
+      });
     });
 
     rebuildFilmstrip();
@@ -491,82 +680,232 @@
     } catch (_) {}
   }
 
+  function patchSlideXmlText(sDoc, editItems) {
+    const changed = editItems
+      .map((it) => ({ it, cur: (it.el.textContent || "").replace(/\s+/g, " ").trim() }))
+      .filter((x) => x.cur !== x.it.origText);
+    if (!changed.length) return 0;
+
+    const aPs = [];
+    const stack = [sDoc.documentElement];
+    while (stack.length) {
+      const n = stack.shift();
+      if (ln(n) === "p") {
+        const tNodes = [];
+        const st2 = [n];
+        while (st2.length) {
+          const m = st2.shift();
+          if (ln(m) === "t") tNodes.push(m);
+          else for (const ch of m.children) st2.push(ch);
+        }
+        if (tNodes.length) {
+          const full = tNodes.map((t) => t.textContent || "").join("").replace(/\s+/g, " ").trim();
+          aPs.push({ tNodes, full, used: false });
+        }
+      } else {
+        for (const ch of n.children) stack.push(ch);
+      }
+    }
+
+    let edits = 0;
+    for (const chg of changed) {
+      const hit = aPs.find((p) => !p.used && p.full === chg.it.origText);
+      if (hit) {
+        hit.used = true;
+        hit.tNodes[0].textContent = chg.cur;
+        for (let k = 1; k < hit.tNodes.length; k++) hit.tNodes[k].textContent = "";
+        chg.it.origText = chg.cur;
+        edits++;
+      }
+    }
+    return edits;
+  }
+
+  function buildBlankSlideXml(titleText, bodyText, slideW, slideH) {
+    const wEmu = Math.round(slideW * EMU_PER_PX);
+    const hEmu = Math.round(slideH * EMU_PER_PX);
+    const marginX = Math.round(wEmu * 0.065);
+    const contentW = wEmu - marginX * 2;
+    const titleY = Math.round(hEmu * 0.09);
+    const titleH = Math.round(hEmu * 0.16);
+    const bodyY = Math.round(hEmu * 0.29);
+    const bodyH = Math.round(hEmu * 0.60);
+
+    const makeParas = (text, szHundredths, bold, colorHex) => {
+      const lines = String(text || "").split(/\r?\n/);
+      return lines.map((line) => {
+        if (!line.trim()) return `<a:p><a:endParaRPr lang="en-US" sz="${szHundredths}"/></a:p>`;
+        return `<a:p><a:r><a:rPr lang="en-US" sz="${szHundredths}"${bold ? ' b="1"' : ''} dirty="0"><a:solidFill><a:srgbClr val="${colorHex}"/></a:solidFill></a:rPr><a:t>${esc(line)}</a:t></a:r></a:p>`;
+      }).join("");
+    };
+
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${R_NS}" xmlns:p="${P_NS}">` +
+      `<p:cSld>` +
+      `<p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>` +
+      `<p:spTree>` +
+      `<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
+      `<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>` +
+      `<p:sp>` +
+      `<p:nvSpPr><p:cNvPr id="2" name="Title 1"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>` +
+      `<p:spPr><a:xfrm><a:off x="${marginX}" y="${titleY}"/><a:ext cx="${contentW}" cy="${titleH}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>` +
+      `<p:txBody><a:bodyPr wrap="square"/><a:lstStyle/>${makeParas(titleText, 3200, true, "0F172A")}</p:txBody>` +
+      `</p:sp>` +
+      `<p:sp>` +
+      `<p:nvSpPr><p:cNvPr id="3" name="Content 2"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>` +
+      `<p:spPr><a:xfrm><a:off x="${marginX}" y="${bodyY}"/><a:ext cx="${contentW}" cy="${bodyH}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>` +
+      `<p:txBody><a:bodyPr wrap="square"/><a:lstStyle/>${makeParas(bodyText, 2000, false, "334155")}</p:txBody>` +
+      `</p:sp>` +
+      `</p:spTree></p:cSld>` +
+      `<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>` +
+      `</p:sld>`;
+  }
+
+  function buildSlideLayoutRelsXml(layoutTarget) {
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<Relationships xmlns="${PKG_REL_NS}">` +
+      `<Relationship Id="rId1" Type="${LAYOUT_REL_TYPE}" Target="${layoutTarget}"/>` +
+      `</Relationships>`;
+  }
+
+  function slideRelsPath(slidePath) {
+    const idx = slidePath.lastIndexOf("/");
+    const dir = idx >= 0 ? slidePath.slice(0, idx) : "";
+    const file = idx >= 0 ? slidePath.slice(idx + 1) : slidePath;
+    return `${dir ? dir + "/" : ""}_rels/${file}.rels`;
+  }
+
   async function savePptx() {
     if (!state.rawBuffer || typeof JSZip === "undefined") { showToast("No PPTX loaded."); return; }
     const zip = await JSZip.loadAsync(state.rawBuffer);
 
-    const slidePaths = [];
     const presFile = zip.file("ppt/presentation.xml");
     const relsFile = zip.file("ppt/_rels/presentation.xml.rels");
-    if (presFile && relsFile) {
-      const pDoc = domParser.parseFromString(await presFile.async("text"), "application/xml");
-      const rDoc = domParser.parseFromString(await relsFile.async("text"), "application/xml");
-      const relMap = {};
-      Array.from(rDoc.getElementsByTagName("Relationship")).forEach((rel) => {
-        relMap[rel.getAttribute("Id")] = rel.getAttribute("Target") || "";
-      });
-      const q = [pDoc.documentElement];
-      while (q.length) {
-        const n = q.shift();
-        if (ln(n) === "sldId") {
-          const rid = n.getAttribute("r:id") || n.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
-          const tgt = relMap[rid];
-          if (tgt) slidePaths.push(tgt.startsWith("ppt/") ? tgt : "ppt/" + tgt.replace(/^\/+/, ""));
-        }
-        for (const c of n.children) q.push(c);
-      }
+    const ctFile = zip.file("[Content_Types].xml");
+    if (!presFile || !relsFile || !ctFile) { showToast("Invalid PPTX structure."); return; }
+
+    const pDoc = domParser.parseFromString(await presFile.async("text"), "application/xml");
+    const rDoc = domParser.parseFromString(await relsFile.async("text"), "application/xml");
+    const ctDoc = domParser.parseFromString(await ctFile.async("text"), "application/xml");
+
+    let maxSlideNum = 0;
+    let firstLayoutRel = "../slideLayouts/slideLayout1.xml";
+    const layoutMatches = [];
+    Object.keys(zip.files).forEach((name) => {
+      const sm = name.match(/^ppt\/slides\/slide(\d+)\.xml$/i);
+      if (sm) maxSlideNum = Math.max(maxSlideNum, Number(sm[1]));
+      const lm = name.match(/^ppt\/slideLayouts\/(slideLayout\d+\.xml)$/i);
+      if (lm) layoutMatches.push(lm[1]);
+    });
+    if (layoutMatches.length) {
+      layoutMatches.sort((a, b) => parseInt(a.replace(/\D/g, ""), 10) - parseInt(b.replace(/\D/g, ""), 10));
+      firstLayoutRel = `../slideLayouts/${layoutMatches[0]}`;
     }
 
-    let edits = 0, origIdx = 0;
-    for (let i = 0; i < state.slides.length; i++) {
-      const s = state.slides[i];
-      if (s.isManual) continue;
-      const sPath = slidePaths[origIdx++] || `ppt/slides/slide${origIdx}.xml`;
-      const changed = s.editItems
-        .map((it) => ({ it, cur: (it.el.textContent || "").replace(/\s+/g, " ").trim() }))
-        .filter((x) => x.cur !== x.it.origText);
-      if (!changed.length) continue;
+    let maxRId = 0;
+    Array.from(rDoc.getElementsByTagName("Relationship")).forEach((rel) => {
+      const m = (rel.getAttribute("Id") || "").match(/^rId(\d+)$/i);
+      if (m) maxRId = Math.max(maxRId, Number(m[1]));
+    });
 
-      const sf = zip.file(sPath);
-      if (!sf) continue;
-      const sDoc = domParser.parseFromString(await sf.async("text"), "application/xml");
-      if (sDoc.querySelector("parsererror")) continue;
+    let sldIdLst = null;
+    let maxSldId = 255;
+    const pq = [pDoc.documentElement];
+    while (pq.length) {
+      const n = pq.shift();
+      if (ln(n) === "sldIdLst") sldIdLst = n;
+      if (ln(n) === "sldId") {
+        const idNum = Number(n.getAttribute("id") || 0);
+        if (idNum > maxSldId) maxSldId = idNum;
+      }
+      for (const c of n.children) pq.push(c);
+    }
+    if (!sldIdLst) {
+      sldIdLst = pDoc.createElementNS(P_NS, "p:sldIdLst");
+      pDoc.documentElement.appendChild(sldIdLst);
+    }
 
-      const aPs = [];
-      const stack = [sDoc.documentElement];
-      while (stack.length) {
-        const n = stack.shift();
-        if (ln(n) === "p") {
-          const tNodes = [];
-          const st2 = [n];
-          while (st2.length) {
-            const m = st2.shift();
-            if (ln(m) === "t") tNodes.push(m);
-            else for (const ch of m.children) st2.push(ch);
+    const existingCtParts = new Set(
+      Array.from(ctDoc.getElementsByTagName("Override")).map((o) => (o.getAttribute("PartName") || "").toLowerCase())
+    );
+
+    const registerNewSlide = (slideNum) => {
+      const target = `slides/slide${slideNum}.xml`;
+      const partName = `/ppt/${target}`;
+      const newRId = `rId${++maxRId}`;
+      const newSldId = String(++maxSldId);
+
+      const relEl = rDoc.createElementNS(PKG_REL_NS, "Relationship");
+      relEl.setAttribute("Id", newRId);
+      relEl.setAttribute("Type", SLIDE_REL_TYPE);
+      relEl.setAttribute("Target", target);
+      rDoc.documentElement.appendChild(relEl);
+
+      if (!existingCtParts.has(partName.toLowerCase())) {
+        const ovEl = ctDoc.createElementNS(CT_NS, "Override");
+        ovEl.setAttribute("PartName", partName);
+        ovEl.setAttribute("ContentType", SLIDE_CONTENT_TYPE);
+        ctDoc.documentElement.appendChild(ovEl);
+        existingCtParts.add(partName.toLowerCase());
+      }
+      return { rId: newRId, sldId: newSldId, path: `ppt/${target}` };
+    };
+
+    let textEdits = 0, addedSlides = 0, dupSlides = 0;
+    const finalEntries = [];
+
+    for (const s of state.slides) {
+      if (s.kind === "orig" && s.origPath) {
+        const sf = zip.file(s.origPath);
+        if (sf) {
+          const sDoc = domParser.parseFromString(await sf.async("text"), "application/xml");
+          if (!sDoc.querySelector("parsererror")) {
+            const eCount = patchSlideXmlText(sDoc, s.editItems);
+            if (eCount > 0) {
+              zip.file(s.origPath, xmlSer.serializeToString(sDoc));
+              textEdits += eCount;
+            }
           }
-          if (tNodes.length) {
-            const full = tNodes.map((t) => t.textContent || "").join("").replace(/\s+/g, " ").trim();
-            aPs.push({ tNodes, full, used: false });
-          }
+        }
+        if (s.origSldId && s.origRId) finalEntries.push({ sldId: s.origSldId, rId: s.origRId });
+      } else if (s.kind === "dup" && s.dupFromPath && zip.file(s.dupFromPath)) {
+        const reg = registerNewSlide(++maxSlideNum);
+        const srcDoc = domParser.parseFromString(await zip.file(s.dupFromPath).async("text"), "application/xml");
+        if (!srcDoc.querySelector("parsererror")) {
+          textEdits += patchSlideXmlText(srcDoc, s.editItems);
+          zip.file(reg.path, xmlSer.serializeToString(srcDoc));
         } else {
-          for (const ch of n.children) stack.push(ch);
+          zip.file(reg.path, await zip.file(s.dupFromPath).async("uint8array"));
         }
+        const srcRelsFile = zip.file(slideRelsPath(s.dupFromPath));
+        if (srcRelsFile) zip.file(slideRelsPath(reg.path), await srcRelsFile.async("uint8array"));
+        else zip.file(slideRelsPath(reg.path), buildSlideLayoutRelsXml(firstLayoutRel));
+        finalEntries.push({ sldId: reg.sldId, rId: reg.rId });
+        dupSlides++;
+      } else {
+        const reg = registerNewSlide(++maxSlideNum);
+        const titleEl = s.innerEl.querySelector('[data-kkt-ppt-role="title"]') || s.editItems[0]?.el;
+        const bodyEl = s.innerEl.querySelector('[data-kkt-ppt-role="body"]') || s.editItems[1]?.el;
+        const titleTxt = titleEl ? (titleEl.innerText || titleEl.textContent || "").trim() : "";
+        const bodyTxt = bodyEl ? (bodyEl.innerText || bodyEl.textContent || "").trim() : "";
+        zip.file(reg.path, buildBlankSlideXml(titleTxt, bodyTxt, state.slideW, state.slideH));
+        zip.file(slideRelsPath(reg.path), buildSlideLayoutRelsXml(firstLayoutRel));
+        finalEntries.push({ sldId: reg.sldId, rId: reg.rId });
+        addedSlides++;
       }
-
-      let slideTouched = false;
-      for (const chg of changed) {
-        const hit = aPs.find((p) => !p.used && p.full === chg.it.origText);
-        if (hit) {
-          hit.used = true;
-          hit.tNodes[0].textContent = chg.cur;
-          for (let k = 1; k < hit.tNodes.length; k++) hit.tNodes[k].textContent = "";
-          chg.it.origText = chg.cur;
-          edits++;
-          slideTouched = true;
-        }
-      }
-      if (slideTouched) zip.file(sPath, xmlSer.serializeToString(sDoc));
     }
+
+    while (sldIdLst.firstChild) sldIdLst.removeChild(sldIdLst.firstChild);
+    for (const ent of finalEntries) {
+      const node = pDoc.createElementNS(P_NS, "p:sldId");
+      node.setAttribute("id", String(ent.sldId));
+      node.setAttributeNS(R_NS, "r:id", ent.rId);
+      sldIdLst.appendChild(node);
+    }
+
+    zip.file("ppt/presentation.xml", xmlSer.serializeToString(pDoc));
+    zip.file("ppt/_rels/presentation.xml.rels", xmlSer.serializeToString(rDoc));
+    zip.file("[Content_Types].xml", xmlSer.serializeToString(ctDoc));
 
     const blob = await zip.generateAsync({
       type: "blob",
@@ -579,7 +918,13 @@
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2500);
-    showToast(edits > 0 ? `Saved ${outName} (${edits} edit(s))` : `Saved ${outName}`);
+
+    const summary = [
+      textEdits ? `${textEdits} edit(s)` : "",
+      addedSlides ? `${addedSlides} added` : "",
+      dupSlides ? `${dupSlides} duplicated` : ""
+    ].filter(Boolean).join(", ");
+    showToast(summary ? `Saved ${outName} (${finalEntries.length} slides: ${summary})` : `Saved ${outName} (${finalEntries.length} slides)`);
   }
 
   function printExact() {
@@ -587,9 +932,10 @@
     document.getElementById("kkt-ppt-print-area")?.remove();
     document.getElementById("kkt-ppt-print-style")?.remove();
 
+    const first = state.slides[0];
     const ps = document.createElement("style");
     ps.id = "kkt-ppt-print-style";
-    ps.textContent = `@media print { @page { size: ${state.slideW}px ${state.slideH}px; margin: 0; } }`;
+    ps.textContent = `@media print { @page { size: ${first.natW}px ${first.natH}px; margin: 0; } }`;
     document.head.appendChild(ps);
 
     const area = document.createElement("div");
@@ -597,12 +943,9 @@
     for (const s of state.slides) {
       const sheet = document.createElement("div");
       sheet.className = "kkt-ppt-print-sheet";
-      sheet.style.cssText = `width:${state.slideW}px;height:${state.slideH}px;`;
-      const clone = s.el.cloneNode(true);
-      clone.classList.remove("kkt-ppt-slide-hidden");
-      clone.style.width = `${state.slideW}px`;
-      clone.style.height = `${state.slideH}px`;
-      if (clone.firstElementChild) clone.firstElementChild.style.transform = "scale(1)";
+      sheet.style.cssText = `width:${s.natW}px;height:${s.natH}px;position:relative;`;
+      const clone = s.innerEl.firstElementChild.cloneNode(true);
+      clone.style.transform = "none";
       clone.querySelectorAll("[contenteditable]").forEach((n) => n.removeAttribute("contenteditable"));
       sheet.appendChild(clone);
       area.appendChild(sheet);
@@ -647,14 +990,12 @@
     const renderSlide = () => {
       stage.innerHTML = "";
       const s = state.slides[idx];
-      const clone = s.el.cloneNode(true);
-      clone.classList.remove("kkt-ppt-slide-hidden");
-      clone.style.width = `${state.slideW}px`;
-      clone.style.height = `${state.slideH}px`;
+      const clone = s.innerEl.firstElementChild.cloneNode(true);
+      clone.style.width = `${s.natW}px`;
+      clone.style.height = `${s.natH}px`;
       clone.style.margin = "0";
-      if (clone.firstElementChild) clone.firstElementChild.style.transform = "scale(1)";
       clone.querySelectorAll("[contenteditable]").forEach((n) => n.removeAttribute("contenteditable"));
-      const scale = Math.min((window.innerWidth - 24) / state.slideW, (window.innerHeight - 64) / state.slideH);
+      const scale = Math.min((window.innerWidth - 24) / s.natW, (window.innerHeight - 64) / s.natH);
       clone.style.transform = `scale(${scale.toFixed(4)})`;
       clone.style.transformOrigin = "center center";
       stage.appendChild(clone);
@@ -727,21 +1068,15 @@
     bar.appendChild(mkBtn("\u25c0", "Previous Slide", () => selectSlide(state.activeIdx - 1, true)));
     bar.appendChild(mkBtn("\u25b6", "Next Slide", () => selectSlide(state.activeIdx + 1, true)));
     bar.appendChild(mkBtn("+ Slide", "Add New Slide", addBlankSlide));
-    bar.appendChild(sep());
-    bar.appendChild(mkBtn("B", "Bold", () => runExec("bold")));
-    bar.appendChild(mkBtn("I", "Italic", () => runExec("italic")));
-    bar.appendChild(mkBtn("U", "Underline", () => runExec("underline")));
-    bar.appendChild(mkBtn("\u21a9", "Undo", () => runExec("undo")));
-    bar.appendChild(mkBtn("\u21aa", "Redo", () => runExec("redo")));
 
     const spacer = document.createElement("span");
     spacer.className = "kkt-ppt-spacer";
     bar.appendChild(spacer);
 
     state.btnSingle = mkBtn("Single", "Single Slide View", () => setSlideLayout("single"));
-    state.btnAll = mkBtn("All Slides", "Scroll All Slides", () => setSlideLayout("all"));
-    state.btnFitSlide = mkBtn("Fit Slide", "Fit Full Slide", () => setViewMode("page"));
-    state.btnFitW = mkBtn("Fit W", "Fit Width", () => setViewMode("width"));
+    state.btnAll = mkBtn("All", "Scroll All Slides", () => setSlideLayout("all"));
+    state.btnFitSlide = mkBtn("Fit", "Fit Full Slide", () => setViewMode("page"));
+    state.btnFitW = mkBtn("Width", "Fit Width", () => setViewMode("width"));
     state.btn100 = mkBtn("100%", "Actual Size (100%)", () => setViewMode("manual", 1));
     state.btnZen = mkBtn("Zen", "Focus / Zen Mode", () => toggleZen());
 
@@ -752,9 +1087,9 @@
     bar.appendChild(state.btn100);
     bar.appendChild(state.btnZen);
     bar.appendChild(mkBtn("Present", "Start Fullscreen Slideshow", startPresent));
-    bar.appendChild(mkBtn("Open", "Open another .pptx", openPicker));
     bar.appendChild(mkBtn("Save .pptx", "Download edited .pptx", savePptx, "kkt-ppt-primary"));
     bar.appendChild(mkBtn("PDF", "Print / Save exact 16:9 PDF", printExact));
+    bar.appendChild(mkBtn("Open", "Open another .pptx", openPicker));
     bar.appendChild(mkBtn("Exit", "Return to classic editor", closeWorkspace));
 
     const main = document.createElement("div");
@@ -780,11 +1115,11 @@
     state.stage = stage;
 
     root.addEventListener("input", () => {
-      // Keep active thumbnail text updated while typing
-      const curThumb = state.strip?.children[state.activeIdx]?.querySelector(".kkt-ppt-thumb-txt");
+      const box = getActiveThumbContainer();
+      const curThumb = box?.children[state.activeIdx]?.querySelector(".kkt-ppt-thumb-txt");
       const curSlide = state.slides[state.activeIdx];
       if (curThumb && curSlide) {
-        curThumb.textContent = (curSlide.el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 72) || "(Blank slide)";
+        curThumb.textContent = (curSlide.innerEl.textContent || "").replace(/\s+/g, " ").trim().slice(0, 72) || "(Blank slide)";
       }
     });
 
@@ -800,7 +1135,6 @@
     document.addEventListener("selectionchange", onSel);
     state.cleanupFns.push(() => document.removeEventListener("selectionchange", onSel));
 
-    // Spacebar / Arrow keys navigate slides cleanly when not editing text (prevents upward scroll jump)
     const onDocKey = (ev) => {
       if (!state.active || !state.root || state.presentEl) return;
       const t = ev.target;
@@ -832,7 +1166,7 @@
 
     const onDocClick = (ev) => {
       if (!state.active || !state.root || state.root.contains(ev.target)) return;
-      if (ev.target.closest("#kkt-docx-pill, #kkt-pptx-pill")) return;
+      if (ev.target.closest("#kkt-docx-pill, #kkt-pptx-pill, #kkt-ppt-host-thumbs")) return;
       const btn = ev.target.closest("button, [role='button']");
       if (!btn) return;
       const txt = (btn.textContent || "").replace(/\s+/g, " ").trim();
@@ -873,7 +1207,6 @@
         if (/^fit width$/i.test(txt)) { stop(); setViewMode("width"); return; }
         if (/^print layout$/i.test(txt)) { stop(); setSlideLayout("single"); setViewMode("page"); return; }
         if (/^web layout$/i.test(txt)) { stop(); setSlideLayout("all"); setViewMode("width"); return; }
-        if (/^outline pane$/i.test(txt)) { stop(); state.showStrip = !state.showStrip; state.root.classList.toggle("kkt-ppt-hide-strip", !state.showStrip); requestAnimationFrame(applyZoom); return; }
         if (/^focus\s*\/\s*zen$/i.test(txt) || /^focus$/i.test(txt)) { stop(); toggleZen(); return; }
         if (txt === "B" || /\bbold\b/.test(title)) { stop(); runExec("bold"); return; }
         if (txt === "I" || /\bitalic\b/.test(title)) { stop(); runExec("italic"); return; }
@@ -895,7 +1228,7 @@
 
       if (inZoomZone) {
         const stop = () => { ev.preventDefault(); ev.stopImmediatePropagation(); btn.blur(); };
-        if (txt === "-" || txt === "\u2212" || /zoom.?out/.test(sig)) { stop(); setViewMode("manual", Math.max(0.25, Math.round((state.currentScale - 0.1) * 20) / 20)); return; }
+        if (txt === "-" || txt === "\u2212" || /zoom.?out/.test(sig)) { stop(); setViewMode("manual", Math.max(0.2, Math.round((state.currentScale - 0.1) * 20) / 20)); return; }
         if (txt === "+" || /zoom.?in/.test(sig)) { stop(); setViewMode("manual", Math.min(2.5, Math.round((state.currentScale + 0.1) * 20) / 20)); return; }
         if (/^width$/i.test(txt)) { stop(); setViewMode("width"); return; }
         if (/^page$/i.test(txt)) { stop(); setViewMode("page"); return; }
@@ -1033,6 +1366,7 @@
 
   function teardownDomOnly() {
     stopPresent();
+    if (state.pptxDisconnect) { try { state.pptxDisconnect(); } catch (_) {} state.pptxDisconnect = null; }
     if (state.resizeRaf) { cancelAnimationFrame(state.resizeRaf); state.resizeRaf = 0; }
     if (state.hostObserver) { state.hostObserver.disconnect(); state.hostObserver = null; }
     if (state.resizeObserver) { state.resizeObserver.disconnect(); state.resizeObserver = null; }
@@ -1094,14 +1428,18 @@
     attachToHost();
 
     try {
-      const res = await global.KaakithamPptxFix.importPptxFixed(buf, state.stage);
+      const [res, origMeta] = await Promise.all([
+        global.KaakithamPptxFix.importPptxFixed(buf, state.stage),
+        readOriginalSlideMeta(buf)
+      ]);
+      if (res && typeof res.disconnect === "function") state.pptxDisconnect = res.disconnect;
       state.slideW = res.slideW || 960;
       state.slideH = res.slideH || 540;
-      wireEditableSlides();
+      wireEditableSlides(origMeta);
       setSlideLayout("single");
       selectSlide(0, false);
       applyZoom();
-      showToast(`PPT Workspace v2 ready — ${state.slides.length} slides.`);
+      showToast(`PPT Workspace v8 ready — ${state.slides.length} slides.`);
     } catch (err) {
       console.error("PPT Workspace failed:", err);
       if (state.metaSpan) state.metaSpan.textContent = `Error: ${err.message || err}`;
