@@ -2469,11 +2469,23 @@
         const origH = parseFloat(el.style.height) || el.offsetHeight || 140;
         const scale = state.currentScale || 1;
 
+        const ratio = origH > 0 ? origW / origH : 1;
+        const isCorner = mx !== 0 && my !== 0;
+
         const onMove = (m) => {
           const dx = (m.clientX - startX) / scale;
           const dy = (m.clientY - startY) / scale;
           let nextW = Math.max(32, origW + dx * mx);
           let nextH = Math.max(32, origH + dy * my);
+
+          if (m.shiftKey && isCorner) {
+            if (Math.abs(nextW - origW) >= Math.abs(nextH - origH)) {
+              nextH = Math.max(32, nextW / ratio);
+            } else {
+              nextW = Math.max(32, nextH * ratio);
+            }
+          }
+
           let nextL = moveL ? origL + (origW - nextW) : origL;
           let nextT = moveT ? origT + (origH - nextH) : origT;
           el.style.left = `${Math.round(nextL)}px`;
