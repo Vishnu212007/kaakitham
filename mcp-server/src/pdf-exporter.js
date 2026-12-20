@@ -618,6 +618,38 @@ export async function buildPresentationPdf({
     try {
       const cleanOpts = topts ? { ...topts } : {};
       delete cleanOpts.ellipsis;
+      const savedFont = doc._font?.name;
+      const curSize = doc._fontSize || 16;
+
+      // Measure total width of runs for single-line centered / right-aligned text
+      const hasNewline = text.includes('\n') || text.includes('\r');
+      const align = cleanOpts.align || 'left';
+      if (!hasNewline && (align === 'center' || align === 'right') && typeof cleanOpts.width === 'number') {
+        const widths = runs.map((r) => {
+          doc.font(r.font).fontSize(curSize);
+          return doc.widthOfString(r.text);
+        });
+        const totalW = widths.reduce((a, b) => a + b, 0);
+        if (totalW <= cleanOpts.width) {
+          const baseX = tx !== undefined ? tx : doc.x;
+          const baseY = ty !== undefined ? ty : doc.y;
+          let drawX = baseX;
+          if (align === 'center') drawX = baseX + (cleanOpts.width - totalW) / 2;
+          else if (align === 'right') drawX = baseX + (cleanOpts.width - totalW);
+
+          // __kktCenteredMixedFix
+          for (let i = 0; i < runs.length; i++) {
+            doc.font(runs[i].font).fontSize(curSize);
+            origDocText(runs[i].text, drawX, baseY, { lineBreak: false });
+            drawX += widths[i];
+          }
+          doc.x = baseX;
+          doc.y = baseY + curSize * 1.25;
+          if (savedFont) doc.font(savedFont);
+          return doc;
+        }
+      }
+
       const firstOpts = { ...cleanOpts, continued: true };
       doc.font(runs[0].font);
       if (tx !== undefined && ty !== undefined) {
