@@ -1,5 +1,5 @@
-const STATIC_CACHE = 'kaakitham-static-v75';
-const RUNTIME_CACHE = 'kaakitham-runtime-v75';
+const STATIC_CACHE = 'kaakitham-static-v89';
+const RUNTIME_CACHE = 'kaakitham-runtime-v89';
 
 const CORE_ASSETS = [
   './',
@@ -77,7 +77,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-self.addEventListener('fetch', (event) => {
+self.addEventListener("fetch", (event) => { /* v88 localhost bypass */ if (self.location.hostname === "127.0.0.1" || self.location.hostname === "localhost") return;
   const req = event.request;
   if (req.method !== 'GET') return;
 

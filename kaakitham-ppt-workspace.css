@@ -364,3 +364,379 @@
     break-after: auto;
   }
 }
+.kkt-ppt-thumb-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.kkt-ppt-thumb-actions {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.kkt-ppt-thumb-move {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  border-radius: 3px;
+  padding: 0 4px;
+  height: 16px;
+  font-size: 9px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.kkt-ppt-thumb-move:hover:not(:disabled) {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  color: #0369a1;
+}
+
+.kkt-ppt-thumb-move:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+/* v77 toolbar & viewport clamp */
+#kkt-ppt-root .kkt-ppt-bar {
+  flex-wrap: wrap !important;
+  row-gap: 4px !important;
+  overflow-x: hidden !important;
+}
+#kkt-ppt-root .kkt-ppt-file {
+  max-width: 110px !important;
+}
+#kkt-ppt-root .kkt-ppt-scroll {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  overflow: hidden !important;
+}
+#kkt-ppt-root .kkt-ppt-stage {
+  width: 100% !important;
+  height: 100% !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  overflow: hidden !important;
+}
+.kkt-ppt-host-sidebar-hidden {
+  width: 0 !important;
+  min-width: 0 !important;
+  max-width: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+}
+/* v78 sidebar & dock lock */
+#kkt-ppt-root,
+#kkt-ppt-root.kkt-ppt-docked {
+transform: none !important;
+transition: none !important;
+right: 0 !important;
+}
+#kkt-ppt-root .kkt-ppt-strip {
+position: sticky !important;
+top: 0 !important;
+align-self: flex-start !important;
+height: 100% !important;
+flex-shrink: 0 !important;
+}
+.kkt-ppt-host-sidebar-hidden {
+display: none !important;
+width: 0 !important;
+min-width: 0 !important;
+max-width: 0 !important;
+overflow: hidden !important;
+pointer-events: none !important;
+}
+/* v79 fixed dock bounds */
+#kkt-ppt-root.kkt-ppt-docked {
+  position: fixed !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 28px !important;
+  width: auto !important;
+  height: auto !important;
+  max-width: none !important;
+  max-height: none !important;
+  z-index: 60 !important;
+}
+#kkt-ppt-root.kkt-ppt-docked .kkt-ppt-strip {
+  display: flex !important;
+}
+#kkt-ppt-root .kkt-ppt-scroll {
+  overflow: auto !important;
+}
+/* v80 cover bottom 28px strip so classic PPT canvas never peeks through */
+#kkt-ppt-root.kkt-ppt-docked {
+  bottom: 0 !important;
+  padding-bottom: 28px !important;
+  background: #f8fafc !important;
+}
+#kkt-ppt-root.kkt-ppt-docked .kkt-ppt-main {
+  background: #e2e8f0 !important;
+  border-bottom: 1px solid #cbd5e1 !important;
+}
+/* v81 slide objects, selection & merge shapes */
+.kkt-ppt-obj {
+  position: absolute;
+  box-sizing: border-box;
+  cursor: move;
+  user-select: none;
+}
+.kkt-ppt-obj.kkt-ppt-obj-sel {
+  outline: 2px solid #0284c7 !important;
+  outline-offset: 2px;
+}
+.kkt-ppt-obj svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.kkt-ppt-obj-text {
+  padding: 8px 12px;
+  min-width: 140px;
+  min-height: 44px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px dashed #94a3b8;
+  color: #0f172a;
+  font-size: 20px;
+  cursor: text;
+  user-select: text;
+}
+.kkt-ppt-obj-table table {
+  width: 100%;
+  height: 100%;
+  border-collapse: collapse;
+  background: #ffffff;
+  font-size: 14px;
+  color: #0f172a;
+}
+.kkt-ppt-obj-table td {
+  border: 1px solid #94a3b8;
+  padding: 6px 8px;
+  min-width: 60px;
+}
+/* v82 top overlay layer so inserted & merged shapes always render on top */
+#kkt-ppt-root .kkt-ppt-obj-layer {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  z-index: 9999 !important;
+  pointer-events: none !important;
+  overflow: visible !important;
+}
+#kkt-ppt-root .kkt-ppt-obj {
+  position: absolute !important;
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  z-index: 10000 !important;
+}
+#kkt-ppt-root .kkt-ppt-obj svg,
+#kkt-ppt-root .kkt-ppt-obj img {
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+}
+/* v83 reserve right sidebar space so SHAPES & MERGE stays clickable beside PPT Workspace */
+#kkt-ppt-root.kkt-ppt-docked {
+  right: var(--kkt-right-panel, 0px) !important;
+}
+/* v84 continuous vertical scroll in All mode & clean scrollbar */
+#kkt-ppt-root .kkt-ppt-scroll {
+  scrollbar-width: auto !important;
+}
+#kkt-ppt-root.kkt-ppt-layout-all .kkt-ppt-scroll {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  overflow-y: auto !important;
+  overflow-x: auto !important;
+}
+#kkt-ppt-root.kkt-ppt-layout-all .kkt-ppt-stage {
+  height: auto !important;
+  justify-content: flex-start !important;
+  overflow: visible !important;
+  padding: 6px 0 40px !important;
+}
+/* v87 right panel dock + prevent blank slide canvas */
+#kkt-ppt-root.kkt-ppt-docked {
+  left: 0 !important;
+  right: var(--kkt-right-panel, 0px) !important;
+  bottom: 0 !important;
+}
+#kkt-ppt-root .kkt-ppt-fit-box:not(.kkt-ppt-slide-hidden) .kkt-ppt-fit-inner,
+#kkt-ppt-root .kkt-ppt-fit-box:not(.kkt-ppt-slide-hidden) .kkt-ppt-fit-inner > *:first-child {
+  visibility: visible !important;
+  opacity: 1 !important;
+  top: 0 !important;
+  left: 0 !important;
+}
+/* === v88 all-in-one PPT Workspace styles === */
+#kkt-ppt-root,
+#kkt-ppt-root.kkt-ppt-docked {
+  position: fixed !important;
+  left: 0 !important;
+  right: var(--kkt-right-panel, 0px) !important;
+  bottom: 0 !important;
+  width: auto !important;
+  height: auto !important;
+  max-width: none !important;
+  max-height: none !important;
+  padding-bottom: 28px !important;
+  background: #f8fafc !important;
+  transform: none !important;
+  transition: none !important;
+  z-index: 60 !important;
+}
+#kkt-ppt-root .kkt-ppt-bar {
+  flex-wrap: wrap !important;
+  row-gap: 4px !important;
+  overflow-x: hidden !important;
+}
+#kkt-ppt-root .kkt-ppt-file {
+  max-width: 115px !important;
+}
+#kkt-ppt-root .kkt-ppt-main {
+  background: #e2e8f0 !important;
+  border-bottom: 1px solid #cbd5e1 !important;
+}
+#kkt-ppt-root .kkt-ppt-strip {
+  display: flex !important;
+  position: sticky !important;
+  top: 0 !important;
+  align-self: flex-start !important;
+  height: 100% !important;
+  flex-shrink: 0 !important;
+}
+.kkt-ppt-host-sidebar-hidden {
+  display: none !important;
+  width: 0 !important;
+  min-width: 0 !important;
+  max-width: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+}
+#kkt-ppt-root .kkt-ppt-scroll {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  overflow: auto !important;
+  scrollbar-width: auto !important;
+}
+#kkt-ppt-root .kkt-ppt-stage {
+  width: 100% !important;
+  height: 100% !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  overflow: visible !important;
+}
+#kkt-ppt-root.kkt-ppt-layout-all .kkt-ppt-scroll {
+  flex-direction: column !important;
+  justify-content: flex-start !important;
+  overflow-y: auto !important;
+}
+#kkt-ppt-root.kkt-ppt-layout-all .kkt-ppt-stage {
+  height: auto !important;
+  flex-direction: column !important;
+  justify-content: flex-start !important;
+  padding: 8px 0 40px !important;
+}
+/* Prevent blank/shifted slides */
+#kkt-ppt-root .kkt-ppt-fit-box {
+  position: relative !important;
+  overflow: hidden !important;
+  flex-shrink: 0 !important;
+}
+#kkt-ppt-root .kkt-ppt-fit-inner {
+  position: relative !important;
+  transform-origin: 0 0 !important;
+}
+#kkt-ppt-root .kkt-ppt-fit-box:not(.kkt-ppt-slide-hidden) .kkt-ppt-fit-inner,
+#kkt-ppt-root .kkt-ppt-fit-box:not(.kkt-ppt-slide-hidden) .kkt-ppt-fit-inner > *:first-child {
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  top: 0 !important;
+  left: 0 !important;
+}
+/* Top overlay layer for inserted & merged shapes */
+#kkt-ppt-root .kkt-ppt-obj-layer {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  z-index: 9999 !important;
+  pointer-events: none !important;
+  overflow: visible !important;
+}
+#kkt-ppt-root .kkt-ppt-obj {
+  position: absolute !important;
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  box-sizing: border-box !important;
+  cursor: move;
+  user-select: none;
+  pointer-events: auto !important;
+  z-index: 10000 !important;
+}
+#kkt-ppt-root .kkt-ppt-obj.kkt-ppt-obj-sel {
+  outline: 2px solid #0284c7 !important;
+  outline-offset: 2px;
+}
+#kkt-ppt-root .kkt-ppt-obj svg,
+#kkt-ppt-root .kkt-ppt-obj img {
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+  overflow: visible;
+  pointer-events: none;
+}
+.kkt-ppt-obj-text {
+  padding: 8px 12px;
+  min-width: 140px;
+  min-height: 44px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px dashed #94a3b8;
+  color: #0f172a;
+  font-size: 20px;
+  cursor: text;
+  user-select: text;
+}
+.kkt-ppt-obj-table table {
+  width: 100%;
+  height: 100%;
+  border-collapse: collapse;
+  background: #ffffff;
+  font-size: 14px;
+  color: #0f172a;
+}
+.kkt-ppt-obj-table td {
+  border: 1px solid #94a3b8;
+  padding: 6px 8px;
+  min-width: 60px;
+}
+/* v89 Present mode visibility fix for Slides 2..N */
+.kkt-ppt-present .kkt-ppt-slide-hidden,
+#kkt-ppt-present .kkt-ppt-slide-hidden {
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+}
