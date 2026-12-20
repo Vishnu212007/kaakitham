@@ -12,14 +12,14 @@ const PAGE_H = 540;
 
 const TAMIL_FONT_PATHS = [
   'C:\\Windows\\Fonts\\Nirmala.ttf',
-  '/usr/share/fonts/truetype/noto/NotoSansTamil-Regular.ttf',
-  '/usr/share/fonts/opentype/noto/NotoSansTamil-Regular.ttf'
+  path.join(__dirname, "..", "fonts", "NotoSansTamil-Regular.ttf"), '/usr/share/fonts/truetype/noto/NotoSansTamil-Regular.ttf',
+  path.join(__dirname, "..", "fonts", "NotoSansTamil-Regular.ttf"), '/usr/share/fonts/opentype/noto/NotoSansTamil-Regular.ttf'
 ];
 
 const HINDI_FONT_PATHS = [
   'C:\\Windows\\Fonts\\Nirmala.ttf',
-  '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf',
-  '/usr/share/fonts/opentype/noto/NotoSansDevanagari-Regular.ttf'
+  path.join(__dirname, "..", "fonts", "NotoSansDevanagari-Regular.ttf"), '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf',
+  path.join(__dirname, "..", "fonts", "NotoSansDevanagari-Regular.ttf"), '/usr/share/fonts/opentype/noto/NotoSansDevanagari-Regular.ttf'
 ];
 
 function firstExistingPath(paths) {
