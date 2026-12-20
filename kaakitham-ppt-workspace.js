@@ -3337,6 +3337,53 @@
     });
   }
   setTimeout(installV111PowerPointParity, 200);
+  // === v112: PowerPoint-style Duplicate (Ctrl+D) & Layer Order (Ctrl+] / Ctrl+[) ===
+  function installV112DuplicateAndLayerOrder() {
+    if (global.__kktV112Installed) return;
+    global.__kktV112Installed = true;
+
+    document.addEventListener("keydown", (ev) => {
+      if (!ev.target || /INPUT|TEXTAREA/.test(ev.target.tagName) || ev.target.isContentEditable) return;
+      if (!(ev.ctrlKey || ev.metaKey)) return;
+
+      const sel = document.querySelector(".kkt-v108-selected, #kkt-ppt-root .kkt-ppt-obj.kkt-ppt-obj-sel");
+      if (!sel) return;
+
+      const key = (ev.key || "").toLowerCase();
+
+      // Ctrl+D: Duplicate selected object offset by +24px, +24px
+      if (key === "d") {
+        ev.preventDefault();
+        const clone = sel.cloneNode(true);
+        const curX = (parseFloat(sel.dataset.kktTx || "0") || 0) + 24;
+        const curY = (parseFloat(sel.dataset.kktTy || "0") || 0) + 24;
+        clone.dataset.kktTx = String(curX);
+        clone.dataset.kktTy = String(curY);
+        clone.style.transform = `translate3d(${curX}px, ${curY}px, 0)`;
+        delete clone.dataset.kktHandlesV102;
+        if (sel.parentElement) sel.parentElement.appendChild(clone);
+        sel.classList.remove("kkt-v108-selected", "kkt-ppt-obj-sel");
+        if (typeof showToast === "function") showToast("Duplicated object");
+      }
+
+      // Ctrl+]: Bring Forward
+      if (ev.key === "]") {
+        ev.preventDefault();
+        const z = parseInt(getComputedStyle(sel).zIndex, 10) || 10;
+        sel.style.zIndex = String(Math.min(9990, z + 5));
+        if (typeof showToast === "function") showToast("Brought forward");
+      }
+
+      // Ctrl+[: Send Backward
+      if (ev.key === "[") {
+        ev.preventDefault();
+        const z = parseInt(getComputedStyle(sel).zIndex, 10) || 10;
+        sel.style.zIndex = String(Math.max(1, z - 5));
+        if (typeof showToast === "function") showToast("Sent backward");
+      }
+    });
+  }
+  setTimeout(installV112DuplicateAndLayerOrder, 220);
   global.KaakithamPptWorkspace = {
     openPptxInWorkspace,
     reShowWorkspace,
