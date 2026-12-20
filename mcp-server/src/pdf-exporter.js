@@ -63,7 +63,51 @@ function hex(code) {
   return `#${code}`;
 }
 
+function splitScriptRuns(text, fontState, latinFont) {
+  const str = String(text ?? '');
+  if (!str) return [];
+  const runs = [];
+  let curScript = null;
+  let curBuf = '';
+
+  const classify = (ch) => {
+    const code = ch.codePointAt(0);
+    if (code >= 0x0B80 && code <= 0x0BFF) return 'tamil';
+    if ((code >= 0x0900 && code <= 0x097F) || (code >= 0xA8E0 && code <= 0xA8FF)) return 'hindi';
+    if (ch === ' ' || ch === '\t' || code === 0x200C || code === 0x200D) return 'neutral';
+    return 'latin';
+  };
+
+  for (const ch of str) {
+    let cls = classify(ch);
+    if (cls === 'neutral') cls = curScript || 'latin';
+    if (cls === curScript) {
+      curBuf += ch;
+    } else {
+      if (curBuf) runs.push({ script: curScript, text: curBuf });
+      curScript = cls;
+      curBuf = ch;
+    }
+  }
+  if (curBuf) runs.push({ script: curScript, text: curBuf });
+
+  const merged = [];
+  for (const r of runs) {
+    const font =
+      r.script === 'tamil' && fontState.tamilFont ? fontState.tamilFont :
+      r.script === 'hindi' && fontState.hindiFont ? fontState.hindiFont :
+      latinFont;
+    if (merged.length && merged[merged.length - 1].font === font) {
+      merged[merged.length - 1].text += r.text;
+    } else {
+      merged.push({ font, text: r.text });
+    }
+  }
+  return merged;
+}
+
 function pickFont(doc, text, bold, fontState, warnings) {
+  fontState.lastBold = Boolean(bold);
   const { hasTamil, hasHindi } = detectTextScripts(text);
   if (hasTamil) {
     if (fontState.tamilFont) return fontState.tamilFont;
@@ -484,6 +528,59 @@ export async function buildPresentationPdf({
       }
     } catch {}
   }
+
+  // Mixed-script wrapper: switch between Helvetica, Tamil, and Devanagari inline
+  const origDocText = doc.text.bind(doc);
+  let inMixedText = false;
+  doc.__kktMixedTextPatched = true;
+  doc.text = function patchedMixedText(text, x, y, options) {
+    if (inMixedText || typeof text !== 'string' || !text) {
+      return origDocText(text, x, y, options);
+    }
+    const { hasTamil, hasHindi } = detectTextScripts(text);
+    if (!hasTamil && !hasHindi) {
+      return origDocText(text, x, y, options);
+    }
+    const latinFont = (fontState.lastBold || doc._font?.name === 'Helvetica-Bold')
+      ? 'Helvetica-Bold'
+      : 'Helvetica';
+    const runs = splitScriptRuns(text, fontState, latinFont);
+    if (runs.length <= 1) {
+      return origDocText(text, x, y, options);
+    }
+
+    let tx = x;
+    let ty = y;
+    let topts = options;
+    if (typeof x === 'object' && x !== null) {
+      topts = x;
+      tx = undefined;
+      ty = undefined;
+    } else if (typeof y === 'object' && y !== null) {
+      topts = y;
+      ty = undefined;
+    }
+
+    inMixedText = true;
+    try {
+      const firstOpts = { ...(topts || {}), continued: true };
+      doc.font(runs[0].font);
+      if (tx !== undefined && ty !== undefined) {
+        origDocText(runs[0].text, tx, ty, firstOpts);
+      } else if (tx !== undefined) {
+        origDocText(runs[0].text, tx, firstOpts);
+      } else {
+        origDocText(runs[0].text, firstOpts);
+      }
+      for (let i = 1; i < runs.length; i++) {
+        doc.font(runs[i].font);
+        origDocText(runs[i].text, { continued: i < runs.length - 1 });
+      }
+    } finally {
+      inMixedText = false;
+    }
+    return doc;
+  };
 
   for (let idx = 0; idx < slides.length; idx++) {
     const slide = slides[idx] || {};
