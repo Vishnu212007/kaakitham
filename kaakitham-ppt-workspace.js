@@ -1138,6 +1138,214 @@
     }, true);
   }
 
+  // v117: 8-Point Resize Handles (Shift Aspect Lock) & Undo/Redo History
+  const kktHistory = { undoStack: [], redoStack: [], maxDepth: 40, applying: false };
+
+  function captureCanvasSnapshot(container) {
+    if (!container) return [];
+    return Array.from(container.querySelectorAll(".kkt-ppt-obj"))
+      .filter((el) => el.parentElement === container)
+      .map((el, idx) => ({
+        el,
+        idx,
+        left: el.style.left || "",
+        top: el.style.top || "",
+        width: el.style.width || "",
+        height: el.style.height || "",
+        zIndex: el.style.zIndex || "",
+        rot: el.dataset.kktRot || "0",
+        transform: el.style.transform || ""
+      }));
+  }
+
+  function recordCanvasHistory(container) {
+    if (kktHistory.applying || !container) return;
+    const snap = captureCanvasSnapshot(container);
+    if (!snap.length) return;
+    kktHistory.undoStack.push({ container, snap });
+    if (kktHistory.undoStack.length > kktHistory.maxDepth) kktHistory.undoStack.shift();
+    kktHistory.redoStack.length = 0;
+  }
+
+  function applyCanvasSnapshot(entry) {
+    if (!entry || !entry.snap) return;
+    kktHistory.applying = true;
+    try {
+      for (const item of entry.snap) {
+        if (!item.el || !item.el.isConnected) continue;
+        item.el.style.left = item.left;
+        item.el.style.top = item.top;
+        if (item.width) item.el.style.width = item.width;
+        if (item.height) item.el.style.height = item.height;
+        if (item.zIndex) item.el.style.zIndex = item.zIndex;
+        item.el.dataset.kktRot = item.rot;
+        item.el.style.transform = item.transform;
+      }
+      if (typeof updateObjActionBar === "function") updateObjActionBar();
+    } finally {
+      kktHistory.applying = false;
+    }
+  }
+
+  function undoCanvasTransform() {
+    const entry = kktHistory.undoStack.pop();
+    if (!entry) {
+      showToast("Nothing to undo");
+      return false;
+    }
+    const current = { container: entry.container, snap: captureCanvasSnapshot(entry.container) };
+    kktHistory.redoStack.push(current);
+    applyCanvasSnapshot(entry);
+    showToast("Undid last canvas transform (Ctrl+Y to redo)");
+    return true;
+  }
+
+  function redoCanvasTransform() {
+    const entry = kktHistory.redoStack.pop();
+    if (!entry) {
+      showToast("Nothing to redo");
+      return false;
+    }
+    const current = { container: entry.container, snap: captureCanvasSnapshot(entry.container) };
+    kktHistory.undoStack.push(current);
+    applyCanvasSnapshot(entry);
+    showToast("Redid canvas transform");
+    return true;
+  }
+
+  function ensureResizeUiStyles() {
+    if (document.getElementById("kkt-v117-resize-style")) return;
+    const st = document.createElement("style");
+    st.id = "kkt-v117-resize-style";
+    st.textContent = `
+      .kkt-ppt-resize-handle {
+        position: absolute;
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+        background: #ffffff;
+        border: 1.5px solid #4f46e5;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.28);
+        z-index: 4;
+        display: none;
+      }
+      .kkt-ppt-obj.kkt-ppt-obj-sel > .kkt-ppt-resize-handle {
+        display: block;
+      }
+      .kkt-ppt-resize-handle[data-dir="nw"] { left: -5px; top: -5px; cursor: nwse-resize; }
+      .kkt-ppt-resize-handle[data-dir="n"]  { left: 50%; top: -5px; margin-left: -5px; cursor: ns-resize; }
+      .kkt-ppt-resize-handle[data-dir="ne"] { right: -5px; top: -5px; cursor: nesw-resize; }
+      .kkt-ppt-resize-handle[data-dir="e"]  { right: -5px; top: 50%; margin-top: -5px; cursor: ew-resize; }
+      .kkt-ppt-resize-handle[data-dir="se"] { right: -5px; bottom: -5px; cursor: nwse-resize; }
+      .kkt-ppt-resize-handle[data-dir="s"]  { left: 50%; bottom: -5px; margin-left: -5px; cursor: ns-resize; }
+      .kkt-ppt-resize-handle[data-dir="sw"] { left: -5px; bottom: -5px; cursor: nesw-resize; }
+      .kkt-ppt-resize-handle[data-dir="w"]  { left: -5px; top: 50%; margin-top: -5px; cursor: ew-resize; }
+    `;
+    document.head.appendChild(st);
+  }
+
+  function bindUndoRedoShortcuts() {
+    if (window.__kktV117UndoRedoBound) return;
+    window.__kktV117UndoRedoBound = true;
+    document.addEventListener("keydown", (ev) => {
+      if (!state.active || state.presentEl) return;
+      const t = ev.target;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (!(ev.ctrlKey || ev.metaKey)) return;
+      const k = (ev.key || "").toLowerCase();
+      if (k === "z" && !ev.shiftKey) {
+        if (kktHistory.undoStack.length) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          undoCanvasTransform();
+        }
+      } else if ((k === "z" && ev.shiftKey) || k === "y") {
+        if (kktHistory.redoStack.length) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          redoCanvasTransform();
+        }
+      }
+    }, true);
+  }
+
+  function attachResizeHandles(el) {
+    ensureResizeUiStyles();
+    bindUndoRedoShortcuts();
+    if (el.querySelector(":scope > .kkt-ppt-resize-handle")) return;
+    const dirs = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+    for (const dir of dirs) {
+      const h = document.createElement("div");
+      h.className = "kkt-ppt-resize-handle";
+      h.dataset.dir = dir;
+      h.title = "Drag to resize (Shift: lock aspect ratio)";
+      h.addEventListener("mousedown", (ev) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+        if (!el.classList.contains("kkt-ppt-obj-sel")) {
+          clearObjSelection();
+          el.classList.add("kkt-ppt-obj-sel");
+        }
+        const container = el.offsetParent || el.parentElement;
+        recordCanvasHistory(container);
+
+        const startX = ev.clientX;
+        const startY = ev.clientY;
+        const scale = state.currentScale || 1;
+        const origL = Number.isFinite(parseFloat(el.style.left)) ? parseFloat(el.style.left) : el.offsetLeft || 0;
+        const origT = Number.isFinite(parseFloat(el.style.top)) ? parseFloat(el.style.top) : el.offsetTop || 0;
+        const origW = Math.max(20, parseFloat(el.style.width) || el.offsetWidth || 120);
+        const origH = Math.max(20, parseFloat(el.style.height) || el.offsetHeight || 90);
+        const ratio = origW / origH;
+
+        const onMove = (m) => {
+          const dx = (m.clientX - startX) / scale;
+          const dy = (m.clientY - startY) / scale;
+          let nextL = origL;
+          let nextT = origT;
+          let nextW = origW;
+          let nextH = origH;
+
+          if (dir.includes("e")) nextW = Math.max(24, origW + dx);
+          if (dir.includes("s")) nextH = Math.max(24, origH + dy);
+          if (dir.includes("w")) {
+            nextW = Math.max(24, origW - dx);
+            nextL = origL + (origW - nextW);
+          }
+          if (dir.includes("n")) {
+            nextH = Math.max(24, origH - dy);
+            nextT = origT + (origH - nextH);
+          }
+
+          if (m.shiftKey && (dir.length === 2 || dir === "e" || dir === "w")) {
+            nextH = Math.max(24, Math.round(nextW / ratio));
+            if (dir.includes("n")) nextT = origT + (origH - nextH);
+          } else if (m.shiftKey && (dir === "n" || dir === "s")) {
+            nextW = Math.max(24, Math.round(nextH * ratio));
+            if (dir.includes("w")) nextL = origL + (origW - nextW);
+          }
+
+          el.style.left = `${Math.round(nextL)}px`;
+          el.style.top = `${Math.round(nextT)}px`;
+          el.style.width = `${Math.round(nextW)}px`;
+          el.style.height = `${Math.round(nextH)}px`;
+          const svg = el.querySelector(":scope > svg");
+          if (svg) svg.setAttribute("viewBox", `0 0 ${Math.round(nextW)} ${Math.round(nextH)}`);
+        };
+
+        const onUp = () => {
+          window.removeEventListener("mousemove", onMove);
+          window.removeEventListener("mouseup", onUp);
+          window.removeEventListener("blur", onUp);
+        };
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+        window.addEventListener("blur", onUp);
+      });
+      el.appendChild(h);
+    }
+  }
+
   function attachRotationHandle(el) {
     ensureTransformUiStyles();
     bindTransformGlobalEvents();
@@ -1199,6 +1407,7 @@
   }
 
   function makeDraggableObj(el) {
+    attachResizeHandles(el);
     attachRotationHandle(el);
     setTimeout(updateObjActionBar, 0);
     el.addEventListener("mousedown", (ev) => {
