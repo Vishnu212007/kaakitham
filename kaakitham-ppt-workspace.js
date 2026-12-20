@@ -705,6 +705,7 @@
   function clearObjSelection() {
     const c = getActiveCanvas();
     if (c) c.querySelectorAll(".kkt-ppt-obj.kkt-ppt-obj-sel").forEach((el) => el.classList.remove("kkt-ppt-obj-sel"));
+      updateObjActionBar(); // clear-sync
   }
 
   function selectAllShapes() {
@@ -852,10 +853,357 @@
     }
   }
 
+  // v116: Object Rotation Handle & Layer Z-Order Engine
+  function ensureTransformUiStyles() {
+    if (document.getElementById("kkt-v116-transform-style")) return;
+    const st = document.createElement("style");
+    st.id = "kkt-v116-transform-style";
+    st.textContent = `
+      .kkt-ppt-rot-stem {
+        position: absolute;
+        left: 50%;
+        top: -24px;
+        width: 2px;
+        height: 24px;
+        margin-left: -1px;
+        background: #4f46e5;
+        pointer-events: none;
+        z-index: 2;
+      }
+      .kkt-ppt-rot-handle {
+        position: absolute;
+        left: 50%;
+        top: -34px;
+        width: 18px;
+        height: 18px;
+        margin-left: -9px;
+        border-radius: 999px;
+        background: #ffffff;
+        border: 2px solid #4f46e5;
+        color: #4f46e5;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font: 700 11px/1 system-ui, sans-serif;
+        cursor: grab;
+        user-select: none;
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25);
+        z-index: 3;
+      }
+      .kkt-ppt-rot-handle:active {
+        cursor: grabbing;
+        background: #4f46e5;
+        color: #ffffff;
+      }
+      .kkt-ppt-obj:not(.kkt-ppt-obj-sel) > .kkt-ppt-rot-handle,
+      .kkt-ppt-obj:not(.kkt-ppt-obj-sel) > .kkt-ppt-rot-stem {
+        display: none !important;
+      }
+      .kkt-ppt-rot-badge {
+        position: fixed;
+        pointer-events: none;
+        z-index: 100001;
+        padding: 3px 8px;
+        border-radius: 6px;
+        background: rgba(15, 23, 42, 0.92);
+        color: #ffffff;
+        font: 600 11px/1.2 system-ui, sans-serif;
+        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
+      }
+      .kkt-ppt-z-bar {
+        position: fixed;
+        left: 50%;
+        bottom: 18px;
+        transform: translateX(-50%);
+        z-index: 100000;
+        display: none;
+        align-items: center;
+        gap: 4px;
+        padding: 6px 10px;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.94);
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.32);
+        backdrop-filter: blur(8px);
+        color: #f8fafc;
+        font: 600 11px/1 system-ui, -apple-system, sans-serif;
+      }
+      .kkt-ppt-z-bar.show { display: inline-flex; }
+      .kkt-ppt-z-bar button {
+        appearance: none;
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        background: rgba(30, 41, 59, 0.9);
+        color: #f8fafc;
+        border-radius: 999px;
+        padding: 5px 9px;
+        font: 600 11px/1 system-ui, sans-serif;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .kkt-ppt-z-bar button:hover {
+        background: #4f46e5;
+        border-color: #6366f1;
+      }
+      .kkt-ppt-z-sep {
+        width: 1px;
+        height: 16px;
+        background: rgba(148, 163, 184, 0.35);
+        margin: 0 3px;
+      }
+      .kkt-ppt-z-info {
+        padding: 0 6px;
+        color: #cbd5e1;
+        font-variant-numeric: tabular-nums;
+      }
+    `;
+    document.head.appendChild(st);
+  }
+
+  function normalizeAngle(deg) {
+    let a = Math.round(deg) % 360;
+    if (a < 0) a += 360;
+    return a;
+  }
+
+  function snapRotationAngle(rawDeg, shiftKey, altKey) {
+    let a = normalizeAngle(rawDeg);
+    if (shiftKey) return normalizeAngle(Math.round(a / 15) * 15);
+    if (!altKey) {
+      for (const card of [0, 90, 180, 270, 360]) {
+        if (Math.abs(a - card) <= 3) return card % 360;
+      }
+    }
+    return a;
+  }
+
+  function applyObjRotation(el, deg) {
+    const clean = normalizeAngle(deg);
+    el.dataset.kktRot = String(clean);
+    const prev = (el.style.transform || "").replace(/rotate\([^)]*\)/g, "").trim();
+    el.style.transform = clean === 0 ? prev : (prev ? `${prev} rotate(${clean}deg)` : `rotate(${clean}deg)`);
+    el.style.transformOrigin = "center center";
+  }
+
+  function reorderSelectedObjs(mode) {
+    const c = getActiveCanvas();
+    if (!c) return false;
+    const sel = getSelectedObjs();
+    if (!sel.length) return false;
+
+    const all = Array.from(c.querySelectorAll(".kkt-ppt-obj")).filter((n) => n.parentElement === c);
+    if (all.length < 2) {
+      showToast("Add another object to change layer order.");
+      return false;
+    }
+
+    const ordered = all
+      .map((node, idx) => ({
+        node,
+        idx,
+        z: Number.isFinite(parseInt(node.style.zIndex, 10)) ? parseInt(node.style.zIndex, 10) : 20 + idx
+      }))
+      .sort((a, b) => a.z - b.z || a.idx - b.idx)
+      .map((item) => item.node);
+
+    const selSet = new Set(sel);
+    let nextOrder = ordered.slice();
+
+    if (mode === "front") {
+      nextOrder = ordered.filter((n) => !selSet.has(n)).concat(ordered.filter((n) => selSet.has(n)));
+    } else if (mode === "back") {
+      nextOrder = ordered.filter((n) => selSet.has(n)).concat(ordered.filter((n) => !selSet.has(n)));
+    } else if (mode === "forward") {
+      for (let i = nextOrder.length - 2; i >= 0; i--) {
+        if (selSet.has(nextOrder[i]) && !selSet.has(nextOrder[i + 1])) {
+          const tmp = nextOrder[i];
+          nextOrder[i] = nextOrder[i + 1];
+          nextOrder[i + 1] = tmp;
+        }
+      }
+    } else if (mode === "backward") {
+      for (let i = 1; i < nextOrder.length; i++) {
+        if (selSet.has(nextOrder[i]) && !selSet.has(nextOrder[i - 1])) {
+          const tmp = nextOrder[i];
+          nextOrder[i] = nextOrder[i - 1];
+          nextOrder[i - 1] = tmp;
+        }
+      }
+    }
+
+    nextOrder.forEach((node, i) => {
+      node.style.zIndex = String(20 + i);
+    });
+
+    const labelMap = {
+      front: "Brought to Front",
+      forward: "Brought Forward",
+      backward: "Sent Backward",
+      back: "Sent to Back"
+    };
+    const topZ = sel[0].style.zIndex;
+    showToast(`${labelMap[mode] || "Reordered"} (layer z=${topZ})`);
+    updateObjActionBar();
+    return true;
+  }
+
+  function nudgeSelectedRotation(deltaDeg, absolute = false) {
+    const sel = getSelectedObjs();
+    if (!sel.length) return;
+    sel.forEach((el) => {
+      const cur = parseFloat(el.dataset.kktRot) || 0;
+      applyObjRotation(el, absolute ? deltaDeg : cur + deltaDeg);
+    });
+    const deg = sel[0].dataset.kktRot || "0";
+    showToast(absolute ? "Rotation reset to 0°" : `Rotated to ${deg}°`);
+    updateObjActionBar();
+  }
+
+  function ensureObjActionBar() {
+    ensureTransformUiStyles();
+    let bar = document.getElementById("kkt-ppt-z-bar");
+    if (bar) return bar;
+    bar = document.createElement("div");
+    bar.id = "kkt-ppt-z-bar";
+    bar.className = "kkt-ppt-z-bar";
+    bar.innerHTML = `
+      <span class="kkt-ppt-z-info" data-role="info">Layer</span>
+      <button type="button" data-act="front" title="Bring to Front (Ctrl+Shift+])">⤒ Front</button>
+      <button type="button" data-act="forward" title="Bring Forward (Ctrl+])">↑ Fwd</button>
+      <button type="button" data-act="backward" title="Send Backward (Ctrl+[)">↓ Back</button>
+      <button type="button" data-act="back" title="Send to Back (Ctrl+Shift+[)">⤓ Bottom</button>
+      <span class="kkt-ppt-z-sep"></span>
+      <button type="button" data-act="rot-ccw" title="Rotate -15°">↺ -15°</button>
+      <button type="button" data-act="rot-cw" title="Rotate +15°">↻ +15°</button>
+      <button type="button" data-act="rot-0" title="Reset Rotation to 0°">0°</button>
+    `;
+    bar.addEventListener("mousedown", (ev) => ev.stopPropagation());
+    bar.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("button[data-act]");
+      if (!btn) return;
+      ev.stopPropagation();
+      const act = btn.dataset.act;
+      if (act === "front" || act === "forward" || act === "backward" || act === "back") {
+        reorderSelectedObjs(act);
+      } else if (act === "rot-ccw") {
+        nudgeSelectedRotation(-15, false);
+      } else if (act === "rot-cw") {
+        nudgeSelectedRotation(15, false);
+      } else if (act === "rot-0") {
+        nudgeSelectedRotation(0, true);
+      }
+    });
+    document.body.appendChild(bar);
+    return bar;
+  }
+
+  function updateObjActionBar() {
+    const bar = document.getElementById("kkt-ppt-z-bar") || (state.active ? ensureObjActionBar() : null);
+    if (!bar) return;
+    const sel = state.active && !state.presentEl ? getSelectedObjs() : [];
+    if (!sel.length) {
+      bar.classList.remove("show");
+      return;
+    }
+    const info = bar.querySelector('[data-role="info"]');
+    if (info) {
+      const z = sel[0].style.zIndex || "20";
+      const deg = sel[0].dataset.kktRot || "0";
+      info.textContent = sel.length > 1 ? `${sel.length} selected` : `z:${z} • ${deg}°`;
+    }
+    bar.classList.add("show");
+  }
+
+  function bindTransformGlobalEvents() {
+    if (window.__kktV116TransformEventsBound) return;
+    window.__kktV116TransformEventsBound = true;
+    document.addEventListener("mouseup", () => {
+      if (state.active) setTimeout(updateObjActionBar, 0);
+    }, true);
+    document.addEventListener("keydown", (ev) => {
+      if (!state.active || state.presentEl) return;
+      const t = ev.target;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (!(ev.ctrlKey || ev.metaKey)) return;
+      if (ev.key === "]" || ev.code === "BracketRight") {
+        if (!getSelectedObjs().length) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        reorderSelectedObjs(ev.shiftKey ? "front" : "forward");
+      } else if (ev.key === "[" || ev.code === "BracketLeft") {
+        if (!getSelectedObjs().length) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        reorderSelectedObjs(ev.shiftKey ? "back" : "backward");
+      }
+    }, true);
+  }
+
+  function attachRotationHandle(el) {
+    ensureTransformUiStyles();
+    bindTransformGlobalEvents();
+    if (el.querySelector(":scope > .kkt-ppt-rot-handle")) return;
+    const stem = document.createElement("div");
+    stem.className = "kkt-ppt-rot-stem";
+    const handle = document.createElement("div");
+    handle.className = "kkt-ppt-rot-handle";
+    handle.title = "Drag to rotate (Shift: 15° snap, Double-click: reset 0°)";
+    handle.textContent = "↻";
+
+    handle.addEventListener("dblclick", (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      applyObjRotation(el, 0);
+      showToast("Rotation reset to 0°");
+      updateObjActionBar();
+    });
+
+    handle.addEventListener("mousedown", (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      if (!el.classList.contains("kkt-ppt-obj-sel")) {
+        clearObjSelection();
+        el.classList.add("kkt-ppt-obj-sel");
+      }
+      const rect = el.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+
+      const badge = document.createElement("div");
+      badge.className = "kkt-ppt-rot-badge";
+      document.body.appendChild(badge);
+
+      const onMove = (m) => {
+        const rawDeg = Math.atan2(m.clientY - cy, m.clientX - cx) * (180 / Math.PI) + 90;
+        const snapped = snapRotationAngle(rawDeg, m.shiftKey, m.altKey);
+        applyObjRotation(el, snapped);
+        badge.textContent = m.shiftKey ? `${snapped}° (15° snap)` : `${snapped}°`;
+        badge.style.left = `${Math.round(m.clientX + 14)}px`;
+        badge.style.top = `${Math.round(m.clientY - 12)}px`;
+        updateObjActionBar();
+      };
+
+      const onUp = () => {
+        badge.remove();
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+        window.removeEventListener("blur", onUp);
+        updateObjActionBar();
+      };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+      window.addEventListener("blur", onUp);
+    });
+
+    el.appendChild(stem);
+    el.appendChild(handle);
+  }
+
   function makeDraggableObj(el) {
+    attachRotationHandle(el);
+    setTimeout(updateObjActionBar, 0);
     el.addEventListener("mousedown", (ev) => {
       if (ev.target.isContentEditable && document.activeElement === ev.target) return;
-      if (ev.target.closest && ev.target.closest(".kkt-ppt-resize-handle, [data-resize-handle]")) return;
+      if (ev.target.closest && ev.target.closest(".kkt-ppt-resize-handle, [data-resize-handle], .kkt-ppt-rot-handle, .kkt-ppt-z-bar")) return;
       ev.stopPropagation();
       if (ev.shiftKey) el.classList.toggle("kkt-ppt-obj-sel");
       else if (!el.classList.contains("kkt-ppt-obj-sel")) {
