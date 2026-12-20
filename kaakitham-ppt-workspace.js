@@ -2900,6 +2900,443 @@
     }, true);
   }
   setTimeout(installV107MainSlidePictureDrag, 150);
+  // === v108: Movable/Selectable Blue Shapes + Undo/Redo (Ctrl+Z & Header Arrows) ===
+  function installV108ShapesAndHistory() {
+    if (global.__kktV108Installed) return;
+    global.__kktV108Installed = true;
+
+    const undoStack = [];
+    const redoStack = [];
+    let selectedEl = null;
+
+    function snapshotEl(el) {
+      return {
+        el,
+        left: el.style.left || "",
+        top: el.style.top || "",
+        width: el.style.width || "",
+        height: el.style.height || "",
+        transform: el.style.transform || "",
+        tx: el.dataset.kktTx || "0",
+        ty: el.dataset.kktTy || "0"
+      };
+    }
+
+    function applySnapshot(snap) {
+      if (!snap || !snap.el) return;
+      snap.el.style.left = snap.left;
+      snap.el.style.top = snap.top;
+      snap.el.style.width = snap.width;
+      snap.el.style.height = snap.height;
+      snap.el.style.transform = snap.transform;
+      snap.el.dataset.kktTx = snap.tx;
+      snap.el.dataset.kktTy = snap.ty;
+    }
+
+    function pushUndo(el) {
+      undoStack.push(snapshotEl(el));
+      if (undoStack.length > 60) undoStack.shift();
+      redoStack.length = 0;
+    }
+
+    function doUndo() {
+      const prev = undoStack.pop();
+      if (!prev) return false;
+      redoStack.push(snapshotEl(prev.el));
+      applySnapshot(prev);
+      if (typeof showToast === "function") showToast("Undone");
+      return true;
+    }
+
+    function doRedo() {
+      const next = redoStack.pop();
+      if (!next) return false;
+      undoStack.push(snapshotEl(next.el));
+      applySnapshot(next);
+      if (typeof showToast === "function") showToast("Redone");
+      return true;
+    }
+
+    function clearV108Sel() {
+      document.querySelectorAll(".kkt-v108-selected").forEach((n) => n.classList.remove("kkt-v108-selected"));
+      selectedEl = null;
+    }
+
+    // Mark blue shapes / SVG shapes / absolute slide boxes as draggable
+    const markShapes = () => {
+      document.querySelectorAll(
+        "svg, .kkt-ppt-obj, [data-shape], .kkt-slide-shape, .kkt-shape-box"
+      ).forEach((el) => {
+        if (el.closest("header, nav, .kkt-ppt-float-bar, .kkt-ppt-thumb, button")) return;
+        const r = el.getBoundingClientRect();
+        if (r.width < 18 || r.height < 18) return;
+        el.classList.add("kkt-v108-draggable");
+      });
+    };
+    markShapes();
+    setInterval(markShapes, 900);
+
+    // Click to select + smooth GPU drag for blue shapes & images
+    document.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0) return;
+      if (ev.target.closest("header, nav, button, input, select, textarea, .kkt-ppt-float-bar, .kkt-ppt-rz-handle")) return;
+
+      const target = ev.target.closest(".kkt-v108-draggable, img.kkt-main-img-draggable");
+      if (!target) {
+        if (!ev.target.closest(".kkt-ppt-obj")) clearV108Sel();
+        return;
+      }
+
+      clearV108Sel();
+      selectedEl = target;
+      target.classList.add("kkt-v108-selected", "kkt-v108-dragging");
+
+      ev.preventDefault();
+      pushUndo(target);
+      global.__kktDragging = true;
+
+      const baseX = parseFloat(target.dataset.kktTx || "0") || 0;
+      const baseY = parseFloat(target.dataset.kktTy || "0") || 0;
+      const startX = ev.clientX;
+      const startY = ev.clientY;
+      let curX = baseX;
+      let curY = baseY;
+      let rafId = null;
+
+      try { target.setPointerCapture(ev.pointerId); } catch (_) {}
+
+      const flush = () => {
+        rafId = null;
+        target.style.transform = `translate3d(${curX}px, ${curY}px, 0)`;
+      };
+
+      const onMove = (m) => {
+        curX = Math.round(baseX + (m.clientX - startX));
+        curY = Math.round(baseY + (m.clientY - startY));
+        if (!rafId) rafId = requestAnimationFrame(flush);
+      };
+
+      const onUp = (u) => {
+        if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+        target.removeEventListener("pointermove", onMove);
+        target.removeEventListener("pointerup", onUp);
+        target.removeEventListener("pointercancel", onUp);
+        try { target.releasePointerCapture(u.pointerId); } catch (_) {}
+
+        target.dataset.kktTx = String(curX);
+        target.dataset.kktTy = String(curY);
+        target.style.transform = `translate3d(${curX}px, ${curY}px, 0)`;
+        target.classList.remove("kkt-v108-dragging");
+        global.__kktDragging = false;
+      };
+
+      target.addEventListener("pointermove", onMove);
+      target.addEventListener("pointerup", onUp);
+      target.addEventListener("pointercancel", onUp);
+    }, true);
+
+    // Keyboard shortcuts: Ctrl+Z (Undo), Ctrl+Y / Ctrl+Shift+Z (Redo), Escape (Cancel/Deselect)
+    document.addEventListener("keydown", (ev) => {
+      if (ev.target && /INPUT|TEXTAREA/.test(ev.target.tagName)) return;
+      const key = (ev.key || "").toLowerCase();
+      if ((ev.ctrlKey || ev.metaKey) && key === "z" && !ev.shiftKey) {
+        if (doUndo()) ev.preventDefault();
+      } else if ((ev.ctrlKey || ev.metaKey) && (key === "y" || (key === "z" && ev.shiftKey))) {
+        if (doRedo()) ev.preventDefault();
+      } else if (key === "escape") {
+        clearV108Sel();
+      }
+    });
+
+    // Wire the two top-header Undo / Redo curved arrow buttons
+    document.addEventListener("click", (ev) => {
+      const btn = ev.target && ev.target.closest && ev.target.closest("button");
+      if (!btn) return;
+      const meta = `${btn.title || ""} ${btn.getAttribute("aria-label") || ""} ${btn.textContent || ""}`.toLowerCase();
+      if (/\bundo\b/.test(meta)) {
+        if (doUndo()) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+      } else if (/\bredo\b/.test(meta)) {
+        if (doRedo()) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+      }
+    }, true);
+  }
+  setTimeout(installV108ShapesAndHistory, 150);
+  // === v109: Floating :: Drag handle bar for pictures in the main Slide 1 of 1 editor ===
+  function installV109PictureDragHandle() {
+    if (global.__kktV109HudInstalled) return;
+    global.__kktV109HudInstalled = true;
+
+    const hud = document.createElement("div");
+    hud.className = "kkt-img-drag-hud";
+    hud.innerHTML = `<span class="kkt-img-drag-grip" title="Drag picture">:: Drag</span><button type="button" class="kkt-img-drag-del" title="Remove picture">&times;</button>`;
+    document.body.appendChild(hud);
+
+    const grip = hud.querySelector(".kkt-img-drag-grip");
+    const delBtn = hud.querySelector(".kkt-img-drag-del");
+    let activeImg = null;
+
+    function positionHud(img) {
+      if (!img || !document.body.contains(img) || img.closest("#kkt-ppt-root")) {
+        hud.classList.remove("kkt-hud-visible");
+        activeImg = null;
+        return;
+      }
+      const r = img.getBoundingClientRect();
+      if (r.width < 24 || r.height < 24) {
+        hud.classList.remove("kkt-hud-visible");
+        return;
+      }
+      const top = Math.max(6, Math.round(r.top - 24));
+      const left = Math.max(6, Math.round(r.left));
+      hud.style.top = `${top}px`;
+      hud.style.left = `${left}px`;
+      hud.classList.add("kkt-hud-visible");
+    }
+
+    // Show handle when hovering or clicking a picture in the main editor
+    document.addEventListener("pointerover", (ev) => {
+      if (global.__kktDragging) return;
+      const img = ev.target && ev.target.closest && ev.target.closest("img.kkt-main-img-draggable");
+      if (img && !img.closest("#kkt-ppt-root")) {
+        activeImg = img;
+        positionHud(img);
+      }
+    });
+
+    document.addEventListener("pointerdown", (ev) => {
+      if (ev.target.closest(".kkt-img-drag-hud")) return;
+      const img = ev.target && ev.target.closest && ev.target.closest("img.kkt-main-img-draggable");
+      if (img && !img.closest("#kkt-ppt-root")) {
+        activeImg = img;
+        positionHud(img);
+      } else if (!ev.target.closest("img.kkt-main-img-draggable")) {
+        hud.classList.remove("kkt-hud-visible");
+      }
+    }, true);
+
+    window.addEventListener("scroll", () => { if (activeImg) positionHud(activeImg); }, true);
+    window.addEventListener("resize", () => { if (activeImg) positionHud(activeImg); });
+
+    // Dragging the :: Drag grip moves the picture smoothly with GPU translate3d
+    grip.addEventListener("pointerdown", (ev) => {
+      if (!activeImg || ev.button !== 0) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+
+      const img = activeImg;
+      const target = img.closest("figure, .kkt-img-wrap, .kkt-slide-img-wrap") || img;
+      const baseX = parseFloat(target.dataset.kktTx || "0") || 0;
+      const baseY = parseFloat(target.dataset.kktTy || "0") || 0;
+      const startX = ev.clientX;
+      const startY = ev.clientY;
+      let curX = baseX;
+      let curY = baseY;
+      let rafId = null;
+
+      global.__kktDragging = true;
+      img.classList.add("kkt-main-img-dragging");
+      try { grip.setPointerCapture(ev.pointerId); } catch (_) {}
+
+      const flush = () => {
+        rafId = null;
+        target.style.transform = `translate3d(${curX}px, ${curY}px, 0)`;
+        positionHud(img);
+      };
+
+      const onMove = (m) => {
+        curX = Math.round(baseX + (m.clientX - startX));
+        curY = Math.round(baseY + (m.clientY - startY));
+        if (!rafId) rafId = requestAnimationFrame(flush);
+      };
+
+      const onUp = (u) => {
+        if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+        grip.removeEventListener("pointermove", onMove);
+        grip.removeEventListener("pointerup", onUp);
+        grip.removeEventListener("pointercancel", onUp);
+        try { grip.releasePointerCapture(u.pointerId); } catch (_) {}
+
+        target.dataset.kktTx = String(curX);
+        target.dataset.kktTy = String(curY);
+        target.style.transform = `translate3d(${curX}px, ${curY}px, 0)`;
+        img.classList.remove("kkt-main-img-dragging");
+        global.__kktDragging = false;
+        positionHud(img);
+      };
+
+      grip.addEventListener("pointermove", onMove);
+      grip.addEventListener("pointerup", onUp);
+      grip.addEventListener("pointercancel", onUp);
+    });
+
+    // Quick delete button matching the chart's red × button
+    delBtn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (!activeImg) return;
+      const wrap = activeImg.closest("figure, .kkt-img-wrap, .kkt-slide-img-wrap") || activeImg;
+      wrap.remove();
+      hud.classList.remove("kkt-hud-visible");
+      activeImg = null;
+    });
+  }
+  setTimeout(installV109PictureDragHandle, 180);
+  // === v110: Make blue text boxes draggable via floating :: Drag handle or border ===
+  function installV110BlueTextBoxDrag() {
+    if (global.__kktV110TxtDragInstalled) return;
+    global.__kktV110TxtDragInstalled = true;
+
+    const hud = document.createElement("div");
+    hud.className = "kkt-txt-drag-hud";
+    hud.innerHTML = `<span class="kkt-txt-drag-grip" title="Drag text box">:: Drag Text</span>`;
+    document.body.appendChild(hud);
+    const grip = hud.querySelector(".kkt-txt-drag-grip");
+    let activeBox = null;
+
+    function isSlideTextBox(el) {
+      if (!el || el.nodeType !== 1) return false;
+      if (el.closest("header, nav, .kkt-ppt-float-bar, .kkt-ppt-thumb, .kkt-img-drag-hud, .kkt-txt-drag-hud, button, select")) return false;
+      const r = el.getBoundingClientRect();
+      if (r.width < 30 || r.height < 18 || r.width > window.innerWidth * 0.92) return false;
+      if (el.isContentEditable || el.getAttribute("contenteditable") === "true" || el.tagName === "TEXTAREA") return true;
+      const cs = getComputedStyle(el);
+      const hasBlueBorder = /rgb\(\s*(?:0|2|14|37|56|59|96),\s*(?:[6-9]\d|1\d\d|2\d\d),\s*(?:1[8-9]\d|2\d\d)\s*\)/.test(cs.borderColor)
+        || /rgb\(\s*(?:0|2|14|37|56|59|96),\s*(?:[6-9]\d|1\d\d|2\d\d),\s*(?:1[8-9]\d|2\d\d)\s*\)/.test(cs.outlineColor);
+      const hasBlueBg = /rgb\(\s*(?:0|2|14|29|37|56|59|14),\s*(?:[6-9]\d|1\d\d|2\d\d),\s*(?:1[5-9]\d|2\d\d)\s*\)/.test(cs.backgroundColor);
+      return (hasBlueBorder || hasBlueBg) && (el.textContent || "").trim().length > 0;
+    }
+
+    function positionHud(box) {
+      if (!box || !document.body.contains(box)) {
+        hud.classList.remove("kkt-hud-visible");
+        activeBox = null;
+        return;
+      }
+      const r = box.getBoundingClientRect();
+      hud.style.top = `${Math.max(6, Math.round(r.top - 22))}px`;
+      hud.style.left = `${Math.max(6, Math.round(r.left))}px`;
+      hud.classList.add("kkt-hud-visible");
+    }
+
+    document.addEventListener("pointerover", (ev) => {
+      if (global.__kktDragging) return;
+      const candidate = ev.target && ev.target.closest && ev.target.closest("[contenteditable='true'], textarea, div, p, span");
+      if (candidate && isSlideTextBox(candidate)) {
+        activeBox = candidate;
+        positionHud(candidate);
+      }
+    });
+
+    document.addEventListener("pointerdown", (ev) => {
+      if (ev.target.closest(".kkt-txt-drag-hud")) return;
+      const candidate = ev.target && ev.target.closest && ev.target.closest("[contenteditable='true'], textarea, div, p, span");
+      if (candidate && isSlideTextBox(candidate)) {
+        activeBox = candidate;
+        positionHud(candidate);
+      } else {
+        hud.classList.remove("kkt-hud-visible");
+      }
+    }, true);
+
+    window.addEventListener("scroll", () => { if (activeBox) positionHud(activeBox); }, true);
+    window.addEventListener("resize", () => { if (activeBox) positionHud(activeBox); });
+
+    // Smooth GPU translate3d drag from the :: Drag Text grip bar
+    grip.addEventListener("pointerdown", (ev) => {
+      if (!activeBox || ev.button !== 0) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+
+      const box = activeBox;
+      const baseX = parseFloat(box.dataset.kktTx || "0") || 0;
+      const baseY = parseFloat(box.dataset.kktTy || "0") || 0;
+      const startX = ev.clientX;
+      const startY = ev.clientY;
+      let curX = baseX;
+      let curY = baseY;
+      let rafId = null;
+
+      global.__kktDragging = true;
+      box.classList.add("kkt-v110-txt-dragging");
+      try { grip.setPointerCapture(ev.pointerId); } catch (_) {}
+
+      const flush = () => {
+        rafId = null;
+        box.style.transform = `translate3d(${curX}px, ${curY}px, 0)`;
+        positionHud(box);
+      };
+
+      const onMove = (m) => {
+        curX = Math.round(baseX + (m.clientX - startX));
+        curY = Math.round(baseY + (m.clientY - startY));
+        if (!rafId) rafId = requestAnimationFrame(flush);
+      };
+
+      const onUp = (u) => {
+        if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+        grip.removeEventListener("pointermove", onMove);
+        grip.removeEventListener("pointerup", onUp);
+        grip.removeEventListener("pointercancel", onUp);
+        try { grip.releasePointerCapture(u.pointerId); } catch (_) {}
+
+        box.dataset.kktTx = String(curX);
+        box.dataset.kktTy = String(curY);
+        box.style.transform = `translate3d(${curX}px, ${curY}px, 0)`;
+        box.classList.remove("kkt-v110-txt-dragging");
+        global.__kktDragging = false;
+        positionHud(box);
+      };
+
+      grip.addEventListener("pointermove", onMove);
+      grip.addEventListener("pointerup", onUp);
+      grip.addEventListener("pointercancel", onUp);
+    });
+  }
+  setTimeout(installV110BlueTextBoxDrag, 200);
+  // === v111: PowerPoint-style Arrow-Key Nudge & Delete Key for Selected Objects ===
+  function installV111PowerPointParity() {
+    if (global.__kktV111ParityInstalled) return;
+    global.__kktV111ParityInstalled = true;
+
+    document.addEventListener("keydown", (ev) => {
+      if (!ev.target || /INPUT|TEXTAREA/.test(ev.target.tagName) || ev.target.isContentEditable) return;
+      const sel = document.querySelector(".kkt-v108-selected, #kkt-ppt-root .kkt-ppt-obj.kkt-ppt-obj-sel");
+      if (!sel) return;
+
+      const step = ev.shiftKey ? 10 : 1;
+      const key = ev.key;
+
+      if (key === "ArrowLeft" || key === "ArrowRight" || key === "ArrowUp" || key === "ArrowDown") {
+        ev.preventDefault();
+        const curX = parseFloat(sel.dataset.kktTx || "0") || 0;
+        const curY = parseFloat(sel.dataset.kktTy || "0") || 0;
+        let nextX = curX, nextY = curY;
+        if (key === "ArrowLeft") nextX -= step;
+        if (key === "ArrowRight") nextX += step;
+        if (key === "ArrowUp") nextY -= step;
+        if (key === "ArrowDown") nextY += step;
+        sel.dataset.kktTx = String(nextX);
+        sel.dataset.kktTy = String(nextY);
+        sel.style.transform = `translate3d(${nextX}px, ${nextY}px, 0)`;
+        if (typeof positionFloatBar === "function") requestAnimationFrame(positionFloatBar);
+      } else if (key === "Delete" || key === "Backspace") {
+        if (sel.classList.contains("kkt-ppt-obj") || sel.classList.contains("kkt-main-img-draggable")) {
+          ev.preventDefault();
+          const wrap = sel.closest("figure, .kkt-img-wrap, .kkt-slide-img-wrap") || sel;
+          wrap.remove();
+          document.querySelectorAll(".kkt-img-drag-hud, .kkt-txt-drag-hud").forEach((h) => h.classList.remove("kkt-hud-visible"));
+          if (typeof showToast === "function") showToast("Deleted selected item");
+        }
+      }
+    });
+  }
+  setTimeout(installV111PowerPointParity, 200);
   global.KaakithamPptWorkspace = {
     openPptxInWorkspace,
     reShowWorkspace,

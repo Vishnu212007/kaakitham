@@ -978,3 +978,98 @@ img.kkt-main-img-dragging {
   z-index: 9990 !important;
   outline: 2px solid #0284c7 !important;
 }
+/* === v108 Selectable/Movable Blue Shapes & Undo/Redo Highlight === */
+.kkt-v108-draggable {
+  cursor: move !important;
+  touch-action: none !important;
+  user-select: none !important;
+  -webkit-user-drag: none !important;
+}
+.kkt-v108-selected {
+  outline: 2.5px solid #0284c7 !important;
+  outline-offset: 2px;
+}
+.kkt-v108-dragging {
+  will-change: transform !important;
+  z-index: 9995 !important;
+}
+/* === v109 Chart-Style :: Drag Handle Bar for Main Slide Pictures === */
+.kkt-img-drag-hud {
+  position: fixed;
+  z-index: 9998;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 6px 6px 0 0;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: auto;
+}
+.kkt-img-drag-hud.kkt-hud-visible {
+  display: inline-flex;
+}
+.kkt-img-drag-grip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: grab;
+  padding: 1px 2px;
+}
+.kkt-img-drag-grip:active {
+  cursor: grabbing;
+}
+.kkt-img-drag-del {
+  border: none;
+  background: transparent;
+  color: #dc2626;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+  border-radius: 4px;
+}
+.kkt-img-drag-del:hover {
+  background: #fee2e2;
+}
+/* === v110 Blue Text Box Drag & Grip Handle === */
+.kkt-txt-drag-hud {
+  position: fixed;
+  z-index: 9999;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 6px 6px 0 0;
+  background: #0284c7;
+  color: #ffffff;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(2, 132, 199, 0.35);
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: auto;
+}
+.kkt-txt-drag-hud.kkt-hud-visible {
+  display: inline-flex;
+}
+.kkt-txt-drag-grip {
+  cursor: grab;
+  padding: 1px 2px;
+}
+.kkt-txt-drag-grip:active {
+  cursor: grabbing;
+}
+.kkt-v110-txt-dragging {
+  will-change: transform !important;
+  outline: 2px solid #0284c7 !important;
+  z-index: 9995 !important;
+}
