@@ -1,3 +1,18 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __kktDir = path.dirname(fileURLToPath(import.meta.url));
+const kktBundledFontsDir = [
+  path.resolve(__kktDir, "../fonts"),
+  path.resolve(process.cwd(), "fonts"),
+  path.resolve(process.cwd(), "mcp-server/fonts")
+].find((d) => fs.existsSync(d)) || path.resolve(__kktDir, "../fonts");
+
+function resolveBundledFont(fileName) {
+  const p = path.join(kktBundledFontsDir, fileName);
+  return fs.existsSync(p) ? p : null;
+}
 import fs from 'node:fs';
 import PDFDocument from 'pdfkit';
 import {
@@ -11,16 +26,24 @@ const PAGE_W = 960;
 const PAGE_H = 540;
 
 const TAMIL_FONT_PATHS = [
+  resolveBundledFont('NotoSansTamil-Regular.ttf'),
+  path.join(__kktDir, '..', 'fonts', 'NotoSansTamil-Regular.ttf'),
+  path.resolve(process.cwd(), 'fonts', 'NotoSansTamil-Regular.ttf'),
+  path.resolve(process.cwd(), 'mcp-server', 'fonts', 'NotoSansTamil-Regular.ttf'),
   'C:\\Windows\\Fonts\\Nirmala.ttf',
-  path.join(__dirname, "..", "fonts", "NotoSansTamil-Regular.ttf"), '/usr/share/fonts/truetype/noto/NotoSansTamil-Regular.ttf',
-  path.join(__dirname, "..", "fonts", "NotoSansTamil-Regular.ttf"), '/usr/share/fonts/opentype/noto/NotoSansTamil-Regular.ttf'
-];
+  '/usr/share/fonts/truetype/noto/NotoSansTamil-Regular.ttf',
+  '/usr/share/fonts/opentype/noto/NotoSansTamil-Regular.ttf'
+].filter(Boolean);
 
 const HINDI_FONT_PATHS = [
+  resolveBundledFont('NotoSansDevanagari-Regular.ttf'),
+  path.join(__kktDir, '..', 'fonts', 'NotoSansDevanagari-Regular.ttf'),
+  path.resolve(process.cwd(), 'fonts', 'NotoSansDevanagari-Regular.ttf'),
+  path.resolve(process.cwd(), 'mcp-server', 'fonts', 'NotoSansDevanagari-Regular.ttf'),
   'C:\\Windows\\Fonts\\Nirmala.ttf',
-  path.join(__dirname, "..", "fonts", "NotoSansDevanagari-Regular.ttf"), '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf',
-  path.join(__dirname, "..", "fonts", "NotoSansDevanagari-Regular.ttf"), '/usr/share/fonts/opentype/noto/NotoSansDevanagari-Regular.ttf'
-];
+  '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf',
+  '/usr/share/fonts/opentype/noto/NotoSansDevanagari-Regular.ttf'
+].filter(Boolean);
 
 function firstExistingPath(paths) {
   for (const p of paths) {
