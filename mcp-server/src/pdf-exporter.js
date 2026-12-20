@@ -50,6 +50,30 @@ const HINDI_FONT_PATHS = [
   '/usr/share/fonts/opentype/noto/NotoSansDevanagari-Regular.ttf'
 ].filter(Boolean);
 
+const TAMIL_BOLD_FONT_PATHS = [
+  resolveBundledFont('NotoSansTamil-Bold.ttf'),
+  path.resolve(__kktDir, '..', 'fonts', 'NotoSansTamil-Bold.ttf'),
+  path.resolve(process.cwd(), 'fonts', 'NotoSansTamil-Bold.ttf'),
+  path.resolve(process.cwd(), 'mcp-server', 'fonts', 'NotoSansTamil-Bold.ttf'),
+  '/opt/render/project/src/mcp-server/fonts/NotoSansTamil-Bold.ttf',
+  '/opt/render/project/src/fonts/NotoSansTamil-Bold.ttf',
+  'C:\\Windows\\Fonts\\NirmalaB.ttf',
+  '/usr/share/fonts/truetype/noto/NotoSansTamil-Bold.ttf',
+  '/usr/share/fonts/opentype/noto/NotoSansTamil-Bold.ttf'
+].filter(Boolean);
+
+const HINDI_BOLD_FONT_PATHS = [
+  resolveBundledFont('NotoSansDevanagari-Bold.ttf'),
+  path.resolve(__kktDir, '..', 'fonts', 'NotoSansDevanagari-Bold.ttf'),
+  path.resolve(process.cwd(), 'fonts', 'NotoSansDevanagari-Bold.ttf'),
+  path.resolve(process.cwd(), 'mcp-server', 'fonts', 'NotoSansDevanagari-Bold.ttf'),
+  '/opt/render/project/src/mcp-server/fonts/NotoSansDevanagari-Bold.ttf',
+  '/opt/render/project/src/fonts/NotoSansDevanagari-Bold.ttf',
+  'C:\\Windows\\Fonts\\NirmalaB.ttf',
+  '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf',
+  '/usr/share/fonts/opentype/noto/NotoSansDevanagari-Bold.ttf'
+].filter(Boolean);
+
 function firstExistingPath(paths) {
   for (const p of paths) {
     try {
@@ -63,7 +87,7 @@ function hex(code) {
   return `#${code}`;
 }
 
-function splitScriptRuns(text, fontState, latinFont) {
+function splitScriptRuns(text, fontState, latinFont, isBold = false) {
   const str = String(text ?? '');
   if (!str) return [];
   const runs = [];
@@ -91,11 +115,14 @@ function splitScriptRuns(text, fontState, latinFont) {
   }
   if (curBuf) runs.push({ script: curScript, text: curBuf });
 
+  const tamilChoice = (isBold && fontState.tamilBoldFont) ? fontState.tamilBoldFont : fontState.tamilFont;
+  const hindiChoice = (isBold && fontState.hindiBoldFont) ? fontState.hindiBoldFont : fontState.hindiFont;
+
   const merged = [];
   for (const r of runs) {
     const font =
-      r.script === 'tamil' && fontState.tamilFont ? fontState.tamilFont :
-      r.script === 'hindi' && fontState.hindiFont ? fontState.hindiFont :
+      r.script === 'tamil' && tamilChoice ? tamilChoice :
+      r.script === 'hindi' && hindiChoice ? hindiChoice :
       latinFont;
     if (merged.length && merged[merged.length - 1].font === font) {
       merged[merged.length - 1].text += r.text;
@@ -505,6 +532,8 @@ export async function buildPresentationPdf({
   const fontState = {
     tamilFont: null,
     hindiFont: null,
+    tamilBoldFont: null,
+    hindiBoldFont: null,
     warnedTamil: false,
     warnedHindi: false
   };
@@ -529,6 +558,26 @@ export async function buildPresentationPdf({
     } catch {}
   }
 
+  const tamilBoldPath = firstExistingPath(TAMIL_BOLD_FONT_PATHS);
+  if (tamilBoldPath) {
+    try {
+      doc.registerFont('KaakithamTamilBold', tamilBoldPath);
+      fontState.tamilBoldFont = 'KaakithamTamilBold';
+    } catch {}
+  }
+
+  const hindiBoldPath = firstExistingPath(HINDI_BOLD_FONT_PATHS);
+  if (hindiBoldPath) {
+    try {
+      if (hindiBoldPath === tamilBoldPath && fontState.tamilBoldFont) {
+        fontState.hindiBoldFont = fontState.tamilBoldFont;
+      } else {
+        doc.registerFont('KaakithamHindiBold', hindiBoldPath);
+        fontState.hindiBoldFont = 'KaakithamHindiBold';
+      }
+    } catch {}
+  }
+
   // Mixed-script wrapper: switch between Helvetica, Tamil, and Devanagari inline
   const origDocText = doc.text.bind(doc);
   let inMixedText = false;
@@ -541,10 +590,14 @@ export async function buildPresentationPdf({
     if (!hasTamil && !hasHindi) {
       return origDocText(text, x, y, options);
     }
-    const latinFont = (fontState.lastBold || doc._font?.name === 'Helvetica-Bold')
-      ? 'Helvetica-Bold'
-      : 'Helvetica';
-    const runs = splitScriptRuns(text, fontState, latinFont);
+    const isBold = Boolean(
+      fontState.lastBold ||
+      doc._font?.name === 'Helvetica-Bold' ||
+      doc._font?.name === 'KaakithamTamilBold' ||
+      doc._font?.name === 'KaakithamHindiBold'
+    );
+    const latinFont = isBold ? 'Helvetica-Bold' : 'Helvetica';
+    const runs = splitScriptRuns(text, fontState, latinFont, isBold);
     if (runs.length <= 1) {
       return origDocText(text, x, y, options);
     }
@@ -563,7 +616,9 @@ export async function buildPresentationPdf({
 
     inMixedText = true;
     try {
-      const firstOpts = { ...(topts || {}), continued: true };
+      const cleanOpts = topts ? { ...topts } : {};
+      delete cleanOpts.ellipsis;
+      const firstOpts = { ...cleanOpts, continued: true };
       doc.font(runs[0].font);
       if (tx !== undefined && ty !== undefined) {
         origDocText(runs[0].text, tx, ty, firstOpts);
