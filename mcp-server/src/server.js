@@ -19,7 +19,7 @@ import {
   MIN_TTL_HOURS,
   resolveDownloadTtl
 } from './download-config.js';
-import { buildPresentationPdf } from './pdf-exporter.js';
+import { buildPresentationPdf, buildWordPdf } from './pdf-exporter.js';
 import { applyPowerPointSlideOperation, applyWordSectionOperations } from './revision-operations.js';
 import { browseWebPage, searchWebOnline } from './web-browser.js';
 
@@ -1210,6 +1210,128 @@ function createMcpServer() {
               countLabel: 'slideCount',
               countValue: slideCount,
               theme: targetTheme,
+              sizeBytes: stored.sizeBytes,
+              expiresAt: stored.expiresAt,
+              ttlMinutes: stored.ttlMinutes,
+              ttlHours: stored.ttlHours,
+              url: stored.url,
+              linkLabel: 'Download the PDF',
+              warnings,
+              base64Payload: returnBase64 ? buffer.toString('base64') : null
+            })
+          }]
+        };
+      } catch (error) {
+        return errorResult(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    'export_word_pdf',
+    {
+      description: 'Export a stored Word document (by documentId) or inline Markdown content to a styled PDF via pdfkit, supporting headings (#-###), bullets, callouts, pipe tables, page breaks, TOC, page numbers, and mixed English/Tamil/Hindi scripts.',
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+      inputSchema: z.object({
+        documentId: z.string().min(1).max(120).optional().describe('Optional stored Word documentId to export'),
+        title: z.string().min(1).max(180).optional().describe('Document title (required if documentId is omitted)'),
+        content: z.string().min(1).max(180000).optional().describe('Inline Markdown body (required if documentId is omitted)'),
+        stylePreset: z.enum(['clean-report', 'classic-letter', 'academic-ieee', 'executive-memo']).optional(),
+        pageSize: z.enum(['A4', 'Letter', 'Legal', 'A5']).optional(),
+        orientation: z.enum(['portrait', 'landscape']).optional(),
+        margins: z.enum(['normal', 'narrow', 'wide']).optional(),
+        fontSizePt: z.number().min(8).max(36).optional(),
+        lineSpacing: z.number().min(1).max(3).optional(),
+        headerText: z.string().max(300).optional(),
+        footerText: z.string().max(300).optional(),
+        includePageNumbers: z.boolean().optional(),
+        includeToc: z.boolean().optional(),
+        ...downloadTtlFields,
+        returnBase64: z.boolean().optional()
+      }).superRefine((input, context) => {
+        if (input.ttlMinutes !== undefined && input.ttlHours !== undefined) {
+          context.addIssue({ code: 'custom', path: ['ttlHours'], message: 'Specify ttlMinutes or legacy ttlHours, not both.' });
+        }
+        if (!input.documentId && !input.content) {
+          context.addIssue({ code: 'custom', path: ['documentId'], message: 'Provide either a stored documentId or inline Markdown content.' });
+        }
+      })
+    },
+    async ({
+      documentId,
+      title,
+      content,
+      stylePreset,
+      pageSize,
+      orientation,
+      margins,
+      fontSizePt,
+      lineSpacing,
+      headerText,
+      footerText,
+      includePageNumbers,
+      includeToc,
+      ttlMinutes,
+      ttlHours,
+      returnBase64
+    }) => {
+      try {
+        cleanExpiredFiles();
+        let targetTitle = title;
+        let targetBlocks = content ? parseWordMarkdown(content) : null;
+        let baseOpts = {};
+
+        if (documentId) {
+          const doc = storedWordDocuments.get(documentId);
+          if (!doc) {
+            throw new Error(`Word document "${documentId}" was not found or has expired.`);
+          }
+          targetTitle = targetTitle ?? doc.title;
+          targetBlocks = targetBlocks ?? doc.blocks;
+          baseOpts = doc.options || {};
+        }
+
+        if (!targetBlocks || !targetBlocks.length) {
+          throw new Error('Provide either a valid documentId or non-empty Markdown content.');
+        }
+
+        targetTitle = targetTitle || 'Kaakitham Document';
+
+        const { buffer, warnings, pageCount, blockCount } = await buildWordPdf({
+          title: targetTitle,
+          blocks: targetBlocks,
+          stylePreset: stylePreset ?? baseOpts.stylePreset ?? 'clean-report',
+          pageSize: pageSize ?? baseOpts.pageSize ?? 'A4',
+          orientation: orientation ?? baseOpts.orientation ?? 'portrait',
+          margins: margins ?? baseOpts.margins ?? 'normal',
+          fontSizePt: fontSizePt ?? baseOpts.fontSizePt ?? 11,
+          lineSpacing: lineSpacing ?? baseOpts.lineSpacing ?? 1.25,
+          headerText: headerText !== undefined ? headerText : (baseOpts.headerText ?? ''),
+          footerText: footerText !== undefined ? footerText : (baseOpts.footerText ?? ''),
+          includePageNumbers: includePageNumbers !== undefined ? includePageNumbers : (baseOpts.includePageNumbers !== false),
+          includeToc: includeToc !== undefined ? includeToc : Boolean(baseOpts.includeToc)
+        });
+
+        const stored = storeFile({
+          buffer,
+          fileName: safeFileName(targetTitle, 'pdf'),
+          contentType: 'application/pdf',
+          ttlMinutes,
+          ttlHours,
+          documentId: documentId ?? null,
+          summary: { title: targetTitle, pageCount, blockCount }
+        });
+
+        return {
+          content: [{
+            type: 'text',
+            text: formatSummaryText({
+              heading: 'Word PDF ready',
+              title: targetTitle,
+              fileId: stored.fileId,
+              documentId: documentId ?? null,
+              countLabel: 'pageCount',
+              countValue: pageCount,
               sizeBytes: stored.sizeBytes,
               expiresAt: stored.expiresAt,
               ttlMinutes: stored.ttlMinutes,

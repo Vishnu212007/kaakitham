@@ -775,3 +775,430 @@ export async function buildPresentationPdf({
   const buffer = await donePromise;
   return { buffer, warnings, slideCount: slides.length };
 }
+
+
+// === v117: Multilingual Word-to-PDF Engine ===
+const WORD_PAGE_SIZES = {
+  A4: [595.28, 841.89],
+  Letter: [612, 792],
+  Legal: [612, 1008],
+  A5: [419.53, 595.28]
+};
+
+const WORD_MARGIN_PRESETS = {
+  normal: 56,
+  narrow: 36,
+  wide: 76
+};
+
+const WORD_STYLE_PRESETS = {
+  'clean-report': { accent: '#4F46E5', heading: '#0F172A', text: '#1E293B', muted: '#64748B', surface: '#F1F5F9', border: '#CBD5E1', calloutBg: '#EEF2FF' },
+  'classic-letter': { accent: '#334155', heading: '#0F172A', text: '#1E293B', muted: '#64748B', surface: '#F8FAFC', border: '#CBD5E1', calloutBg: '#F1F5F9' },
+  'academic-ieee': { accent: '#1D4ED8', heading: '#111827', text: '#1F2937', muted: '#4B5563', surface: '#EFF6FF', border: '#BFDBFE', calloutBg: '#EFF6FF' },
+  'executive-memo': { accent: '#0F766E', heading: '#0F172A', text: '#1E293B', muted: '#475569', surface: '#F0FDFA', border: '#99F6E4', calloutBg: '#F0FDFA' }
+};
+
+function stripInlineMd(str) {
+  return String(str ?? '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)');
+}
+
+function setupWordFontsAndMixedText(doc, warnings) {
+  const fontState = {
+    tamilFont: null,
+    hindiFont: null,
+    tamilBoldFont: null,
+    hindiBoldFont: null,
+    warnedTamil: false,
+    warnedHindi: false,
+    lastBold: false
+  };
+
+  const tamilPath = firstExistingPath(TAMIL_FONT_PATHS);
+  if (tamilPath) {
+    try {
+      doc.registerFont('KaakithamTamil', tamilPath);
+      fontState.tamilFont = 'KaakithamTamil';
+    } catch {}
+  }
+
+  const hindiPath = firstExistingPath(HINDI_FONT_PATHS);
+  if (hindiPath) {
+    try {
+      if (hindiPath === tamilPath && fontState.tamilFont) {
+        fontState.hindiFont = fontState.tamilFont;
+      } else {
+        doc.registerFont('KaakithamHindi', hindiPath);
+        fontState.hindiFont = 'KaakithamHindi';
+      }
+    } catch {}
+  }
+
+  const tamilBoldPath = firstExistingPath(TAMIL_BOLD_FONT_PATHS);
+  if (tamilBoldPath) {
+    try {
+      doc.registerFont('KaakithamTamilBold', tamilBoldPath);
+      fontState.tamilBoldFont = 'KaakithamTamilBold';
+    } catch {}
+  }
+
+  const hindiBoldPath = firstExistingPath(HINDI_BOLD_FONT_PATHS);
+  if (hindiBoldPath) {
+    try {
+      if (hindiBoldPath === tamilBoldPath && fontState.tamilBoldFont) {
+        fontState.hindiBoldFont = fontState.tamilBoldFont;
+      } else {
+        doc.registerFont('KaakithamHindiBold', hindiBoldPath);
+        fontState.hindiBoldFont = 'KaakithamHindiBold';
+      }
+    } catch {}
+  }
+
+  const origDocText = doc.text.bind(doc);
+  let inMixedText = false;
+  doc.text = function patchedWordMixedText(text, x, y, options) {
+    if (inMixedText || typeof text !== 'string' || !text) {
+      return origDocText(text, x, y, options);
+    }
+    const { hasTamil, hasHindi } = detectTextScripts(text);
+    if (!hasTamil && !hasHindi) {
+      return origDocText(text, x, y, options);
+    }
+    const isBold = Boolean(
+      fontState.lastBold ||
+      doc._font?.name === 'Helvetica-Bold' ||
+      doc._font?.name === 'KaakithamTamilBold' ||
+      doc._font?.name === 'KaakithamHindiBold'
+    );
+    const latinFont = isBold ? 'Helvetica-Bold' : 'Helvetica';
+    const runs = splitScriptRuns(text, fontState, latinFont, isBold);
+    if (runs.length <= 1) {
+      return origDocText(text, x, y, options);
+    }
+
+    let tx = x;
+    let ty = y;
+    let topts = options;
+    if (typeof x === 'object' && x !== null) {
+      topts = x;
+      tx = undefined;
+      ty = undefined;
+    } else if (typeof y === 'object' && y !== null) {
+      topts = y;
+      ty = undefined;
+    }
+
+    inMixedText = true;
+    try {
+      const cleanOpts = topts ? { ...topts } : {};
+      delete cleanOpts.ellipsis;
+      const firstOpts = { ...cleanOpts, continued: true };
+      doc.font(runs[0].font);
+      if (tx !== undefined && ty !== undefined) {
+        origDocText(runs[0].text, tx, ty, firstOpts);
+      } else if (tx !== undefined) {
+        origDocText(runs[0].text, tx, firstOpts);
+      } else {
+        origDocText(runs[0].text, firstOpts);
+      }
+      for (let i = 1; i < runs.length; i++) {
+        doc.font(runs[i].font);
+        origDocText(runs[i].text, { continued: i < runs.length - 1 });
+      }
+    } finally {
+      inMixedText = false;
+    }
+    return doc;
+  };
+
+  return fontState;
+}
+
+export async function buildWordPdf({
+  title = 'Kaakitham Document',
+  blocks = [],
+  stylePreset = 'clean-report',
+  pageSize = 'A4',
+  orientation = 'portrait',
+  margins = 'normal',
+  fontSizePt = 11,
+  lineSpacing = 1.25,
+  headerText = '',
+  footerText = '',
+  includePageNumbers = true,
+  includeToc = false
+} = {}) {
+  const warnings = [];
+  const palette = WORD_STYLE_PRESETS[stylePreset] || WORD_STYLE_PRESETS['clean-report'];
+  const baseDims = WORD_PAGE_SIZES[pageSize] || WORD_PAGE_SIZES.A4;
+  const pageDims = orientation === 'landscape' ? [baseDims[1], baseDims[0]] : [baseDims[0], baseDims[1]];
+  const margin = WORD_MARGIN_PRESETS[margins] ?? WORD_MARGIN_PRESETS.normal;
+  const topMargin = headerText ? Math.max(margin, 58) : margin;
+  const bottomMargin = (footerText || includePageNumbers) ? Math.max(margin, 56) : margin;
+  const bodySize = Math.min(24, Math.max(8.5, Number(fontSizePt) || 11));
+  const lineGap = Math.max(1.5, Math.round((Math.max(1.0, Number(lineSpacing) || 1.25) - 1) * bodySize * 1.4));
+
+  const doc = new PDFDocument({
+    size: pageDims,
+    margins: { top: topMargin, bottom: bottomMargin, left: margin, right: margin },
+    bufferPages: true,
+    info: { Title: String(title || 'Kaakitham Document'), Creator: 'Kaakitham MCP Server' }
+  });
+
+  const chunks = [];
+  const done = new Promise((resolve, reject) => {
+    doc.on('data', (c) => chunks.push(c));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+  });
+
+  const fontState = setupWordFontsAndMixedText(doc, warnings);
+  const contentW = doc.page.width - margin * 2;
+  const pageBottomY = () => doc.page.height - bottomMargin;
+  const ensureSpace = (neededH) => {
+    if (doc.y + neededH > pageBottomY()) {
+      doc.addPage();
+    }
+  };
+
+  // Document Title Banner
+  const cleanTitle = stripInlineMd(title || 'Kaakitham Document').trim();
+  if (cleanTitle) {
+    const tf = pickFont(doc, cleanTitle, true, fontState, warnings);
+    doc.font(tf).fontSize(20).fillColor(palette.heading).text(cleanTitle, margin, doc.y, {
+      width: contentW,
+      lineGap: 3
+    });
+    const ruleY = doc.y + 5;
+    doc.save();
+    doc.moveTo(margin, ruleY).lineTo(margin + contentW, ruleY).lineWidth(2).strokeColor(palette.accent).stroke();
+    doc.restore();
+    doc.y = ruleY + 14;
+  }
+
+  // Optional Table of Contents
+  const normalizedBlocks = Array.isArray(blocks) ? blocks : [];
+  if (includeToc) {
+    const headings = normalizedBlocks.filter((b) => b && b.type === 'heading' && String(b.text || '').trim());
+    if (headings.length) {
+      const tocHeading = 'Table of Contents';
+      const thf = pickFont(doc, tocHeading, true, fontState, warnings);
+      doc.font(thf).fontSize(12.5).fillColor(palette.accent).text(tocHeading, margin, doc.y, { width: contentW });
+      doc.y += 4;
+      for (const h of headings) {
+        const lvl = Math.min(3, Math.max(1, Number(h.level) || 1));
+        const indent = (lvl - 1) * 14;
+        const txt = stripInlineMd(h.text).trim();
+        const hf = pickFont(doc, txt, lvl === 1, fontState, warnings);
+        ensureSpace(18);
+        doc.font(hf).fontSize(10).fillColor(palette.text).text(`• ${txt}`, margin + indent, doc.y, {
+          width: contentW - indent,
+          lineGap: 2
+        });
+      }
+      doc.y += 10;
+    }
+  }
+
+  // Render Blocks
+  let skippedDupTitle = false;
+  for (let idx = 0; idx < normalizedBlocks.length; idx++) {
+    const block = normalizedBlocks[idx];
+    if (!block || typeof block !== 'object') continue;
+
+    if (block.type === 'pagebreak') {
+      doc.addPage();
+      continue;
+    }
+
+    if (block.type === 'heading') {
+      const txt = stripInlineMd(block.text || '').trim();
+      if (!txt) continue;
+      if (!skippedDupTitle && idx === 0 && (Number(block.level) || 1) === 1 && txt.toLowerCase() === cleanTitle.toLowerCase()) {
+        skippedDupTitle = true;
+        continue;
+      }
+      const lvl = Math.min(3, Math.max(1, Number(block.level) || 1));
+      const hSize = lvl === 1 ? bodySize + 5 : lvl === 2 ? bodySize + 3 : bodySize + 1.5;
+      const hColor = lvl === 1 ? palette.accent : palette.heading;
+      const hf = pickFont(doc, txt, true, fontState, warnings);
+      doc.font(hf).fontSize(hSize);
+      const estH = doc.heightOfString(txt, { width: contentW, lineGap: 2 });
+      ensureSpace(estH + 34);
+      doc.y += lvl === 1 ? 10 : 7;
+      doc.font(hf).fontSize(hSize).fillColor(hColor).text(txt, margin, doc.y, { width: contentW, lineGap: 2 });
+      doc.y += 4;
+      continue;
+    }
+
+    if (block.type === 'paragraph') {
+      const txt = stripInlineMd(block.text || '').trim();
+      if (!txt) continue;
+      const pf = pickFont(doc, txt, false, fontState, warnings);
+      doc.font(pf).fontSize(bodySize);
+      const estH = doc.heightOfString(txt, { width: contentW, lineGap });
+      if (estH < pageBottomY() - topMargin) ensureSpace(Math.min(estH, 48));
+      doc.font(pf).fontSize(bodySize).fillColor(palette.text).text(txt, margin, doc.y, {
+        width: contentW,
+        lineGap
+      });
+      doc.y += 6;
+      continue;
+    }
+
+    if (block.type === 'bullet' || block.type === 'numbered' || block.type === 'ordered') {
+      const txt = stripInlineMd(block.text || '').trim();
+      if (!txt) continue;
+      const bf = pickFont(doc, txt, false, fontState, warnings);
+      doc.font(bf).fontSize(bodySize);
+      const estH = doc.heightOfString(txt, { width: contentW - 18, lineGap });
+      ensureSpace(Math.min(estH + 4, 48));
+      const curY = doc.y;
+      doc.save();
+      doc.circle(margin + 6, curY + bodySize * 0.52, 2.2).fill(palette.accent);
+      doc.restore();
+      doc.font(bf).fontSize(bodySize).fillColor(palette.text).text(txt, margin + 16, curY, {
+        width: contentW - 16,
+        lineGap
+      });
+      doc.y += 3;
+      continue;
+    }
+
+    if (block.type === 'callout') {
+      const calloutTitle = stripInlineMd(block.title || (block.variant ? String(block.variant).toUpperCase() : 'NOTE')).trim();
+      const rawLines = Array.isArray(block.lines)
+        ? block.lines
+        : Array.isArray(block.items)
+          ? block.items
+          : [block.text || block.body || block.content || ''];
+      const bodyTxt = rawLines.map((l) => stripInlineMd(l).trim()).filter(Boolean).join('\n');
+      const innerW = contentW - 26;
+      const tf = pickFont(doc, calloutTitle, true, fontState, warnings);
+      doc.font(tf).fontSize(bodySize);
+      const titleH = calloutTitle ? doc.heightOfString(calloutTitle, { width: innerW, lineGap: 2 }) : 0;
+      const bf = pickFont(doc, bodyTxt, false, fontState, warnings);
+      doc.font(bf).fontSize(bodySize - 0.5);
+      const bodyH = bodyTxt ? doc.heightOfString(bodyTxt, { width: innerW, lineGap }) : 0;
+      const boxH = Math.max(32, titleH + bodyH + (calloutTitle && bodyTxt ? 22 : 18));
+      ensureSpace(boxH + 8);
+      const boxY = doc.y + 4;
+      doc.save();
+      doc.roundedRect(margin, boxY, contentW, boxH, 5).fill(palette.calloutBg);
+      doc.rect(margin, boxY, 4, boxH).fill(palette.accent);
+      doc.restore();
+      let ty = boxY + 9;
+      if (calloutTitle) {
+        const tf2 = pickFont(doc, calloutTitle, true, fontState, warnings);
+        doc.font(tf2).fontSize(bodySize).fillColor(palette.accent).text(calloutTitle, margin + 14, ty, { width: innerW, lineGap: 2 });
+        ty = doc.y + 3;
+      }
+      if (bodyTxt) {
+        const bf2 = pickFont(doc, bodyTxt, false, fontState, warnings);
+        doc.font(bf2).fontSize(bodySize - 0.5).fillColor(palette.text).text(bodyTxt, margin + 14, ty, { width: innerW, lineGap });
+      }
+      doc.y = boxY + boxH + 10;
+      continue;
+    }
+
+    if (block.type === 'table') {
+      const headers = Array.isArray(block.headers) ? block.headers : null;
+      const rows = Array.isArray(block.rows) ? block.rows : [];
+      const allRows = headers ? [headers, ...rows] : rows;
+      if (!allRows.length) continue;
+      const colCount = Math.max(...allRows.map((r) => (Array.isArray(r) ? r.length : 0)), 1);
+      const colW = contentW / colCount;
+      const cellPadX = 6;
+      const cellPadY = 5;
+      const tableFontSize = Math.max(8.5, bodySize - 1.5);
+
+      const renderRow = (rowCells, isHeader, rowIndex) => {
+        const cells = Array.from({ length: colCount }, (_, c) => stripInlineMd(rowCells?.[c] ?? '').trim());
+        let rowH = tableFontSize + cellPadY * 2 + 4;
+        for (const cText of cells) {
+          const cf = pickFont(doc, cText, isHeader, fontState, warnings);
+          doc.font(cf).fontSize(tableFontSize);
+          const h = doc.heightOfString(cText || ' ', { width: Math.max(16, colW - cellPadX * 2), lineGap: 1.5 });
+          rowH = Math.max(rowH, h + cellPadY * 2 + 2);
+        }
+        if (doc.y + rowH > pageBottomY()) {
+          doc.addPage();
+          if (!isHeader && headers) renderRow(headers, true, 0);
+        }
+        const y0 = doc.y;
+        for (let c = 0; c < colCount; c++) {
+          const x0 = margin + c * colW;
+          const bg = isHeader ? palette.accent : (rowIndex % 2 === 1 ? palette.surface : '#FFFFFF');
+          doc.save();
+          doc.rect(x0, y0, colW, rowH).fillAndStroke(bg, palette.border);
+          doc.restore();
+          const cf = pickFont(doc, cells[c], isHeader, fontState, warnings);
+          doc.font(cf)
+            .fontSize(tableFontSize)
+            .fillColor(isHeader ? '#FFFFFF' : palette.text)
+            .text(cells[c], x0 + cellPadX, y0 + cellPadY, {
+              width: Math.max(16, colW - cellPadX * 2),
+              lineGap: 1.5
+            });
+        }
+        doc.y = y0 + rowH;
+      };
+
+      doc.y += 4;
+      for (let r = 0; r < allRows.length; r++) {
+        renderRow(allRows[r], Boolean(headers && r === 0), r);
+      }
+      doc.y += 10;
+      continue;
+    }
+  }
+
+  // Stamp Headers, Footers, and Page X of Y across all buffered pages
+  const range = doc.bufferedPageRange();
+  const pageCount = range.count;
+  for (let i = 0; i < pageCount; i++) {
+    doc.switchToPage(range.start + i);
+    const pw = doc.page.width;
+    const ph = doc.page.height;
+
+    if (headerText) {
+      const hTxt = stripInlineMd(headerText).trim();
+      const hf = pickFont(doc, hTxt, false, fontState, warnings);
+      doc.font(hf).fontSize(8.5).fillColor(palette.muted).text(hTxt, margin, 22, {
+        width: pw - margin * 2,
+        align: 'right',
+        lineBreak: false
+      });
+    }
+
+    if (footerText || includePageNumbers) {
+      const fy = ph - 32;
+      doc.save();
+      doc.moveTo(margin, fy - 6).lineTo(pw - margin, fy - 6).lineWidth(0.5).strokeColor(palette.border).stroke();
+      doc.restore();
+      if (footerText) {
+        const fTxt = stripInlineMd(footerText).trim();
+        const ff = pickFont(doc, fTxt, false, fontState, warnings);
+        doc.font(ff).fontSize(8.5).fillColor(palette.muted).text(fTxt, margin, fy, {
+          width: pw - margin * 2 - 90,
+          lineBreak: false
+        });
+      }
+      if (includePageNumbers) {
+        const pageLbl = `Page ${i + 1} of ${pageCount}`;
+        doc.font('Helvetica').fontSize(8.5).fillColor(palette.muted).text(pageLbl, pw - margin - 90, fy, {
+          width: 90,
+          align: 'right',
+          lineBreak: false
+        });
+      }
+    }
+  }
+
+  doc.end();
+  const buffer = await done;
+  return { buffer, warnings, pageCount, blockCount: normalizedBlocks.length };
+}
