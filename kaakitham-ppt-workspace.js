@@ -716,29 +716,229 @@
     return all.length;
   }
 
+    // v115: Smart Alignment Guides & Snap-to-Edges
+  function ensureSnapGuideStyles() {
+    if (document.getElementById("kkt-v115-snap-style")) return;
+    const st = document.createElement("style");
+    st.id = "kkt-v115-snap-style";
+    st.textContent = `
+      .kkt-ppt-snap-guide {
+        position: absolute;
+        pointer-events: none;
+        z-index: 9998;
+      }
+      .kkt-ppt-snap-guide.v {
+        width: 1px;
+        border-left: 1px dashed #ec4899;
+        box-shadow: 0 0 2px rgba(236, 72, 153, 0.45);
+      }
+      .kkt-ppt-snap-guide.h {
+        height: 1px;
+        border-top: 1px dashed #ec4899;
+        box-shadow: 0 0 2px rgba(236, 72, 153, 0.45);
+      }
+      .kkt-ppt-snap-guide.center {
+        border-color: #6366f1;
+        border-style: solid;
+        box-shadow: 0 0 3px rgba(99, 102, 241, 0.55);
+      }
+      .kkt-ppt-snap-badge {
+        position: absolute;
+        pointer-events: none;
+        z-index: 9999;
+        padding: 2px 6px;
+        border-radius: 4px;
+        background: rgba(15, 23, 42, 0.88);
+        color: #fff;
+        font: 600 10px/1.2 system-ui, -apple-system, sans-serif;
+        white-space: nowrap;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+      }
+    `;
+    document.head.appendChild(st);
+  }
+
+  function clearSnapGuides(container) {
+    if (!container) return;
+    container.querySelectorAll(".kkt-ppt-snap-guide, .kkt-ppt-snap-badge").forEach((n) => n.remove());
+  }
+
+  function collectSnapTargets(container, excludeSet) {
+    const cw = container.clientWidth || container.offsetWidth || 960;
+    const ch = container.clientHeight || container.offsetHeight || 540;
+    const vTargets = [
+      { pos: 0, spanStart: 0, spanEnd: ch, isCenter: false, label: "Left Edge" },
+      { pos: cw / 2, spanStart: 0, spanEnd: ch, isCenter: true, label: "Center" },
+      { pos: cw, spanStart: 0, spanEnd: ch, isCenter: false, label: "Right Edge" }
+    ];
+    const hTargets = [
+      { pos: 0, spanStart: 0, spanEnd: cw, isCenter: false, label: "Top Edge" },
+      { pos: ch / 2, spanStart: 0, spanEnd: cw, isCenter: true, label: "Middle" },
+      { pos: ch, spanStart: 0, spanEnd: cw, isCenter: false, label: "Bottom Edge" }
+    ];
+
+    for (const child of Array.from(container.children)) {
+      if (excludeSet.has(child)) continue;
+      if (child.classList.contains("kkt-ppt-snap-guide") || child.classList.contains("kkt-ppt-snap-badge")) continue;
+      const w = child.offsetWidth || 0;
+      const h = child.offsetHeight || 0;
+      if (w < 4 || h < 4) continue;
+      const cs = window.getComputedStyle(child);
+      if (cs.display === "none" || cs.visibility === "hidden") continue;
+      const l = Number.isFinite(parseFloat(child.style.left)) ? parseFloat(child.style.left) : child.offsetLeft;
+      const t = Number.isFinite(parseFloat(child.style.top)) ? parseFloat(child.style.top) : child.offsetTop;
+
+      vTargets.push(
+        { pos: l, spanStart: t, spanEnd: t + h, isCenter: false, label: "Align L" },
+        { pos: l + w / 2, spanStart: t, spanEnd: t + h, isCenter: false, label: "Align CX" },
+        { pos: l + w, spanStart: t, spanEnd: t + h, isCenter: false, label: "Align R" }
+      );
+      hTargets.push(
+        { pos: t, spanStart: l, spanEnd: l + w, isCenter: false, label: "Align T" },
+        { pos: t + h / 2, spanStart: l, spanEnd: l + w, isCenter: false, label: "Align CY" },
+        { pos: t + h, spanStart: l, spanEnd: l + w, isCenter: false, label: "Align B" }
+      );
+    }
+    return { cw, ch, vTargets, hTargets };
+  }
+
+  function computeSnapAxis(edges, targets, threshold = 6) {
+    let best = null;
+    for (const edge of edges) {
+      for (const t of targets) {
+        const diff = t.pos - edge.val;
+        const dist = Math.abs(diff);
+        if (dist <= threshold && (!best || dist < best.dist)) {
+          best = { diff, dist, target: t };
+        }
+      }
+    }
+    return best;
+  }
+
+  function renderSnapGuides(container, vSnap, hSnap, box) {
+    ensureSnapGuideStyles();
+    clearSnapGuides(container);
+    const labels = [];
+    if (vSnap) {
+      const line = document.createElement("div");
+      line.className = "kkt-ppt-snap-guide v" + (vSnap.target.isCenter ? " center" : "");
+      const top = Math.max(0, Math.min(vSnap.target.spanStart, box.t) - 10);
+      const bottom = Math.max(vSnap.target.spanEnd, box.t + box.h) + 10;
+      line.style.left = `${Math.round(vSnap.target.pos)}px`;
+      line.style.top = `${Math.round(top)}px`;
+      line.style.height = `${Math.max(12, Math.round(bottom - top))}px`;
+      container.appendChild(line);
+      labels.push(vSnap.target.label);
+    }
+    if (hSnap) {
+      const line = document.createElement("div");
+      line.className = "kkt-ppt-snap-guide h" + (hSnap.target.isCenter ? " center" : "");
+      const left = Math.max(0, Math.min(hSnap.target.spanStart, box.l) - 10);
+      const right = Math.max(hSnap.target.spanEnd, box.l + box.w) + 10;
+      line.style.top = `${Math.round(hSnap.target.pos)}px`;
+      line.style.left = `${Math.round(left)}px`;
+      line.style.width = `${Math.max(12, Math.round(right - left))}px`;
+      container.appendChild(line);
+      labels.push(hSnap.target.label);
+    }
+    if (labels.length) {
+      const badge = document.createElement("div");
+      badge.className = "kkt-ppt-snap-badge";
+      badge.textContent = labels.join(" • ");
+      badge.style.left = `${Math.max(4, Math.round(box.l))}px`;
+      badge.style.top = `${Math.max(4, Math.round(box.t - 22))}px`;
+      container.appendChild(badge);
+    }
+  }
+
   function makeDraggableObj(el) {
     el.addEventListener("mousedown", (ev) => {
       if (ev.target.isContentEditable && document.activeElement === ev.target) return;
+      if (ev.target.closest && ev.target.closest(".kkt-ppt-resize-handle, [data-resize-handle]")) return;
       ev.stopPropagation();
       if (ev.shiftKey) el.classList.toggle("kkt-ppt-obj-sel");
       else if (!el.classList.contains("kkt-ppt-obj-sel")) {
         clearObjSelection();
         el.classList.add("kkt-ppt-obj-sel");
       }
+      const container = el.offsetParent || el.parentElement;
       const startX = ev.clientX, startY = ev.clientY;
-      const origL = parseFloat(el.style.left) || 0;
-      const origT = parseFloat(el.style.top) || 0;
       const scale = state.currentScale || 1;
+      const selected = container
+        ? Array.from(container.querySelectorAll(".kkt-ppt-obj-sel")).filter((n) => n.parentElement === container)
+        : [el];
+      const dragged = selected.includes(el) && selected.length > 0 ? selected : [el];
+      const origins = dragged.map((node) => ({
+        node,
+        l: Number.isFinite(parseFloat(node.style.left)) ? parseFloat(node.style.left) : node.offsetLeft || 0,
+        t: Number.isFinite(parseFloat(node.style.top)) ? parseFloat(node.style.top) : node.offsetTop || 0,
+        w: node.offsetWidth || 0,
+        h: node.offsetHeight || 0
+      }));
+      const primary = origins.find((o) => o.node === el) || origins[0];
+      const excludeSet = new Set(dragged);
+      const targets = container ? collectSnapTargets(container, excludeSet) : null;
+
       const onMove = (m) => {
-        el.style.left = `${Math.round(origL + (m.clientX - startX) / scale)}px`;
-        el.style.top = `${Math.round(origT + (m.clientY - startY) / scale)}px`;
+        let dx = (m.clientX - startX) / scale;
+        let dy = (m.clientY - startY) / scale;
+        let vSnap = null;
+        let hSnap = null;
+
+        if (targets && !m.altKey) {
+          const candL = primary.l + dx;
+          const candT = primary.t + dy;
+          vSnap = computeSnapAxis(
+            [
+              { val: candL },
+              { val: candL + primary.w / 2 },
+              { val: candL + primary.w }
+            ],
+            targets.vTargets,
+            6
+          );
+          hSnap = computeSnapAxis(
+            [
+              { val: candT },
+              { val: candT + primary.h / 2 },
+              { val: candT + primary.h }
+            ],
+            targets.hTargets,
+            6
+          );
+          if (vSnap) dx += vSnap.diff;
+          if (hSnap) dy += hSnap.diff;
+        }
+
+        for (const item of origins) {
+          item.node.style.left = `${Math.round(item.l + dx)}px`;
+          item.node.style.top = `${Math.round(item.t + dy)}px`;
+        }
+
+        if (container) {
+          if (vSnap || hSnap) {
+            renderSnapGuides(container, vSnap, hSnap, {
+              l: primary.l + dx,
+              t: primary.t + dy,
+              w: primary.w,
+              h: primary.h
+            });
+          } else {
+            clearSnapGuides(container);
+          }
+        }
       };
+
       const onUp = () => {
+        clearSnapGuides(container);
         window.removeEventListener("mousemove", onMove);
         window.removeEventListener("mouseup", onUp);
+        window.removeEventListener("blur", onUp);
       };
       window.addEventListener("mousemove", onMove);
       window.addEventListener("mouseup", onUp);
+      window.addEventListener("blur", onUp);
     });
   }
 
