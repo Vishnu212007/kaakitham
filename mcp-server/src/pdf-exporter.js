@@ -4,13 +4,12 @@ import { fileURLToPath } from "node:url";
 
 const __kktDir = path.dirname(fileURLToPath(import.meta.url));
 const kktBundledFontsDir = [
-  path.resolve(__kktDir, "../fonts"),
-  path.resolve(process.cwd(), "fonts"),
-  path.resolve(process.cwd(), 'mcp-server/fonts'),
+  path.resolve(__kktDir, '../fonts'),
+  path.resolve(process.cwd(), 'fonts'),
+  path.resolve(process.cwd(), 'mcp-server', 'fonts'),
   '/opt/render/project/src/mcp-server/fonts',
   '/opt/render/project/src/fonts'
-].find((d) => fs.existsSync(d)) || path.resolve(__kktDir, "../fonts");
-console.log('[Kaakitham PDF Fonts] cwd:', process.cwd(), '| __kktDir:', __kktDir, '| selected:', kktBundledFontsDir, '| tamil:', fs.existsSync(path.join(kktBundledFontsDir, 'NotoSansTamil-Regular.ttf')), '| hindi:', fs.existsSync(path.join(kktBundledFontsDir, 'NotoSansDevanagari-Regular.ttf')));
+].find((d) => fs.existsSync(d)) || path.resolve(__kktDir, '../fonts');
 
 function resolveBundledFont(fileName) {
   const p = path.join(kktBundledFontsDir, fileName);
@@ -29,9 +28,11 @@ const PAGE_H = 540;
 
 const TAMIL_FONT_PATHS = [
   resolveBundledFont('NotoSansTamil-Regular.ttf'),
-  path.join(__kktDir, '..', 'fonts', 'NotoSansTamil-Regular.ttf'),
+  path.resolve(__kktDir, '..', 'fonts', 'NotoSansTamil-Regular.ttf'),
   path.resolve(process.cwd(), 'fonts', 'NotoSansTamil-Regular.ttf'),
   path.resolve(process.cwd(), 'mcp-server', 'fonts', 'NotoSansTamil-Regular.ttf'),
+  '/opt/render/project/src/mcp-server/fonts/NotoSansTamil-Regular.ttf',
+  '/opt/render/project/src/fonts/NotoSansTamil-Regular.ttf',
   'C:\\Windows\\Fonts\\Nirmala.ttf',
   '/usr/share/fonts/truetype/noto/NotoSansTamil-Regular.ttf',
   '/usr/share/fonts/opentype/noto/NotoSansTamil-Regular.ttf'
@@ -39,9 +40,11 @@ const TAMIL_FONT_PATHS = [
 
 const HINDI_FONT_PATHS = [
   resolveBundledFont('NotoSansDevanagari-Regular.ttf'),
-  path.join(__kktDir, '..', 'fonts', 'NotoSansDevanagari-Regular.ttf'),
+  path.resolve(__kktDir, '..', 'fonts', 'NotoSansDevanagari-Regular.ttf'),
   path.resolve(process.cwd(), 'fonts', 'NotoSansDevanagari-Regular.ttf'),
   path.resolve(process.cwd(), 'mcp-server', 'fonts', 'NotoSansDevanagari-Regular.ttf'),
+  '/opt/render/project/src/mcp-server/fonts/NotoSansDevanagari-Regular.ttf',
+  '/opt/render/project/src/fonts/NotoSansDevanagari-Regular.ttf',
   'C:\\Windows\\Fonts\\Nirmala.ttf',
   '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf',
   '/usr/share/fonts/opentype/noto/NotoSansDevanagari-Regular.ttf'
@@ -66,14 +69,14 @@ function pickFont(doc, text, bold, fontState, warnings) {
     if (fontState.tamilFont) return fontState.tamilFont;
     if (!fontState.warnedTamil) {
       fontState.warnedTamil = true;
-      warnings.push('Tamil script detected, but no Tamil TTF font (Nirmala.ttf / NotoSansTamil-Regular.ttf) was found on host; falling back to Helvetica.');
+      warnings.push(`Tamil script detected, no Tamil TTF loaded (cwd=${process.cwd()}, dir=${__kktDir}, bundled=${fs.existsSync(path.resolve(__kktDir, '..', 'fonts', 'NotoSansTamil-Regular.ttf'))}); falling back to Helvetica.`);
     }
   }
   if (hasHindi) {
     if (fontState.hindiFont) return fontState.hindiFont;
     if (!fontState.warnedHindi) {
       fontState.warnedHindi = true;
-      warnings.push('Hindi/Devanagari script detected, but no Devanagari TTF font (Nirmala.ttf / NotoSansDevanagari-Regular.ttf) was found on host; falling back to Helvetica.');
+      warnings.push(`Hindi/Devanagari script detected, no Devanagari TTF loaded (cwd=${process.cwd()}, dir=${__kktDir}, bundled=${fs.existsSync(path.resolve(__kktDir, '..', 'fonts', 'NotoSansDevanagari-Regular.ttf'))}); falling back to Helvetica.`);
     }
   }
   return bold ? 'Helvetica-Bold' : 'Helvetica';
