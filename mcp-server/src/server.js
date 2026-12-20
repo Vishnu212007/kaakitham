@@ -1171,7 +1171,8 @@ function createMcpServer() {
           targetAccentColor = targetAccentColor ?? deck.accentColor;
           targetFooterText = targetFooterText !== undefined ? targetFooterText : deck.footerText;
           targetShowSlideNumbers = targetShowSlideNumbers !== undefined ? targetShowSlideNumbers : deck.showSlideNumbers;
-          targetSlides = targetSlides ?? deck.slides;
+          targetSlides = targetSlides ?? deck.slides; // __kktDeckIdPdfFix
+          if (Array.isArray(targetSlides) && typeof normalizeSlideInput === "function") { targetSlides = targetSlides.map((sl) => normalizeSlideInput(sl)); }
         }
 
         if (!targetSlides || !targetSlides.length) {
