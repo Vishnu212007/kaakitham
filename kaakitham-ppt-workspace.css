@@ -740,3 +740,152 @@ pointer-events: none !important;
   visibility: visible !important;
   opacity: 1 !important;
 }
+/* === v91 Easy Shape Selection (hover, check badge, resize handle, marquee) === */
+#kkt-ppt-root .kkt-ppt-obj {
+  transition: outline-color 0.12s ease;
+}
+#kkt-ppt-root .kkt-ppt-obj:hover {
+  outline: 2px dashed #0284c7 !important;
+  outline-offset: 3px;
+}
+#kkt-ppt-root .kkt-ppt-obj.kkt-ppt-obj-sel {
+  outline: 2.5px solid #0284c7 !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(2, 132, 199, 0.16);
+}
+#kkt-ppt-root .kkt-ppt-obj-chk {
+  position: absolute;
+  top: -12px;
+  left: -12px;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 2px solid #0284c7;
+  background: #ffffff;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+  cursor: pointer;
+  z-index: 10020;
+  opacity: 0;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22);
+  pointer-events: auto;
+  user-select: none;
+}
+#kkt-ppt-root .kkt-ppt-obj:hover .kkt-ppt-obj-chk,
+#kkt-ppt-root .kkt-ppt-obj.kkt-ppt-obj-sel .kkt-ppt-obj-chk {
+  opacity: 1;
+}
+#kkt-ppt-root .kkt-ppt-obj.kkt-ppt-obj-sel .kkt-ppt-obj-chk {
+  background: #0284c7;
+  color: #ffffff;
+}
+#kkt-ppt-root .kkt-ppt-obj-resize {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 2px solid #0284c7;
+  background: #ffffff;
+  cursor: nwse-resize;
+  z-index: 10020;
+  display: none;
+  pointer-events: auto;
+}
+#kkt-ppt-root .kkt-ppt-obj.kkt-ppt-obj-sel .kkt-ppt-obj-resize {
+  display: block;
+}
+#kkt-ppt-root .kkt-ppt-marquee {
+  position: absolute;
+  border: 1.5px dashed #0284c7;
+  background: rgba(2, 132, 199, 0.14);
+  pointer-events: none;
+  z-index: 10050;
+}
+/* === v92 Floating Shape Style Bar (fill, opacity, rotation) === */
+#kkt-ppt-root .kkt-ppt-float-bar {
+  position: fixed;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  box-shadow: 0 10px 26px rgba(2, 6, 23, 0.35);
+  z-index: 10090;
+  font-size: 11px;
+  font-family: system-ui, -apple-system, sans-serif;
+  user-select: none;
+  backdrop-filter: blur(8px);
+}
+#kkt-ppt-root .kkt-ppt-float-bar.is-open {
+  display: flex;
+}
+#kkt-ppt-root .kkt-ppt-float-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  padding: 0;
+  cursor: pointer;
+}
+#kkt-ppt-root .kkt-ppt-float-bar input[type="color"] {
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+#kkt-ppt-root .kkt-ppt-float-bar input[type="range"] {
+  width: 64px;
+  accent-color: #38bdf8;
+  cursor: pointer;
+  margin: 0;
+}
+#kkt-ppt-root .kkt-ppt-float-btn {
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.9);
+  color: #f8fafc;
+  font-size: 11px;
+  cursor: pointer;
+}
+#kkt-ppt-root .kkt-ppt-float-btn:hover {
+  background: #0284c7;
+  border-color: #38bdf8;
+}
+#kkt-ppt-root .kkt-ppt-float-val {
+  min-width: 32px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: #cbd5e1;
+}
+#kkt-ppt-root .kkt-ppt-float-sep {
+  width: 1px;
+  height: 16px;
+  background: rgba(148, 163, 184, 0.3);
+}
+/* === v93 Deterministic Shape Selection === */
+#kkt-ppt-root .kkt-ppt-obj,
+#kkt-ppt-root .kkt-ppt-obj * {
+  -webkit-user-select: none;
+  user-select: none;
+}
+#kkt-ppt-root .kkt-ppt-obj-text,
+#kkt-ppt-root .kkt-ppt-obj-text * {
+  -webkit-user-select: text;
+  user-select: text;
+}
+#kkt-ppt-root .kkt-ppt-obj.kkt-ppt-obj-sel .kkt-ppt-obj-chk {
+  opacity: 1 !important;
+  background: #0284c7 !important;
+  color: #ffffff !important;
+}

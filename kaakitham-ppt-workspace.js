@@ -1955,6 +1955,482 @@
   }, true);
 
   window.addEventListener("resize", schedulePresentRepair);
+  // === v90: Embed inserted & merged .kkt-ppt-obj shapes into exported .pptx ===
+  async function objToPngBase64(el) {
+    const img = el.querySelector("img");
+    if (img && img.src && img.src.startsWith("data:image/png;base64,")) {
+      return img.src.split(",")[1];
+    }
+    const w = Math.max(20, Math.round(parseFloat(el.style.width) || el.offsetWidth || 160));
+    const h = Math.max(20, Math.round(parseFloat(el.style.height) || el.offsetHeight || 120));
+    const cv = document.createElement("canvas");
+    cv.width = w * 2;
+    cv.height = h * 2;
+    const ctx = cv.getContext("2d");
+    ctx.scale(2, 2);
+
+    const op = getObjOpacity(el);
+    const deg = getObjRotation(el);
+    ctx.globalAlpha = op;
+    if (deg !== 0) {
+      ctx.translate(w / 2, h / 2);
+      ctx.rotate((deg * Math.PI) / 180);
+      ctx.translate(-w / 2, -h / 2);
+    }
+    const svg = el.querySelector("svg");
+    if (svg) {
+      const xml = new XMLSerializer().serializeToString(svg);
+      const blob = new Blob([xml], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      try {
+        await new Promise((res, rej) => {
+          const im = new Image();
+          im.onload = () => { ctx.drawImage(im, 0, 0, w, h); res(); };
+          im.onerror = rej;
+          im.src = url;
+        });
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+      return cv.toDataURL("image/png").split(",")[1];
+    }
+
+    if (img && img.src) {
+      await new Promise((res) => {
+        const im = new Image();
+        im.crossOrigin = "anonymous";
+        im.onload = () => { ctx.drawImage(im, 0, 0, w, h); res(); };
+        im.onerror = res;
+        im.src = img.src;
+      });
+      return cv.toDataURL("image/png").split(",")[1];
+    }
+
+    if (el.classList.contains("kkt-ppt-obj-text")) {
+      ctx.fillStyle = "rgba(255,255,255,0.94)";
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "20px sans-serif";
+      const lines = (el.innerText || "").split(/\r?\n/);
+      lines.forEach((ln, idx) => ctx.fillText(ln, 10, 28 + idx * 24));
+      return cv.toDataURL("image/png").split(",")[1];
+    }
+    return null;
+  }
+
+  async function injectWorkspaceShapesIntoZip(zip) {
+    if (!state.active || !state.slides.length || !zip.file("ppt/presentation.xml")) return;
+
+    const presXml = await zip.file("ppt/presentation.xml").async("string");
+    const szMatch = presXml.match(/<p:sldSz\b[^>]*\bcx="(\d+)"[^>]*\bcy="(\d+)"/);
+    const emuW = szMatch ? parseInt(szMatch[1], 10) : 9144000;
+    const emuH = szMatch ? parseInt(szMatch[2], 10) : 5143500;
+
+    let addedAny = false;
+    let uid = 9000;
+
+    for (let i = 0; i < state.slides.length; i++) {
+      const s = state.slides[i];
+      const layer = s && s.innerEl && s.innerEl.querySelector(":scope > .kkt-ppt-obj-layer");
+      if (!layer) continue;
+      const objs = Array.from(layer.querySelectorAll(".kkt-ppt-obj"));
+      if (!objs.length) continue;
+
+      const slideNum = i + 1;
+      const slidePath = `ppt/slides/slide${slideNum}.xml`;
+      const relsPath = `ppt/slides/_rels/slide${slideNum}.xml.rels`;
+      if (!zip.file(slidePath)) continue;
+
+      let slideXml = await zip.file(slidePath).async("string");
+      let relsXml = zip.file(relsPath)
+        ? await zip.file(relsPath).async("string")
+        : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
+
+      const natW = s.natW || state.slideW || 960;
+      const natH = s.natH || state.slideH || 540;
+
+      for (let k = 0; k < objs.length; k++) {
+        const el = objs[k];
+        const b64 = await objToPngBase64(el);
+        if (!b64) continue;
+
+        uid++;
+        const mediaName = `kkt_obj_${slideNum}_${uid}.png`;
+        const rId = `rIdKktObj${uid}`;
+        zip.file(`ppt/media/${mediaName}`, b64, { base64: true });
+
+        const relTag = `<Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${mediaName}"/>`;
+        relsXml = relsXml.replace("</Relationships>", `${relTag}</Relationships>`);
+
+        const x = Math.max(0, Math.round(((parseFloat(el.style.left) || 0) / natW) * emuW));
+        const y = Math.max(0, Math.round(((parseFloat(el.style.top) || 0) / natH) * emuH));
+        const cx = Math.max(91440, Math.round(((parseFloat(el.style.width) || el.offsetWidth || 160) / natW) * emuW));
+        const cy = Math.max(91440, Math.round(((parseFloat(el.style.height) || el.offsetHeight || 120) / natH) * emuH));
+
+        const picXml =
+          `<p:pic>` +
+          `<p:nvPicPr><p:cNvPr id="${uid}" name="KaakithamShape_${uid}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>` +
+          `<p:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>` +
+          `<p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
+          `</p:pic>`;
+
+        slideXml = slideXml.replace("</p:spTree>", `${picXml}</p:spTree>`);
+        addedAny = true;
+      }
+
+      zip.file(slidePath, slideXml);
+      zip.file(relsPath, relsXml);
+    }
+
+    if (addedAny && zip.file("[Content_Types].xml")) {
+      let ct = await zip.file("[Content_Types].xml").async("string");
+      if (!/Extension="png"/i.test(ct)) {
+        ct = ct.replace("<Types ", '<Types ').replace("</Types>", '<Default Extension="png" ContentType="image/png"/></Types>');
+        zip.file("[Content_Types].xml", ct);
+      }
+    }
+  }
+
+  function installPptxShapeExportHook() {
+    if (!global.JSZip || global.JSZip.prototype.__kktShapeExportHooked) return;
+    const origGen = global.JSZip.prototype.generateAsync;
+    global.JSZip.prototype.generateAsync = async function () {
+      try {
+        if (!this.__kktShapesInjected && state.active && this.file("ppt/presentation.xml")) {
+          this.__kktShapesInjected = true;
+          await injectWorkspaceShapesIntoZip(this);
+        }
+      } catch (e) {
+        console.warn("[Kaakitham] Shape PPTX export warning:", e);
+      }
+      return origGen.apply(this, arguments);
+    };
+    global.JSZip.prototype.__kktShapeExportHooked = true;
+  }
+  setTimeout(installPptxShapeExportHook, 400);
+  // === v91: Easy Shape Selection (badge toggle, marquee drag-select, resize, Delete) ===
+  function decorateShapeObj(el) {
+    if (!el || el.dataset.kktDecorated === "1") return;
+    el.dataset.kktDecorated = "1";
+
+    const chk = document.createElement("div");
+    chk.className = "kkt-ppt-obj-chk";
+    chk.title = "Click to toggle multi-select";
+    chk.textContent = "✓";
+    chk.addEventListener("mousedown", (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      el.classList.toggle("kkt-ppt-obj-sel");
+      const n = getSelectedObjs().length;
+      showToast(n ? `${n} shape(s) selected` : "Selection cleared");
+    });
+    el.appendChild(chk);
+
+    const rz = document.createElement("div");
+    rz.className = "kkt-ppt-obj-resize";
+    rz.title = "Drag to resize";
+    rz.addEventListener("mousedown", (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      const startX = ev.clientX, startY = ev.clientY;
+      const origW = parseFloat(el.style.width) || el.offsetWidth || 120;
+      const origH = parseFloat(el.style.height) || el.offsetHeight || 100;
+      const scale = state.currentScale || 1;
+      const onMove = (m) => {
+        el.style.width = `${Math.max(24, Math.round(origW + (m.clientX - startX) / scale))}px`;
+        el.style.height = `${Math.max(24, Math.round(origH + (m.clientY - startY) / scale))}px`;
+      };
+      const onUp = () => {
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+      };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    });
+    el.appendChild(rz);
+  }
+
+  function installEasySelectEngine() {
+    if (global.__kktEasySelectInstalled) return;
+    global.__kktEasySelectInstalled = true;
+
+    // Auto-decorate every shape added to any slide
+    const mo = new MutationObserver(() => {
+      const root = document.getElementById("kkt-ppt-root");
+      if (!root) return;
+      root.querySelectorAll(".kkt-ppt-obj:not([data-kkt-decorated='1'])").forEach(decorateShapeObj);
+    });
+    mo.observe(document.documentElement, { childList: true, subtree: true });
+
+    // Capture-phase Ctrl/Cmd+Click multi-select support
+    document.addEventListener("mousedown", (ev) => {
+      if (!state.active) return;
+      const obj = ev.target && ev.target.closest && ev.target.closest("#kkt-ppt-root .kkt-ppt-obj");
+      if (obj) {
+        if (ev.target.closest(".kkt-ppt-obj-chk, .kkt-ppt-obj-resize")) return;
+        if (ev.ctrlKey || ev.metaKey) {
+          ev.stopPropagation();
+          obj.classList.toggle("kkt-ppt-obj-sel");
+          showToast(`${getSelectedObjs().length} shape(s) selected`);
+        }
+        return;
+      }
+
+      // Click/drag on empty slide canvas -> deselect or draw marquee box
+      const inner = ev.target && ev.target.closest && ev.target.closest("#kkt-ppt-root .kkt-ppt-fit-inner");
+      if (!inner || ev.button !== 0) return;
+      const layer = inner.querySelector(":scope > .kkt-ppt-obj-layer");
+      if (!layer) return;
+      const objs = Array.from(layer.querySelectorAll(".kkt-ppt-obj"));
+      if (!objs.length) return;
+      if (document.activeElement && document.activeElement.isContentEditable && document.activeElement.contains(ev.target)) return;
+
+      const startClientX = ev.clientX, startClientY = ev.clientY;
+      const rect = inner.getBoundingClientRect();
+      const scale = state.currentScale || 1;
+      const sx = (startClientX - rect.left) / scale;
+      const sy = (startClientY - rect.top) / scale;
+      let marquee = null;
+      let dragged = false;
+
+      const onMove = (m) => {
+        if (!dragged && Math.hypot(m.clientX - startClientX, m.clientY - startClientY) < 6) return;
+        dragged = true;
+        if (!marquee) {
+          marquee = document.createElement("div");
+          marquee.className = "kkt-ppt-marquee";
+          layer.appendChild(marquee);
+        }
+        const cx = (m.clientX - rect.left) / scale;
+        const cy = (m.clientY - rect.top) / scale;
+        const x1 = Math.min(sx, cx), y1 = Math.min(sy, cy);
+        const x2 = Math.max(sx, cx), y2 = Math.max(sy, cy);
+        marquee.style.left = `${x1}px`;
+        marquee.style.top = `${y1}px`;
+        marquee.style.width = `${x2 - x1}px`;
+        marquee.style.height = `${y2 - y1}px`;
+
+        objs.forEach((o) => {
+          const ox = parseFloat(o.style.left) || 0;
+          const oy = parseFloat(o.style.top) || 0;
+          const ow = parseFloat(o.style.width) || o.offsetWidth || 80;
+          const oh = parseFloat(o.style.height) || o.offsetHeight || 80;
+          const hit = !(ox + ow < x1 || ox > x2 || oy + oh < y1 || oy > y2);
+          o.classList.toggle("kkt-ppt-obj-sel", hit);
+        });
+      };
+
+      const onUp = () => {
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+        if (marquee) {
+          marquee.remove();
+          const n = getSelectedObjs().length;
+          if (n) showToast(`${n} shape(s) selected`);
+        } else if (!ev.shiftKey && !ev.ctrlKey && !ev.metaKey) {
+          clearObjSelection();
+        }
+      };
+
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    }, true);
+
+    // Press Delete to remove selected shapes (when not typing text)
+    window.addEventListener("keydown", (ev) => {
+      if (!state.active || (ev.key !== "Delete" && ev.key !== "Backspace")) return;
+      const ae = document.activeElement;
+      if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.isContentEditable)) return;
+      const sel = getSelectedObjs();
+      if (!sel.length) return;
+      ev.preventDefault();
+      sel.forEach((el) => el.remove());
+      showToast(`Deleted ${sel.length} shape(s)`);
+    });
+  }
+  setTimeout(installEasySelectEngine, 200);
+  // === v92: Floating Shape Style Bar (fill color, opacity, rotation) ===
+  function getObjRotation(el) {
+    const v = parseFloat(el.dataset.kktRotate || "0");
+    return Number.isFinite(v) ? v : 0;
+  }
+
+  function getObjOpacity(el) {
+    const v = parseFloat(el.dataset.kktOpacity || "1");
+    return Number.isFinite(v) ? v : 1;
+  }
+
+  function applyShapeStyle(el, { fill, opacity, rotate } = {}) {
+    if (!el) return;
+    if (typeof opacity === "number") {
+      const clamped = Math.max(0.05, Math.min(1, opacity));
+      el.dataset.kktOpacity = String(clamped);
+      const media = el.querySelector("svg, img");
+      if (media) media.style.opacity = String(clamped);
+      else el.style.opacity = String(clamped);
+    }
+    if (typeof rotate === "number") {
+      const deg = Math.round(rotate);
+      el.dataset.kktRotate = String(deg);
+      const media = el.querySelector("svg, img");
+      if (media) {
+        media.style.transformOrigin = "50% 50%";
+        media.style.transform = `rotate(${deg}deg)`;
+      } else {
+        el.style.transformOrigin = "50% 50%";
+        el.style.transform = `rotate(${deg}deg)`;
+      }
+    }
+    if (fill) {
+      el.dataset.kktFill = fill;
+      const path = el.querySelector("svg path, svg ellipse, svg rect, svg polygon");
+      if (path) {
+        path.setAttribute("fill", fill);
+      } else if (el.classList.contains("kkt-ppt-obj-text")) {
+        el.style.backgroundColor = fill;
+      }
+    }
+  }
+
+  function ensureFloatBar() {
+    const root = document.getElementById("kkt-ppt-root");
+    if (!root) return null;
+    let bar = root.querySelector(":scope > .kkt-ppt-float-bar");
+    if (bar) return bar;
+
+    bar = document.createElement("div");
+    bar.className = "kkt-ppt-float-bar";
+    bar.innerHTML = [
+      '<button type="button" class="kkt-ppt-float-swatch" data-fill="#0284c7" style="background:#0284c7" title="Blue"></button>',
+      '<button type="button" class="kkt-ppt-float-swatch" data-fill="#0d9488" style="background:#0d9488" title="Teal"></button>',
+      '<button type="button" class="kkt-ppt-float-swatch" data-fill="#ea580c" style="background:#ea580c" title="Orange"></button>',
+      '<button type="button" class="kkt-ppt-float-swatch" data-fill="#dc2626" style="background:#dc2626" title="Red"></button>',
+      '<input type="color" class="kkt-ppt-float-color" value="#0284c7" title="Custom fill color"/>',
+      '<span class="kkt-ppt-float-sep"></span>',
+      '<span title="Opacity">Op</span>',
+      '<input type="range" class="kkt-ppt-float-op" min="10" max="100" value="90" title="Opacity %"/>',
+      '<span class="kkt-ppt-float-val kkt-ppt-float-op-val">90%</span>',
+      '<span class="kkt-ppt-float-sep"></span>',
+      '<button type="button" class="kkt-ppt-float-btn" data-rot="-90" title="Rotate -90°">-90°</button>',
+      '<input type="range" class="kkt-ppt-float-rot" min="-180" max="180" value="0" title="Rotation (deg)"/>',
+      '<span class="kkt-ppt-float-val kkt-ppt-float-rot-val">0°</span>',
+      '<button type="button" class="kkt-ppt-float-btn" data-rot="90" title="Rotate +90°">+90°</button>',
+      '<button type="button" class="kkt-ppt-float-btn" data-rot="reset" title="Reset rotation">0°</button>'
+    ].join("");
+
+    bar.addEventListener("mousedown", (ev) => ev.stopPropagation());
+
+    const colorInp = bar.querySelector(".kkt-ppt-float-color");
+    const opInp = bar.querySelector(".kkt-ppt-float-op");
+    const opVal = bar.querySelector(".kkt-ppt-float-op-val");
+    const rotInp = bar.querySelector(".kkt-ppt-float-rot");
+    const rotVal = bar.querySelector(".kkt-ppt-float-rot-val");
+
+    bar.querySelectorAll(".kkt-ppt-float-swatch").forEach((sw) => {
+      sw.addEventListener("click", () => {
+        const fill = sw.dataset.fill;
+        colorInp.value = fill;
+        getSelectedObjs().forEach((el) => applyShapeStyle(el, { fill }));
+      });
+    });
+
+    colorInp.addEventListener("input", () => {
+      getSelectedObjs().forEach((el) => applyShapeStyle(el, { fill: colorInp.value }));
+    });
+
+    opInp.addEventListener("input", () => {
+      const pct = parseInt(opInp.value, 10) || 100;
+      opVal.textContent = `${pct}%`;
+      getSelectedObjs().forEach((el) => applyShapeStyle(el, { opacity: pct / 100 }));
+    });
+
+    rotInp.addEventListener("input", () => {
+      const deg = parseInt(rotInp.value, 10) || 0;
+      rotVal.textContent = `${deg}°`;
+      getSelectedObjs().forEach((el) => applyShapeStyle(el, { rotate: deg }));
+    });
+
+    bar.querySelectorAll(".kkt-ppt-float-btn[data-rot]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.dataset.rot;
+        const sel = getSelectedObjs();
+        if (!sel.length) return;
+        sel.forEach((el) => {
+          const cur = getObjRotation(el);
+          const next = mode === "reset" ? 0 : (((cur + parseInt(mode, 10) + 180) % 360) - 180);
+          applyShapeStyle(el, { rotate: next });
+        });
+        const firstRot = getObjRotation(sel[0]);
+        rotInp.value = String(firstRot);
+        rotVal.textContent = `${firstRot}°`;
+      });
+    });
+
+    root.appendChild(bar);
+    return bar;
+  }
+
+  function positionFloatBar() {
+    const bar = ensureFloatBar();
+    if (!bar || !state.active) {
+      if (bar) bar.classList.remove("is-open");
+      return;
+    }
+    const sel = getSelectedObjs();
+    if (!sel.length) {
+      bar.classList.remove("is-open");
+      return;
+    }
+
+    let minL = Infinity, minT = Infinity, maxR = -Infinity;
+    sel.forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 && r.height <= 0) return;
+      minL = Math.min(minL, r.left);
+      minT = Math.min(minT, r.top);
+      maxR = Math.max(maxR, r.right);
+    });
+    if (!Number.isFinite(minL)) {
+      bar.classList.remove("is-open");
+      return;
+    }
+
+    const first = sel[0];
+    const opPct = Math.round(getObjOpacity(first) * 100);
+    const rotDeg = Math.round(getObjRotation(first));
+    const fillHex = /^#[0-9a-fA-F]{6}$/.test(first.dataset.kktFill || "") ? first.dataset.kktFill : "#0284c7";
+
+    bar.querySelector(".kkt-ppt-float-color").value = fillHex;
+    bar.querySelector(".kkt-ppt-float-op").value = String(opPct);
+    bar.querySelector(".kkt-ppt-float-op-val").textContent = `${opPct}%`;
+    bar.querySelector(".kkt-ppt-float-rot").value = String(rotDeg);
+    bar.querySelector(".kkt-ppt-float-rot-val").textContent = `${rotDeg}°`;
+
+    bar.classList.add("is-open");
+    const bw = bar.offsetWidth || 380;
+    const bh = bar.offsetHeight || 36;
+    const centerX = (minL + maxR) / 2;
+    const left = Math.max(12, Math.min(window.innerWidth - bw - 12, Math.round(centerX - bw / 2)));
+    const top = minT - bh - 12 > 64 ? Math.round(minT - bh - 12) : Math.round(minT + 12);
+    bar.style.left = `${left}px`;
+    bar.style.top = `${top}px`;
+  }
+
+  function installFloatBarSync() {
+    if (global.__kktFloatBarSyncInstalled) return;
+    global.__kktFloatBarSyncInstalled = true;
+    const mo = new MutationObserver(() => requestAnimationFrame(positionFloatBar));
+    mo.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "style"],
+      childList: true,
+      subtree: true
+    });
+    window.addEventListener("mouseup", () => setTimeout(positionFloatBar, 10));
+    window.addEventListener("scroll", () => requestAnimationFrame(positionFloatBar), true);
+    window.addEventListener("resize", () => requestAnimationFrame(positionFloatBar));
+  }
+  setTimeout(installFloatBarSync, 250);
   global.KaakithamPptWorkspace = {
     openPptxInWorkspace,
     reShowWorkspace,
