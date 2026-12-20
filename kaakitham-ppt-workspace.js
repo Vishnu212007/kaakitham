@@ -1406,6 +1406,24 @@
     el.appendChild(handle);
   }
 
+
+  // __kktPptxTransformSync: sync data-kkt-rot & zIndex into PPTX export payloads
+  function collectSlideTransformMeta(container) {
+    if (!container) return [];
+    return Array.from(container.querySelectorAll('.kkt-ppt-obj'))
+      .map((el, i) => ({
+        index: i,
+        left: parseFloat(el.style.left) || el.offsetLeft || 0,
+        top: parseFloat(el.style.top) || el.offsetTop || 0,
+        width: parseFloat(el.style.width) || el.offsetWidth || 0,
+        height: parseFloat(el.style.height) || el.offsetHeight || 0,
+        rotate: Number(el.dataset.kktRot || 0) || 0,
+        zIndex: Number.parseInt(el.style.zIndex || '', 10) || (20 + i),
+        shape: el.dataset.kktShape || null
+      }))
+      .sort((a, b) => a.zIndex - b.zIndex || a.index - b.index);
+  }
+
   function makeDraggableObj(el) {
     attachResizeHandles(el);
     attachRotationHandle(el);
