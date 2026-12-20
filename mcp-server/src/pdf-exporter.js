@@ -3,18 +3,133 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __kktDir = path.dirname(fileURLToPath(import.meta.url));
-const kktFontDirCandidates = [
-  path.resolve(__kktDir, '../fonts'),
-  path.resolve(process.cwd(), 'fonts'),
-  path.resolve(process.cwd(), 'mcp-server', 'fonts'),
+const kktBundledFontsDir = [
+  path.resolve(__kktDir, "../fonts"),
+  path.resolve(process.cwd(), "fonts"),
+  path.resolve(process.cwd(), 'mcp-server/fonts'),
   '/opt/render/project/src/mcp-server/fonts',
   '/opt/render/project/src/fonts'
-];
-const kktBundledFontsDir = kktFontDirCandidates.find((d) => fs.existsSync(d)) || path.resolve(__kktDir, '../fonts');
-console.log('[Kaakitham PDF Fonts] cwd:', process.cwd(), '| __kktDir:', __kktDir, '| selectedFontsDir:', kktBundledFontsDir);
-kktFontDirCandidates.forEach((d) => {
-  console.log('[Kaakitham PDF Fonts] dir check:', d, 'exists=', fs.existsSync(d));
-});
+].find((d) => fs.existsSync(d)) || path.resolve(__kktDir, "../fonts");
+console.log('[Kaakitham PDF Fonts] cwd:', process.cwd(), '| __kktDir:', __kktDir, '| selected:', kktBundledFontsDir, '| tamil:', fs.existsSync(path.join(kktBundledFontsDir, 'NotoSansTamil-Regular.ttf')), '| hindi:', fs.existsSync(path.join(kktBundledFontsDir, 'NotoSansDevanagari-Regular.ttf')));
+
+function resolveBundledFont(fileName) {
+  const p = path.join(kktBundledFontsDir, fileName);
+  return fs.existsSync(p) ? p : null;
+}
+import PDFDocument from 'pdfkit';
+import {
+  detectTextScripts,
+  normalizeHex,
+  resolveSlideImage,
+  resolveTheme
+} from './presentation-themes.js';
+
+const PAGE_W = 960;
+const PAGE_H = 540;
+
+const TAMIL_FONT_PATHS = [
+  resolveBundledFont('NotoSansTamil-Regular.ttf'),
+  path.join(__kktDir, '..', 'fonts', 'NotoSansTamil-Regular.ttf'),
+  path.resolve(process.cwd(), 'fonts', 'NotoSansTamil-Regular.ttf'),
+  path.resolve(process.cwd(), 'mcp-server', 'fonts', 'NotoSansTamil-Regular.ttf'),
+  'C:\\Windows\\Fonts\\Nirmala.ttf',
+  '/usr/share/fonts/truetype/noto/NotoSansTamil-Regular.ttf',
+  '/usr/share/fonts/opentype/noto/NotoSansTamil-Regular.ttf'
+].filter(Boolean);
+
+const HINDI_FONT_PATHS = [
+  resolveBundledFont('NotoSansDevanagari-Regular.ttf'),
+  path.join(__kktDir, '..', 'fonts', 'NotoSansDevanagari-Regular.ttf'),
+  path.resolve(process.cwd(), 'fonts', 'NotoSansDevanagari-Regular.ttf'),
+  path.resolve(process.cwd(), 'mcp-server', 'fonts', 'NotoSansDevanagari-Regular.ttf'),
+  'C:\\Windows\\Fonts\\Nirmala.ttf',
+  '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf',
+  '/usr/share/fonts/opentype/noto/NotoSansDevanagari-Regular.ttf'
+].filter(Boolean);
+
+function firstExistingPath(paths) {
+  for (const p of paths) {
+    try {
+      if (fs.existsSync(p)) return p;
+    } catch {}
+  }
+  return null;
+}
+
+function hex(code) {
+  return `#${code}`;
+}
+
+function pickFont(doc, text, bold, fontState, warnings) {
+  const { hasTamil, hasHindi } = detectTextScripts(text);
+  if (hasTamil) {
+    if (fontState.tamilFont) return fontState.tamilFont;
+    if (!fontState.warnedTamil) {
+      fontState.warnedTamil = true;
+      warnings.push('Tamil script detected, but no Tamil TTF font (Nirmala.ttf / NotoSansTamil-Regular.ttf) was found on host; falling back to Helvetica.');
+    }
+  }
+  if (hasHindi) {
+    if (fontState.hindiFont) return fontState.hindiFont;
+    if (!fontState.warnedHindi) {
+      fontState.warnedHindi = true;
+      warnings.push('Hindi/Devanagari script detected, but no Devanagari TTF font (Nirmala.ttf / NotoSansDevanagari-Regular.ttf) was found on host; falling back to Helvetica.');
+    }
+  }
+  return bold ? 'Helvetica-Bold' : 'Helvetica';
+}
+
+function drawBullets(doc, bullets, x, y, w, h, theme, fontState, warnings, fontSize = 16) {
+  if (!Array.isArray(bullets) || !bullets.length) return;
+
+  // Auto-fit: shrink font size when dense bullets would otherwise overflow available height
+  let fitSize = fontSize;
+  const cleanBullets = bullets.map((raw) => String(raw ?? '').trim()).filter(Boolean);
+  while (fitSize > 10.5) {
+    const gap = Math.max(4, Math.round(fitSize * 0.45));
+    const lineStep = Math.round(fitSize * 1.32);
+    let estY = y;
+    let fits = true;
+    for (const line of cleanBullets) {
+      const fontName = pickFont(doc, line, false, fontState, warnings);
+      doc.font(fontName).fontSize(fitSize);
+      const textH = doc.heightOfString(line, { width: w - 20, lineGap: 2 });
+      const step = Math.max(lineStep, textH + gap);
+      if (estY + textH > y + h + 2) {
+        fits = false;
+        break;
+      }
+      estY += step;
+    }
+    if (fits) break;
+    fitSize -= 1;
+  }
+
+  let curY = y;
+  const maxY = y + h;
+  const lineStep = Math.round(fitSize * 1.32);
+  const gap = Math.max(4, Math.round(fitSize * 0.45));
+
+  for (const line of cleanBullets) {
+    if (curY + lineStep > maxY + 4) break;
+
+    doc.save();
+    doc.fillColor(hex(theme.primary)).circle(x + 6, curY + fitSize * 0.52, Math.max(2.2, fitSize * 0.19)).fill();
+    doc.restore();
+
+    const fontName = pickFont(doc, line, false, fontState, warnings);
+    doc.font(fontName).fontSize(fitSize).fillColor(hex(theme.text));
+    const textH = doc.heightOfString(line, { width: w - 20, lineGap: 2 });
+    if (curY + textH > maxY + 8) break;
+    doc.text(line, x + 18, curY, { width: w - 20, lineGap: 2 });
+    curY += Math.max(lineStep, textH + gap);
+  }
+}
+
+function drawTable(doc, table, x, y, w, h, theme, fontState, warnings) {
+  if (!table || typeof table !== 'object') return;
+  const headers = Array.isArray(table.headers) ? table.headers : null;
+  const bodyRows = Array.isArray(table.rows) ? table.rows : [];
   const allRows = headers ? [headers, ...bodyRows] : bodyRows;
   if (!allRows.length) return;
 
