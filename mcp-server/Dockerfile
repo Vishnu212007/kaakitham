@@ -7,6 +7,7 @@ COPY package*.json ./
 RUN npm ci --omit=dev
 
 COPY src ./src
+COPY fonts ./fonts
 EXPOSE 8787
 
 CMD ["npm", "start"]
