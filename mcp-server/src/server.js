@@ -1570,6 +1570,19 @@ const httpServer = createHttpServer(async (req, res) => {
       return;
     }
 
+    if (req.method === 'GET' && pathname === '/store-stats') {
+      const token = process.env.KAAKITHAM_STATS_TOKEN;
+      const provided = req.headers['x-stats-token'];
+      if (token && (typeof provided !== 'string' || provided !== token)) {
+        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: 'Forbidden' }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(getStoreDiagnostics()));
+      return;
+    }
+
     if (req.method === 'GET' && pathname.startsWith('/download/')) {
       const id = pathname.slice('/download/'.length);
       cleanExpiredFiles();
