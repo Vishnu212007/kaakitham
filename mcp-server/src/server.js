@@ -42,6 +42,30 @@ const RATE_LIMIT_PER_IP = 60;
 
 const generatedFiles = new Map();
 
+// __kktStoreHardened: safe fileId validation, idempotent hydration & diagnostics
+function isSafeFileId(fileId) {
+  return typeof fileId === 'string' && /^[A-Za-z0-9_-]{6,128}$/.test(fileId);
+}
+
+function getStoreDiagnostics(now = Date.now()) {
+  let activeFiles = 0;
+  let expiredInMemory = 0;
+  for (const entry of generatedFiles.values()) {
+    if (!entry?.expiresAt || entry.expiresAt <= now) expiredInMemory += 1;
+    else activeFiles += 1;
+  }
+  return {
+    storeDirEnabled: Boolean(STORE_DIR),
+    storeDir: STORE_DIR || null,
+    activeFiles,
+    expiredInMemory,
+    storedBytes,
+    storedDecks: typeof storedDecks !== 'undefined' ? storedDecks.size : 0,
+    storedWordDocuments: typeof storedWordDocuments !== 'undefined' ? storedWordDocuments.size : 0
+  };
+}
+
+
 // __kktDiskStore: optional restart-safe download persistence via KAAKITHAM_STORE_DIR
 const STORE_DIR = process.env.KAAKITHAM_STORE_DIR ? path.resolve(process.env.KAAKITHAM_STORE_DIR) : '';
 if (STORE_DIR) {
@@ -81,7 +105,8 @@ function hydrateDownloadsFromDisk(now = Date.now()) {
         fs.rmSync(binPath, { force: true });
         continue;
       }
-      if (!generatedFiles.has(fileId)) {
+      if (!isSafeFileId(fileId)) continue;
+        if (!generatedFiles.has(fileId)) {
         const buffer = fs.readFileSync(binPath);
         generatedFiles.set(fileId, { ...meta, buffer });
         storedBytes += buffer.length;
@@ -91,7 +116,7 @@ function hydrateDownloadsFromDisk(now = Date.now()) {
 }
 
 function removeDownloadFromDisk(fileId) {
-  if (!STORE_DIR || !fileId) return;
+  if (!STORE_DIR || !isSafeFileId(fileId)) return;
   fs.rmSync(path.join(STORE_DIR, `${fileId}.bin`), { force: true });
   fs.rmSync(path.join(STORE_DIR, `${fileId}.json`), { force: true });
 }

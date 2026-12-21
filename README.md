@@ -151,3 +151,14 @@ Kaakitham Studio can be packaged as an Android Trusted Web Activity (TWA) app po
   - Bundled Regular & Bold Noto Indic subsets (`NotoSansTamil`, `NotoSansDevanagari`) with mixed-script run measurement for centered/right-aligned titles.
   - Added `export_word_pdf` on the MCP server (supports stored `documentId` or inline Markdown, presets, page sizes, TOC, headers/footers, and page numbers).
   - Normalized stored `deck.slides` before `buildPresentationPdf` so `deckId` PDF exports preserve full slide content.
+
+## MCP Tools & Persistence (10 Tools)
+
+- **Active MCP Toolset (10 tools):**
+  - Word: `create_or_revise_word_document`, `read_word_document`, `export_word_pdf`
+  - PowerPoint: `create_or_revise_powerpoint`, `read_presentation`, `edit_presentation_slide`, `export_presentation_pdf`
+  - Links & Web: `regenerate_download_link`, `search_web_online`, `browse_web_page`
+- **Persistence & Diagnostics:**
+  - Set `KAAKITHAM_STORE_DIR` to a mounted disk path for restart-safe `.bin`/`.json` download hydration and TTL cleanup.
+  - `deckId` PDF exports normalize stored `deck.slides` before rendering.
+- **PPT Workspace (`v115`–`v117`):** Smart guides, multi-select group drag, rotation (`↻`) + Z-order controls, 8-point resize handles (`Shift` aspect lock), and `Ctrl+Z`/`Ctrl+Y` undo/redo.
