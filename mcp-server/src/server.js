@@ -41,6 +41,61 @@ const RATE_WINDOW_MS = 10 * 60 * 1000;
 const RATE_LIMIT_PER_IP = 60;
 
 const generatedFiles = new Map();
+
+// __kktDiskStore: optional restart-safe download persistence via KAAKITHAM_STORE_DIR
+const STORE_DIR = process.env.KAAKITHAM_STORE_DIR ? path.resolve(process.env.KAAKITHAM_STORE_DIR) : '';
+if (STORE_DIR) {
+  fs.mkdirSync(STORE_DIR, { recursive: true });
+}
+
+function persistDownloadToDisk(entry, buffer) {
+  if (!STORE_DIR || !entry?.fileId) return;
+  const binPath = path.join(STORE_DIR, `${entry.fileId}.bin`);
+  const metaPath = path.join(STORE_DIR, `${entry.fileId}.json`);
+  fs.writeFileSync(binPath, buffer);
+  fs.writeFileSync(metaPath, JSON.stringify({
+    fileId: entry.fileId,
+    fileName: entry.fileName,
+    contentType: entry.contentType,
+    expiresAt: entry.expiresAt,
+    ttlMinutes: entry.ttlMinutes,
+    ttlHours: entry.ttlHours,
+    deckId: entry.deckId ?? null,
+    documentId: entry.documentId ?? null,
+    summary: entry.summary ?? null,
+    sizeBytes: buffer.length
+  }));
+}
+
+function hydrateDownloadsFromDisk(now = Date.now()) {
+  if (!STORE_DIR || !fs.existsSync(STORE_DIR)) return;
+  for (const name of fs.readdirSync(STORE_DIR)) {
+    if (!name.endsWith('.json')) continue;
+    const metaPath = path.join(STORE_DIR, name);
+    const fileId = name.slice(0, -5);
+    const binPath = path.join(STORE_DIR, `${fileId}.bin`);
+    try {
+      const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+      if (!meta.expiresAt || meta.expiresAt <= now || !fs.existsSync(binPath)) {
+        fs.rmSync(metaPath, { force: true });
+        fs.rmSync(binPath, { force: true });
+        continue;
+      }
+      if (!generatedFiles.has(fileId)) {
+        const buffer = fs.readFileSync(binPath);
+        generatedFiles.set(fileId, { ...meta, buffer });
+        storedBytes += buffer.length;
+      }
+    } catch {}
+  }
+}
+
+function removeDownloadFromDisk(fileId) {
+  if (!STORE_DIR || !fileId) return;
+  fs.rmSync(path.join(STORE_DIR, `${fileId}.bin`), { force: true });
+  fs.rmSync(path.join(STORE_DIR, `${fileId}.json`), { force: true });
+}
+
 const storedDecks = new Map();
 const storedWordDocuments = new Map();
 const requestCounts = new Map();
@@ -67,6 +122,7 @@ function cleanExpiredFiles(now = Date.now()) {
     if (file.expiresAt <= now) {
       storedBytes -= file.buffer.length;
       generatedFiles.delete(id);
+      removeDownloadFromDisk(id);
     }
   }
   for (const [deckId, deck] of storedDecks) {
