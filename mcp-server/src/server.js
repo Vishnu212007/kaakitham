@@ -174,6 +174,7 @@ function cleanExpiredFiles(now = Date.now()) {
       storedWordDocuments.delete(documentId);
     }
   }
+  recomputeStoredBytes();
 }
 
 function cleanExpiredRateEntries(now = Date.now()) {
@@ -1594,7 +1595,7 @@ const httpServer = createHttpServer(async (req, res) => {
       res.writeHead(200, {
         'content-type': file.contentType,
         'content-length': file.buffer.length,
-        'content-disposition': `attachment; filename="${file.fileName.replace(/["\\]/g, '_')}"`,
+        'content-disposition': `attachment; filename="${file.fileName.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
         'cache-control': 'private, no-store',
         'x-content-type-options': 'nosniff'
       });
@@ -1703,6 +1704,8 @@ const httpServer = createHttpServer(async (req, res) => {
 });
 
 httpServer.listen(PORT, '0.0.0.0', () => {
+  hydrateDownloadsFromDisk();
+  recomputeStoredBytes();
   console.log(`Kaakitham remote MCP listening on port ${PORT}`);
   console.log(`MCP endpoint: ${PUBLIC_BASE_URL}/mcp (download link TTL: ${DEFAULT_DOWNLOAD_TTL_MINUTES} minutes)`);
   if (!MCP_ACCESS_TOKEN) {
