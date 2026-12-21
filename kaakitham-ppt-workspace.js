@@ -2844,18 +2844,8 @@
         const y = Math.max(0, Math.round(((parseFloat(el.style.top) || 0) / natH) * emuH));
         const cx = Math.max(91440, Math.round(((parseFloat(el.style.width) || el.offsetWidth || 160) / natW) * emuW));
         const cy = Math.max(91440, Math.round(((parseFloat(el.style.height) || el.offsetHeight || 120) / natH) * emuH));
-        const rotMatch = (el.style.transform || "").match(/rotate\((-?\d+(?:\.\d+)?)deg\)/i);
-        const rawKktRot = el.dataset && el.dataset.kktRot !== undefined && el.dataset.kktRot !== "" ? Number.parseFloat(el.dataset.kktRot) : NaN;
-        const legacyRot = typeof getObjRotation === "function" ? Number(getObjRotation(el)) : NaN;
-        const rotDeg = rotMatch
-          ? Number.parseFloat(rotMatch[1])
-          : (el.dataset && el.dataset.kktRot === "0"
-            ? 0
-            : (Number.isFinite(legacyRot) && legacyRot !== 0
-              ? legacyRot
-              : (Number.isFinite(rawKktRot) ? rawKktRot : 0)));
-        const rotUnits = Math.round((((rotDeg % 360) + 360) % 360) * 60000) % 21600000;
-        const rotAttr = rotUnits !== 0 ? ` rot="${rotUnits}"` : "";
+        // PNG is already rasterized with visual transform baked in; keep OOXML rot=0 unless raw vector export is added
+        const rotAttr = "";
 
         const picXml =
           `<p:pic>` +
@@ -3073,9 +3063,9 @@
     }
     if (fill) {
       el.dataset.kktFill = fill;
-      const path = el.querySelector("svg path, svg ellipse, svg rect, svg polygon");
-      if (path) {
-        path.setAttribute("fill", fill);
+      const shapes = el.querySelectorAll("svg path, svg ellipse, svg rect, svg polygon");
+      if (shapes.length) {
+        shapes.forEach((s) => s.setAttribute("fill", fill));
       } else if (el.classList.contains("kkt-ppt-obj-text")) {
         el.style.backgroundColor = fill;
       }
