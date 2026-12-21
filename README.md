@@ -162,3 +162,10 @@ Kaakitham Studio can be packaged as an Android Trusted Web Activity (TWA) app po
   - Set `KAAKITHAM_STORE_DIR` to a mounted disk path for restart-safe `.bin`/`.json` download hydration and TTL cleanup.
   - `deckId` PDF exports normalize stored `deck.slides` before rendering.
 - **PPT Workspace (`v115`–`v117`):** Smart guides, multi-select group drag, rotation (`↻`) + Z-order controls, 8-point resize handles (`Shift` aspect lock), and `Ctrl+Z`/`Ctrl+Y` undo/redo.
+
+
+## Store Diagnostics & Release Notes
+
+- Added `/store-stats` (optional `KAAKITHAM_STATS_TOKEN` via `x-stats-token`) and `recomputeStoredBytes()` for `KAAKITHAM_STORE_DIR`.
+- Sorted layered PPTX objects by `zIndex` and normalized `rotate` angles in `document-builders.js`.
+- Note: `storedDecks` and `storedWordDocuments` remain in-memory unless snapshotted separately.

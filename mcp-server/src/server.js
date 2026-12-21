@@ -42,6 +42,21 @@ const RATE_LIMIT_PER_IP = 60;
 
 const generatedFiles = new Map();
 
+// __kktBacklogAll5: safe fileId, accurate storedBytes recomputation, diagnostics
+function isSafeStoreId(id) {
+  return typeof id === 'string' && /^[A-Za-z0-9_-]{6,128}$/.test(id);
+}
+
+function recomputeStoredBytes() {
+  let total = 0;
+  for (const entry of generatedFiles.values()) {
+    if (entry && Buffer.isBuffer(entry.buffer)) total += entry.buffer.length;
+    else if (entry && typeof entry.sizeBytes === 'number') total += entry.sizeBytes;
+  }
+  storedBytes = total;
+  return storedBytes;
+}
+
 // __kktStoreHardened: safe fileId validation, idempotent hydration & diagnostics
 function isSafeFileId(fileId) {
   return typeof fileId === 'string' && /^[A-Za-z0-9_-]{6,128}$/.test(fileId);
@@ -64,7 +79,6 @@ function getStoreDiagnostics(now = Date.now()) {
     storedWordDocuments: typeof storedWordDocuments !== 'undefined' ? storedWordDocuments.size : 0
   };
 }
-
 
 // __kktDiskStore: optional restart-safe download persistence via KAAKITHAM_STORE_DIR
 const STORE_DIR = process.env.KAAKITHAM_STORE_DIR ? path.resolve(process.env.KAAKITHAM_STORE_DIR) : '';
@@ -116,7 +130,7 @@ function hydrateDownloadsFromDisk(now = Date.now()) {
 }
 
 function removeDownloadFromDisk(fileId) {
-  if (!STORE_DIR || !isSafeFileId(fileId)) return;
+  if (!STORE_DIR || !isSafeStoreId(fileId)) return;
   fs.rmSync(path.join(STORE_DIR, `${fileId}.bin`), { force: true });
   fs.rmSync(path.join(STORE_DIR, `${fileId}.json`), { force: true });
 }
