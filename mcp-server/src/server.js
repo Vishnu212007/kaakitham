@@ -1574,10 +1574,14 @@ const httpServer = createHttpServer(async (req, res) => {
     if (req.method === 'GET' && pathname === '/store-stats') {
       const token = process.env.KAAKITHAM_STATS_TOKEN;
       const provided = req.headers['x-stats-token'];
-      if (token && (typeof provided !== 'string' || provided !== token)) {
-        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ error: 'Forbidden' }));
-        return;
+      if (token) {
+        const expectedBuf = Buffer.from(token, 'utf8');
+        const providedBuf = typeof provided === 'string' ? Buffer.from(provided, 'utf8') : null;
+        if (!providedBuf || providedBuf.length !== expectedBuf.length || !timingSafeEqual(providedBuf, expectedBuf)) {
+          res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ error: 'Forbidden' }));
+          return;
+        }
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(getStoreDiagnostics()));
