@@ -2745,13 +2745,8 @@
     ctx.scale(2, 2);
 
     const op = getObjOpacity(el);
-    const deg = getObjRotation(el);
+    // __kktNoBakedRot: rotation is applied natively via OOXML <a:xfrm rot="..."> (avoids double-rotation & clipping)
     ctx.globalAlpha = op;
-    if (deg !== 0) {
-      ctx.translate(w / 2, h / 2);
-      ctx.rotate((deg * Math.PI) / 180);
-      ctx.translate(-w / 2, -h / 2);
-    }
     const svg = el.querySelector("svg");
     if (svg) {
       const xml = new XMLSerializer().serializeToString(svg);
@@ -2824,8 +2819,16 @@
       const natW = s.natW || state.slideW || 960;
       const natH = s.natH || state.slideH || 540;
 
-      for (let k = 0; k < objs.length; k++) {
-        const el = objs[k];
+      // __kktTransformExport: sort ascending by zIndex so <p:spTree> matches canvas layer order
+      const orderedObjs = Array.from(objs)
+        .map((node, idx) => {
+          const parsedZ = Number.parseInt(node.style.zIndex || '', 10);
+          return { node, idx, z: Number.isFinite(parsedZ) ? parsedZ : 20 + idx };
+        })
+        .sort((a, b) => a.z - b.z || a.idx - b.idx)
+        .map((item) => item.node);
+      for (let k = 0; k < orderedObjs.length; k++) {
+        const el = orderedObjs[k];
         const b64 = await objToPngBase64(el);
         if (!b64) continue;
 
@@ -2841,12 +2844,24 @@
         const y = Math.max(0, Math.round(((parseFloat(el.style.top) || 0) / natH) * emuH));
         const cx = Math.max(91440, Math.round(((parseFloat(el.style.width) || el.offsetWidth || 160) / natW) * emuW));
         const cy = Math.max(91440, Math.round(((parseFloat(el.style.height) || el.offsetHeight || 120) / natH) * emuH));
+        const rotMatch = (el.style.transform || "").match(/rotate\((-?\d+(?:\.\d+)?)deg\)/i);
+        const rawKktRot = el.dataset && el.dataset.kktRot !== undefined && el.dataset.kktRot !== "" ? Number.parseFloat(el.dataset.kktRot) : NaN;
+        const legacyRot = typeof getObjRotation === "function" ? Number(getObjRotation(el)) : NaN;
+        const rotDeg = rotMatch
+          ? Number.parseFloat(rotMatch[1])
+          : (el.dataset && el.dataset.kktRot === "0"
+            ? 0
+            : (Number.isFinite(legacyRot) && legacyRot !== 0
+              ? legacyRot
+              : (Number.isFinite(rawKktRot) ? rawKktRot : 0)));
+        const rotUnits = Math.round((((rotDeg % 360) + 360) % 360) * 60000) % 21600000;
+        const rotAttr = rotUnits !== 0 ? ` rot="${rotUnits}"` : "";
 
         const picXml =
           `<p:pic>` +
           `<p:nvPicPr><p:cNvPr id="${uid}" name="KaakithamShape_${uid}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>` +
           `<p:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>` +
-          `<p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
+          `<p:spPr><a:xfrm${rotAttr}><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
           `</p:pic>`;
 
         slideXml = slideXml.replace("</p:spTree>", `${picXml}</p:spTree>`);
