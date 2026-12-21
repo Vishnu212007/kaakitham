@@ -2,4 +2,6 @@
 $html = Get-Clipboard -Raw
 Set-Content -Path "$repo\scan.html" -Value $html -Encoding UTF8 -NoNewline
 
-git -C $repo status --short
+git -C $repo add scan.html
+git -C $repo commit -m "Optimize scan.html for mobile Smart-Scan and QR poster"
+git -C $repo push origin main
