@@ -1,0 +1,5 @@
+﻿$repo = "C:\Users\Vishn\OneDrive\Desktop\kaakitham"
+$html = Get-Clipboard -Raw
+Set-Content -Path "$repo\scan.html" -Value $html -Encoding UTF8 -NoNewline
+
+git -C $repo status --short
