@@ -1195,6 +1195,10 @@ export async function buildWordPdf({
     doc.switchToPage(range.start + i);
     const pw = doc.page.width;
     const ph = doc.page.height;
+    const prevTopMargin = doc.page.margins.top;
+    const prevBottomMargin = doc.page.margins.bottom;
+    doc.page.margins.top = 0;
+    doc.page.margins.bottom = 0;
 
     if (headerText) {
       const hTxt = stripInlineMd(headerText).trim();
@@ -1228,6 +1232,8 @@ export async function buildWordPdf({
         });
       }
     }
+    doc.page.margins.top = prevTopMargin;
+    doc.page.margins.bottom = prevBottomMargin;
   }
 
   doc.end();
