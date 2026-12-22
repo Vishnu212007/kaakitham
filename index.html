@@ -12997,6 +12997,7 @@
       <div class="ktai-launchers" id="ktai-launchers">
         <span class="ktai-launch-lbl">Bridge:</span>
         <button type="button" class="ktai-ext apply" id="ktai-apply-clip" title="Paste reply/table/JSON from Copilot or Gemini straight onto the active slide">Apply Paste</button>
+        <button type="button" class="ktai-ext" id="ktai-copy-ctx" title="Copy your active document/slide context to paste into Copilot or VS Code">Copy Context</button>
       </div>
 
       <div id="ktai-paste-box">
@@ -13014,17 +13015,17 @@
       <div id="ktai-settings">
         <div class="ktai-fld">Gemini API Key <input class="ktai-in" type="password" id="ktai-gkey" placeholder="AIza..." /></div>
         <div class="ktai-fld">Gemini Model <input class="ktai-in" id="ktai-gmodel" list="ktai-gmodels" />
-          <datalist id="ktai-gmodels"><option value="gemini-3.5-flash-lite"></option><option value="gemini-3.6-flash"></option><option value="gemini-2.5-flash-lite"></option></datalist>
+          <datalist id="ktai-gmodels"><option value="gemini-2.5-flash"></option><option value="gemini-2.5-pro"></option><option value="gemini-2.0-flash"></option></datalist>
         </div>
         <div class="ktai-fld">OpenAI / Ollama Endpoint <input class="ktai-in" id="ktai-ourl" /></div>
         <div class="ktai-srow">
           <div class="ktai-fld" style="flex:1">API Key <input class="ktai-in" type="password" id="ktai-okey" placeholder="sk-..." /></div>
           <div class="ktai-fld" style="width:128px">Model <input class="ktai-in" id="ktai-omodel" list="ktai-omodels" />
-            <datalist id="ktai-omodels"><option value="gpt-6-luna"></option><option value="gpt-6.1-terra"></option><option value="gpt-6.1-sol"></option><option value="llama3.2"></option></datalist>
+            <datalist id="ktai-omodels"><option value="gpt-4o-mini"></option><option value="gpt-4.1-mini"></option><option value="llama3.2"></option></datalist>
           </div>
         </div>
-        <div class="ktai-fld">Kaakitham MCP Server
-          <div class="ktai-srow"><input class="ktai-in" readonly value="${MCP_URL}" /><button type="button" class="ktai-smbtn" id="ktai-copy-mcp">Copy</button></div>
+        <div class="ktai-fld">Kaakitham MCP Server (VS Code / Gemini / Claude)
+          <div class="ktai-srow"><input class="ktai-in" readonly value="${MCP_URL}" /><button type="button" class="ktai-smbtn" id="ktai-copy-mcp">Copy URL</button><button type="button" class="ktai-smbtn pri" id="ktai-copy-vscode-mcp">VS Code JSON</button></div>
         </div>
         <div class="ktai-srow">
           <button type="button" class="ktai-smbtn pri" id="ktai-save-set">Save</button>
@@ -13134,6 +13135,18 @@
       toast('API keys cleared');
     };
     document.getElementById('ktai-copy-mcp').onclick = async () => { try { await navigator.clipboard.writeText(MCP_URL); toast('Copied MCP URL'); } catch {} };
+    document.getElementById('ktai-copy-vscode-mcp').onclick = async () => {
+      const cfgJson = JSON.stringify({ mcpServers: { kaakitham: { type: 'http', url: MCP_URL } } }, null, 2);
+      try { await navigator.clipboard.writeText(cfgJson); toast('Copied VS Code MCP JSON (~/.copilot/mcp-config.json)'); } catch { toast('Copy failed'); }
+    };
+    document.getElementById('ktai-copy-ctx').onclick = async () => {
+      const ctx = getContextText();
+      if (!ctx) return toast('No document text open to copy yet');
+      const promptEl = document.getElementById('ktai-prompt');
+      const draft = (promptEl && promptEl.value.trim()) || 'Help improve this Kaakitham document/slide:';
+      const pack = `${draft}\n\n[Kaakitham ${cfg.ctxScope} context]:\n${ctx}`;
+      try { await navigator.clipboard.writeText(pack); toast('Copied document context — press Ctrl+V in Copilot/VS Code'); } catch { toast('Copy failed'); }
+    };
     document.getElementById('ktai-orig-btn').onclick = () => {
       if (!origBtnRef) origBtnRef = findAiStudioButton();
       if (!origBtnRef) return toast('Original AI Studio handler not found.');
