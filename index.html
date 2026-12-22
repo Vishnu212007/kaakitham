@@ -6234,6 +6234,24 @@
     bar.appendChild(mkGrp('Camera', [cameoBtn]));
 
     // 5. ILLUSTRATIONS
+    const shapesBtn = mkBtn('▭', 'Shapes ▾', 'Insert shape', () => {
+      openMenu(shapesBtn, m => {
+        const list = [
+          ['Rectangle', '<div style="width:140px;height:90px;background:#2563eb;border:2px solid #1e3a8a;border-radius:2px;"></div>'],
+          ['Rounded Rectangle', '<div style="width:140px;height:90px;background:#2563eb;border:2px solid #1e3a8a;border-radius:16px;"></div>'],
+          ['Oval / Circle', '<div style="width:110px;height:110px;background:#0ea5e9;border:2px solid #0369a1;border-radius:50%;"></div>'],
+          ['Triangle', '<svg width="120" height="105" viewBox="0 0 100 90"><polygon points="50,4 96,86 4,86" fill="#10b981" stroke="#065f46" stroke-width="4"/></svg>'],
+          ['Diamond', '<svg width="110" height="110" viewBox="0 0 100 100"><polygon points="50,4 96,50 50,96 4,50" fill="#8b5cf6" stroke="#5b21b6" stroke-width="4"/></svg>'],
+          ['Right Arrow', '<svg width="140" height="80" viewBox="0 0 120 70"><polygon points="4,22 74,22 74,6 116,35 74,64 74,48 4,48" fill="#ea580c" stroke="#9a3412" stroke-width="3"/></svg>'],
+          ['Star', '<svg width="110" height="110" viewBox="0 0 100 100"><polygon points="50,6 62,36 95,38 70,59 78,92 50,74 22,92 30,59 5,38 38,36" fill="#f59e0b" stroke="#b45309" stroke-width="3"/></svg>'],
+          ['Speech Callout', '<svg width="140" height="100" viewBox="0 0 120 90"><path d="M6,6 H114 V62 H54 L28,84 L34,62 H6 Z" fill="#fef3c7" stroke="#d97706" stroke-width="4"/></svg>'],
+          ['Line', '<div style="width:160px;height:4px;background:#0f172a;border-radius:2px;"></div>']
+        ];
+        list.forEach(([label, html]) => {
+          addMi(m, label, () => spawnObj('shape', label, html, { padding: '4px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }));
+        });
+      });
+    });
     const iconBtn = mkBtn('⭐', 'Icons', 'Insert icon', () => {
       openModal('Insert Icon', (body, close) => {
         Object.entries(ICONS).forEach(([cat, arr]) => {
@@ -6280,7 +6298,7 @@
       });
     });
     const chartBtn = mkBtn('📊', 'Chart', 'Canvas chart builder', openChartModal);
-    bar.appendChild(mkGrp('Illustrations', [iconBtn, m3dBtn, saBtn, chartBtn]));
+    bar.appendChild(mkGrp('Illustrations', [shapesBtn, iconBtn, m3dBtn, saBtn, chartBtn]));
 
     // 6. LINKS
     const zoomBtn = mkBtn('🔍', 'Zoom ▾', 'Slide Zoom jump card', () => {
