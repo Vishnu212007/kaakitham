@@ -1,0 +1,106 @@
+/* Kaakitham PPT Layout & Overlay Fix */
+.kkt-txt-drag-hud {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity 0.14s ease !important;
+}
+.kkt-txt-drag-hud.kkt-hud-visible {
+  opacity: 0.96 !important;
+  pointer-events: auto !important;
+}
+.kkt-txt-drag-grip {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  cursor: grab !important;
+}
+
+#kkt-ppt-root {
+  display: flex !important;
+  flex-direction: column !important;
+  max-height: 100vh !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+}
+#kkt-ppt-root > .kkt-ppt-bar {
+  flex: 0 0 auto !important;
+  position: relative !important;
+  z-index: 30 !important;
+}
+#kkt-ppt-root > .kkt-ppt-main {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  display: flex !important;
+}
+#kkt-ppt-root > .kkt-ppt-main > aside {
+  flex: 0 0 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  padding-top: 8px !important;
+  padding-bottom: 56px !important;
+  scroll-padding-top: 8px !important;
+  box-sizing: border-box !important;
+}
+#kkt-ppt-root > .kkt-ppt-main > *:not(aside) {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  min-width: 0 !important;
+  overflow: auto !important;
+  box-sizing: border-box !important;
+}
+#kkt-ppt-root .kkt-ppt-stage {
+  box-sizing: border-box !important;
+  padding: 12px 14px 60px 14px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+}
+
+.ktfix-ai-fab {
+  position: fixed !important;
+  bottom: 8px !important;
+  right: 12px !important;
+  padding: 6px 12px !important;
+  font-size: 12px !important;
+  line-height: 1.2 !important;
+  height: auto !important;
+  min-height: 0 !important;
+  z-index: 9998 !important;
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.35) !important;
+}
+
+.ktfix-ws-pill {
+  bottom: 6px !important;
+  padding: 3px !important;
+  gap: 3px !important;
+  z-index: 9997 !important;
+}
+.ktfix-ws-btn {
+  padding: 4px 10px !important;
+  font-size: 11px !important;
+  line-height: 1.2 !important;
+  min-height: 0 !important;
+  height: auto !important;
+}
+
+#ktfix-fit-btn {
+  position: fixed;
+  bottom: 8px;
+  right: 128px;
+  z-index: 9998;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: rgba(255, 255, 255, 0.96);
+  color: #0f172a;
+  font: 600 11px/1.2 "Segoe UI", system-ui, sans-serif;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+  display: none;
+}
+#ktfix-fit-btn:hover {
+  background: #eff6ff;
+  border-color: #2563eb;
+  color: #1d4ed8;
+}

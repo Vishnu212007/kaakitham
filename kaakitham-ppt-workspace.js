@@ -4038,20 +4038,44 @@
       return (hasBlueBorder || hasBlueBg) && (el.textContent || "").trim().length > 0;
     }
 
+    let hudHideTimer = null;
+    function hideHud() {
+      clearTimeout(hudHideTimer);
+      hudHideTimer = null;
+      hud.classList.remove("kkt-hud-visible");
+      activeBox = null;
+    }
+    function scheduleHideHud(delay = 220) {
+      clearTimeout(hudHideTimer);
+      hudHideTimer = setTimeout(() => {
+        if (!global.__kktDragging) hideHud();
+      }, delay);
+    }
     function positionHud(box) {
       if (!box || !document.body.contains(box)) {
-        hud.classList.remove("kkt-hud-visible");
-        activeBox = null;
+        hideHud();
         return;
       }
       const r = box.getBoundingClientRect();
-      hud.style.top = `${Math.max(6, Math.round(r.top - 22))}px`;
+      if (r.width === 0 || r.height === 0 || r.bottom < 0 || r.top > window.innerHeight) {
+        hideHud();
+        return;
+      }
+      clearTimeout(hudHideTimer);
+      hud.style.top = `${Math.max(6, Math.round(r.top - 24))}px`;
       hud.style.left = `${Math.max(6, Math.round(r.left))}px`;
       hud.classList.add("kkt-hud-visible");
     }
 
+    hud.addEventListener("pointerenter", () => clearTimeout(hudHideTimer));
+    hud.addEventListener("pointerleave", () => { if (!global.__kktDragging) scheduleHideHud(180); });
+
     document.addEventListener("pointerover", (ev) => {
       if (ev.pointerType === "touch" || global.__kktDragging) return;
+      if (ev.target && ev.target.closest && ev.target.closest(".kkt-txt-drag-hud")) {
+        clearTimeout(hudHideTimer);
+        return;
+      }
       const candidate = ev.target && ev.target.closest && ev.target.closest("[contenteditable='true'], textarea, div, p, span");
       if (candidate && isSlideTextBox(candidate)) {
         activeBox = candidate;
@@ -4059,19 +4083,35 @@
       }
     }, { passive: true });
 
+    document.addEventListener("pointerout", (ev) => {
+      if (!activeBox || global.__kktDragging) return;
+      const rel = ev.relatedTarget;
+      if (rel && (activeBox.contains(rel) || (rel.closest && rel.closest(".kkt-txt-drag-hud")))) return;
+      if (ev.target === activeBox || activeBox.contains(ev.target)) {
+        scheduleHideHud(220);
+      }
+    }, { passive: true });
+
     document.addEventListener("pointerdown", (ev) => {
-      if (ev.target.closest(".kkt-txt-drag-hud")) return;
+      if (ev.target && ev.target.closest && ev.target.closest(".kkt-txt-drag-hud")) {
+        clearTimeout(hudHideTimer);
+        return;
+      }
       const candidate = ev.target && ev.target.closest && ev.target.closest("[contenteditable='true'], textarea, div, p, span");
       if (candidate && isSlideTextBox(candidate)) {
         activeBox = candidate;
         positionHud(candidate);
       } else {
-        hud.classList.remove("kkt-hud-visible");
+        hideHud();
       }
     }, true);
 
-    window.addEventListener("scroll", () => { if (activeBox) positionHud(activeBox); }, true);
-    window.addEventListener("resize", () => { if (activeBox) positionHud(activeBox); });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && hud.classList.contains("kkt-hud-visible")) hideHud();
+    });
+
+    window.addEventListener("scroll", () => { if (activeBox && hud.classList.contains("kkt-hud-visible")) positionHud(activeBox); }, true);
+    window.addEventListener("resize", () => { if (activeBox && hud.classList.contains("kkt-hud-visible")) positionHud(activeBox); });
 
     // Smooth GPU translate3d drag from the :: Drag Text grip bar
     grip.addEventListener("pointerdown", (ev) => {
