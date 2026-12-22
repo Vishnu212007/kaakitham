@@ -270,7 +270,7 @@
     panelHost.className = 'msppt-panel-host';
     ribbon.appendChild(panelHost);
 
-    ['Home', 'Insert', 'Design', 'Transitions', 'Animations', 'Slide Show'].forEach((name, index) => {
+    ['Home', 'Insert', 'Design', 'Transitions', 'Animations', 'Slide Show', 'Record', 'Review', 'View'].forEach((name, index) => {
       const key = name.toLowerCase().replace(/\s/g, '-');
       const tab = document.createElement('button');
       tab.type = 'button';
@@ -299,6 +299,9 @@
     buildTransitionsPanel();
     buildAnimationsPanel();
     buildSlideShowPanel();
+    buildRecordPanel();
+    buildReviewPanel();
+    buildViewPanel();
     buildOverlays();
   }
 
@@ -857,6 +860,249 @@
     const hideBtn = button(view, 'Hide Slide', toggleHideCurrentSlide, 'Skip/include current slide in Slide Show');
     hideBtn.id = 'mspptHideSlideBtn';
     button(view, 'Slide Sorter', openSorter);
+  }
+
+  function buildRecordPanel() {
+    const panel = panels.Record;
+    if (!panel) return;
+    const cap = group(panel, 'Capture');
+    button(cap, 'Record Screen', async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+        return notify('Screen recording is not supported in this browser');
+      }
+      try {
+        notify('Select a screen/window to record (stop sharing when done)...');
+        const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+        const rec = new MediaRecorder(stream);
+        const chunks = [];
+        rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+        rec.onstop = () => {
+          stream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
+          const blob = new Blob(chunks, { type: rec.mimeType || 'video/webm' });
+          const url = URL.createObjectURL(blob);
+          const page = currentPage();
+          if (isSlidePage(page)) {
+            if (!Array.isArray(page.boxes)) page.boxes = [];
+            page.boxes.push({
+              id: `msppt-rec-${Date.now().toString(36)}`,
+              kind: 'textbox',
+              left: 180,
+              top: 110,
+              width: 360,
+              height: 220,
+              html: `<video src="${url}" controls style="width:100%;height:100%;border-radius:8px;background:#000;"></video>`,
+              zIndex: 20
+            });
+            commitDocument(true);
+            notify('Screen recording inserted onto slide');
+          }
+        };
+        stream.getVideoTracks()[0].addEventListener('ended', () => { if (rec.state !== 'inactive') rec.stop(); });
+        rec.start();
+      } catch (_) {
+        notify('Screen recording cancelled');
+      }
+    }, 'Record your screen or tab and insert onto the active slide');
+
+    let audioRec = null;
+    let audioStream = null;
+    const audBtn = button(cap, 'Record Audio', async () => {
+      if (audioRec && audioRec.state === 'recording') {
+        audioRec.stop();
+        audBtn.textContent = 'Record Audio';
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        return notify('Microphone recording is unavailable');
+      }
+      try {
+        audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const chunks = [];
+        audioRec = new MediaRecorder(audioStream);
+        audioRec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+        audioRec.onstop = () => {
+          if (audioStream) audioStream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
+          const blob = new Blob(chunks, { type: audioRec.mimeType || 'audio/webm' });
+          const url = URL.createObjectURL(blob);
+          const page = currentPage();
+          if (isSlidePage(page)) {
+            if (!Array.isArray(page.boxes)) page.boxes = [];
+            page.boxes.push({
+              id: `msppt-aud-${Date.now().toString(36)}`,
+              kind: 'textbox',
+              left: 40,
+              top: 440,
+              width: 300,
+              height: 54,
+              html: `<audio src="${url}" controls style="width:100%;"></audio>`,
+              zIndex: 20
+            });
+            commitDocument(true);
+            notify('Voice narration inserted onto slide');
+          }
+        };
+        audioRec.start();
+        audBtn.textContent = 'Stop Audio';
+        notify('Recording audio... click Stop Audio when finished');
+      } catch (_) {
+        notify('Microphone access denied');
+      }
+    }, 'Record microphone narration and attach to current slide');
+
+    button(cap, 'Cameo (Camera)', async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        return notify('Camera unavailable');
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        const card = document.querySelector('#pagesWrapper .doc-page.active-page') || document.querySelector('#pagesWrapper .doc-page.ppt-slide');
+        if (!card) { stream.getTracks().forEach(t => t.stop()); return; }
+        const wrap = document.createElement('div');
+        wrap.className = 'msppt-cameo-live';
+        wrap.style.cssText = 'position:absolute;right:24px;bottom:24px;width:160px;height:160px;border-radius:50%;overflow:hidden;border:3px solid #4f46e5;box-shadow:0 8px 24px rgba(0,0,0,0.28);z-index:25;cursor:pointer;';
+        wrap.title = 'Click to remove Cameo';
+        const vid = document.createElement('video');
+        vid.autoplay = true;
+        vid.muted = true;
+        vid.playsInline = true;
+        vid.style.cssText = 'width:100%;height:100%;object-fit:cover;';
+        vid.srcObject = stream;
+        wrap.appendChild(vid);
+        wrap.onclick = () => {
+          stream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
+          wrap.remove();
+        };
+        card.appendChild(wrap);
+        notify('Live Cameo added (click it to close)');
+      } catch (_) {
+        notify('Camera permission denied');
+      }
+    }, 'Add live circular webcam Cameo overlay');
+
+    const exp = group(panel, 'Save & Export');
+    button(exp, 'Export PPTX', () => {
+      if (typeof window.kaakithamExportPptx === 'function') window.kaakithamExportPptx();
+      else if (typeof exportToPptx === 'function') exportToPptx();
+      else notify('Open Export menu to save .pptx');
+    });
+    button(exp, 'Export PDF', () => {
+      if (typeof exportToPdf === 'function') exportToPdf();
+      else $('exportPdfBtn')?.click();
+    });
+  }
+
+  function buildReviewPanel() {
+    const panel = panels.Review;
+    if (!panel) return;
+    const proof = group(panel, 'Proofing');
+    button(proof, 'Check Slides', () => {
+      const slides = Array.isArray(pages) ? pages.filter(isSlidePage) : [];
+      if (!slides.length) return notify('No slides to check');
+      let words = 0;
+      let issues = 0;
+      slides.forEach(s => {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = s.html || '';
+        const txt = (tmp.innerText || '').trim();
+        const w = txt ? txt.split(/\s+/).length : 0;
+        words += w;
+        if (!txt || /click to add|untitled/i.test(txt)) issues++;
+        if (/\b(\w+)\s+\1\b/i.test(txt)) issues++;
+      });
+      notify(`Checked ${slides.length} slides (${words} words) · ${issues ? issues + ' placeholder/repeat note(s)' : 'Looks clean!'}`);
+    }, 'Check slides for word count, placeholders, and repeated words');
+
+    button(proof, 'Slide Count & Words', () => {
+      const slides = Array.isArray(pages) ? pages.filter(isSlidePage) : [];
+      const words = slides.reduce((sum, s) => {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = s.html || '';
+        const txt = (tmp.innerText || '').trim();
+        return sum + (txt ? txt.split(/\s+/).length : 0);
+      }, 0);
+      notify(`Deck: ${slides.length} slide${slides.length === 1 ? '' : 's'} · ${words} total words`);
+    });
+
+    const comments = group(panel, 'Comments');
+    button(comments, 'New Comment', () => {
+      const page = currentPage();
+      if (!isSlidePage(page)) return notify('Select a slide first');
+      const note = (prompt('Add slide comment:', 'Review this section') || '').trim();
+      if (!note) return;
+      if (!Array.isArray(page.boxes)) page.boxes = [];
+      page.boxes.push({
+        id: `msppt-cmt-${Date.now().toString(36)}`,
+        kind: 'textbox',
+        left: 24,
+        top: 24,
+        width: 210,
+        height: 76,
+        fill: '#fef3c7',
+        border: '#f59e0b',
+        html: `<p style="font-size:12px;color:#78350f;"><strong>Comment:</strong> ${escapeHtml(note)}</p>`,
+        zIndex: 28
+      });
+      commitDocument(true);
+      notify('Comment added to slide');
+    });
+
+    button(comments, 'Speaker Notes', () => {
+      const notesInput = $('mspptNotesInput') || document.querySelector('[data-msppt-notes]');
+      if (notesInput) {
+        notesInput.focus();
+        notesInput.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } else {
+        notify('Speaker notes panel is below the slide');
+      }
+    });
+
+    const cmp = group(panel, 'Compare');
+    button(cmp, 'Compare Decks', () => {
+      if (typeof $('pdfToolsCompare')?.click === 'function') $('pdfToolsCompare').click();
+      else notify('Compare tool is in the Review / PDF bar');
+    });
+  }
+
+  function buildViewPanel() {
+    const panel = panels.View;
+    if (!panel) return;
+    if (!document.getElementById('mspptViewGuidesStyle')) {
+      const st = document.createElement('style');
+      st.id = 'mspptViewGuidesStyle';
+      st.textContent = [
+        'body.msppt-view-grid #pagesWrapper .doc-page.ppt-slide::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:22;background-image:linear-gradient(to right,rgba(79,70,229,0.14) 1px,transparent 1px),linear-gradient(to bottom,rgba(79,70,229,0.14) 1px,transparent 1px);background-size:24px 24px;}',
+        'body.msppt-view-guides #pagesWrapper .doc-page.ppt-slide::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:23;background:linear-gradient(to right,transparent calc(50% - 0.5px),rgba(234,88,12,0.55) 50%,transparent calc(50% + 0.5px)),linear-gradient(to bottom,transparent calc(50% - 0.5px),rgba(234,88,12,0.55) 50%,transparent calc(50% + 0.5px));}'
+      ].join('');
+      document.head.appendChild(st);
+    }
+
+    const views = group(panel, 'Presentation Views');
+    button(views, 'Normal', () => {
+      document.body.classList.remove('msppt-reading-view');
+      if (typeof setViewMode === 'function') setViewMode('editor');
+      notify('Normal view');
+    });
+    button(views, 'Slide Sorter', openSorter);
+    button(views, 'Reading View', startFromCurrent);
+
+    const showGrp = group(panel, 'Show');
+    const gridBtn = button(showGrp, 'Gridlines', () => {
+      const on = document.body.classList.toggle('msppt-view-grid');
+      gridBtn.classList.toggle('active', on);
+    }, 'Toggle 24px alignment gridlines on slides');
+    const guideBtn = button(showGrp, 'Guides', () => {
+      const on = document.body.classList.toggle('msppt-view-guides');
+      guideBtn.classList.toggle('active', on);
+    }, 'Toggle center alignment crosshairs on slides');
+
+    const zoomGrp = group(panel, 'Zoom');
+    button(zoomGrp, 'Fit to Window', () => {
+      if (typeof fitZoomToPage === 'function') fitZoomToPage();
+      else if (typeof fitZoomToStage === 'function') fitZoomToStage();
+    });
+    button(zoomGrp, '100%', () => { if (typeof setZoom === 'function') setZoom(1); });
+    button(zoomGrp, 'Zoom +', () => { if (typeof changeZoom === 'function') changeZoom(0.1); });
+    button(zoomGrp, 'Zoom −', () => { if (typeof changeZoom === 'function') changeZoom(-0.1); });
   }
 
   function applyTheme(theme, allSlides) {
