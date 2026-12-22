@@ -76,9 +76,23 @@
     return ed ? (ed.closest('.page-card,.slide-card,.slide-canvas,.page-wrapper,.page') || ed.parentElement) : null;
   }
 
-  function getSlideKey(card) {
+  let slideIdSeq = 0;
+  function getStableSlideId(card) {
     if (!card) return 'sl_0';
-    return getSlideKey(card);
+    if (!card.dataset.ktSlideId) {
+      card.dataset.ktSlideId = 'sl_' + (++slideIdSeq) + '_' + Math.random().toString(36).slice(2, 6);
+    }
+    return card.dataset.ktSlideId;
+  }
+    function getStableSlideId(card) {
+    if (!card) return 'slide_0';
+    if (!card.dataset.ktSlideId) {
+      const uid = (typeof crypto !== 'undefined' && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : (Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10));
+      card.dataset.ktSlideId = 'slide_' + uid;
+    }
+    return card.dataset.ktSlideId;
   }
   function getSlideIndex(card = getActiveCard()) {
     const eds = Array.from(document.querySelectorAll('.page-editable'));
@@ -102,8 +116,10 @@
       const svg = el.querySelector('svg');
       return {
         id,
+        tag: el.tagName.toLowerCase(),
         cls: el.className || '',
         css: el.style.cssText,
+        inner: svg ? '' : el.innerHTML,
         svg: svg ? svg.innerHTML : '',
         vb: svg ? (svg.getAttribute('viewBox') || '') : ''
       };
@@ -115,7 +131,7 @@
 
   function pushUndo(card) {
     if (!card || isApplying) return;
-    const key = getSlideKey(card);
+    const key = getStableSlideId(card);
     if (!state.undoStacks.has(key)) state.undoStacks.set(key, { list: [], idx: -1 });
     const st = state.undoStacks.get(key);
     const snap = captureCardSnapshot(card);
@@ -140,11 +156,23 @@
       }
       const keepIds = new Set(snap.shapes.map(s => s.id));
       Array.from(card.querySelectorAll(SHAPE_SEL)).forEach(el => {
-        if (!keepIds.has(el.dataset.ktId)) el.remove();
+        if (!keepIds.has(el.dataset.ktId)) {
+          if (el.dataset.ktId) nodeCache.delete(el.dataset.ktId);
+          el.remove();
+        }
       });
       snap.shapes.forEach(s => {
         let el = card.querySelector(`[data-kt-id="${s.id}"]`) || nodeCache.get(s.id);
-        if (!el) return;
+        if (!el) {
+          el = document.createElement(s.tag || 'div');
+          el.dataset.ktId = s.id;
+          if (s.svg) {
+            el.innerHTML = `<svg${s.vb ? ` viewBox="${s.vb}"` : ''}>${s.svg}</svg>`;
+          } else if (s.inner) {
+            el.innerHTML = s.inner;
+          }
+          nodeCache.set(s.id, el);
+        }
         if (el.parentElement !== card) card.appendChild(el);
         el.className = s.cls;
         el.style.cssText = s.css;
@@ -164,7 +192,7 @@
 
   function undo() {
     const card = getActiveCard();
-    const st = state.undoStacks.get(getSlideKey(card));
+    const st = state.undoStacks.get(getStableSlideId(card));
     if (!card || !st || st.idx <= 0) return false;
     st.idx -= 1;
     applySnapshot(card, st.list[st.idx]);
@@ -174,7 +202,7 @@
 
   function redo() {
     const card = getActiveCard();
-    const st = state.undoStacks.get(getSlideKey(card));
+    const st = state.undoStacks.get(getStableSlideId(card));
     if (!card || !st || st.idx >= st.list.length - 1) return false;
     st.idx += 1;
     applySnapshot(card, st.list[st.idx]);
@@ -292,12 +320,39 @@
     });
   }
 
+  async function resolveOrderedSlidePaths(zip) {
+    const presFile = zip.file('ppt/presentation.xml');
+    const relsFile = zip.file('ppt/_rels/presentation.xml.rels');
+    if (presFile && relsFile) {
+      try {
+        const presXml = await presFile.async('string');
+        const relsXml = await relsFile.async('string');
+        const relMap = new Map();
+        const relRe = /<Relationship\b[^>]*\bId="([^"]+)"[^>]*\bTarget="([^"]+)"/gi;
+        let rm;
+        while ((rm = relRe.exec(relsXml)) !== null) {
+          const target = rm[2].replace(/^\/+/, '');
+          relMap.set(rm[1], target.startsWith('ppt/') ? target : 'ppt/' + target);
+        }
+        const ordered = [];
+        const sldRe = /<p:sldId\b[^>]*\br:id="([^"]+)"/gi;
+        let sm;
+        while ((sm = sldRe.exec(presXml)) !== null) {
+          const path = relMap.get(sm[1]);
+          if (path && zip.file(path)) ordered.push(path);
+        }
+        if (ordered.length) return ordered;
+      } catch {}
+    }
+    return Object.keys(zip.files)
+      .filter(p => /^ppt\/slides\/slide\d+\.xml$/i.test(p))
+      .sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
+  }
+
   async function finalizePptxBlob(blob) {
     if (!window.JSZip || !(blob instanceof Blob)) return blob;
     const zip = await window.JSZip.loadAsync(blob);
-    const slides = Object.keys(zip.files)
-      .filter(p => /^ppt\/slides\/slide\d+\.xml$/i.test(p))
-      .sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
+    const slides = await resolveOrderedSlidePaths(zip);
     const morphKeys = collectSlideMorphKeys();
 
     for (let i = 0; i < slides.length; i++) {
@@ -396,7 +451,7 @@
 
   window.__ktCoreAudit = () => {
     const card = getActiveCard();
-    const st = state.undoStacks.get(getSlideKey(card));
+    const st = state.undoStacks.get(getStableSlideId(card));
     return {
       version: 3,
       hasJSZip: !!window.JSZip,

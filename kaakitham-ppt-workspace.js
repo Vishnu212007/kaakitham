@@ -3694,7 +3694,10 @@
       };
 
       const onMove = (m) => {
-        const _inner = box.closest && box.closest(".kkt-ppt-fit-inner"); const _tf = _inner ? getComputedStyle(_inner).transform : "none"; const _sc = (_tf && _tf !== "none") ? (new DOMMatrixReadOnly(_tf).a || 1) : 1; curX = Math.round(baseX + (m.clientX - startX) / _sc);
+        const _inner = target.closest && target.closest(".kkt-ppt-fit-inner");
+        const _tf = _inner ? getComputedStyle(_inner).transform : "none";
+        const _sc = (_tf && _tf !== "none") ? (new DOMMatrixReadOnly(_tf).a || 1) : 1;
+        curX = Math.round(baseX + (m.clientX - startX) / _sc);
         curY = Math.round(baseY + (m.clientY - startY) / _sc);
         if (!rafId) rafId = requestAnimationFrame(flush);
       };
@@ -3835,7 +3838,10 @@
       };
 
       const onMove = (m) => {
-        const _inner = box.closest && box.closest(".kkt-ppt-fit-inner"); const _tf = _inner ? getComputedStyle(_inner).transform : "none"; const _sc = (_tf && _tf !== "none") ? (new DOMMatrixReadOnly(_tf).a || 1) : 1; curX = Math.round(baseX + (m.clientX - startX) / _sc);
+        const _inner = target.closest && target.closest(".kkt-ppt-fit-inner");
+        const _tf = _inner ? getComputedStyle(_inner).transform : "none";
+        const _sc = (_tf && _tf !== "none") ? (new DOMMatrixReadOnly(_tf).a || 1) : 1;
+        curX = Math.round(baseX + (m.clientX - startX) / _sc);
         curY = Math.round(baseY + (m.clientY - startY) / _sc);
         if (!rafId) rafId = requestAnimationFrame(flush);
       };
@@ -3974,7 +3980,10 @@
       };
 
       const onMove = (m) => {
-        const _inner = box.closest && box.closest(".kkt-ppt-fit-inner"); const _tf = _inner ? getComputedStyle(_inner).transform : "none"; const _sc = (_tf && _tf !== "none") ? (new DOMMatrixReadOnly(_tf).a || 1) : 1; curX = Math.round(baseX + (m.clientX - startX) / _sc);
+        const _inner = target.closest && target.closest(".kkt-ppt-fit-inner");
+        const _tf = _inner ? getComputedStyle(_inner).transform : "none";
+        const _sc = (_tf && _tf !== "none") ? (new DOMMatrixReadOnly(_tf).a || 1) : 1;
+        curX = Math.round(baseX + (m.clientX - startX) / _sc);
         curY = Math.round(baseY + (m.clientY - startY) / _sc);
         if (!rafId) rafId = requestAnimationFrame(flush);
       };
@@ -4139,7 +4148,10 @@
       };
 
       const onMove = (m) => {
-        const _inner = box.closest && box.closest(".kkt-ppt-fit-inner"); const _tf = _inner ? getComputedStyle(_inner).transform : "none"; const _sc = (_tf && _tf !== "none") ? (new DOMMatrixReadOnly(_tf).a || 1) : 1; curX = Math.round(baseX + (m.clientX - startX) / _sc);
+        const _inner = target.closest && target.closest(".kkt-ppt-fit-inner");
+        const _tf = _inner ? getComputedStyle(_inner).transform : "none";
+        const _sc = (_tf && _tf !== "none") ? (new DOMMatrixReadOnly(_tf).a || 1) : 1;
+        curX = Math.round(baseX + (m.clientX - startX) / _sc);
         curY = Math.round(baseY + (m.clientY - startY) / _sc);
         if (!rafId) rafId = requestAnimationFrame(flush);
       };
