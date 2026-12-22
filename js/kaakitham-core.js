@@ -437,12 +437,14 @@
       tmp.style.cssText = 'position:absolute;left:10px;top:10px;width:20px;height:20px;';
       card.appendChild(tmp);
       pushUndo(card);
+      const tmpId = tmp.dataset.ktId;
       const okUndo = undo();
-      const removedAfterUndo = !document.body.contains(tmp);
+      const removedAfterUndo = !document.body.contains(tmp) && (!tmpId || !card.querySelector(`[data-kt-id="${tmpId}"]`));
       const okRedo = redo();
-      const restoredAfterRedo = document.body.contains(tmp);
-      undo(); // clean up
-      assert('Shape Undo/Redo round-trip', okUndo && removedAfterUndo && okRedo && restoredAfterRedo);
+      const restoredAfterRedo = !!(tmpId && card.querySelector(`[data-kt-id="${tmpId}"]`));
+      const okClean = undo(); // clean up
+      assert('Shape Undo/Redo round-trip', okUndo && removedAfterUndo && okRedo && restoredAfterRedo && okClean,
+        `undo=${okUndo} removed=${removedAfterUndo} redo=${okRedo} restored=${restoredAfterRedo}`);
     }
 
     assert('Scoped observers active (no docElement storm)', observedCount >= (card ? 1 : 0), `observers=${observedCount}`);
