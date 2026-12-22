@@ -8,7 +8,7 @@
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "display_override": ["tabbed", "window-controls-overlay", "standalone", "minimal-ui"],
   "orientation": "any",
   "theme_color": "#1B244D",
   "background_color": "#F4F6F9",
@@ -130,6 +130,7 @@
   },
   "scope_extensions": [
     {
+      "type": "origin",
       "origin": "https://vishnu212007.github.io"
     }
   ],
