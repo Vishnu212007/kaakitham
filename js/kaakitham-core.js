@@ -131,6 +131,7 @@
 
   function pushUndo(card) {
     if (!card || isApplying) return;
+    if (!cardObservers.has(card)) wireCard(card);
     const key = getStableSlideId(card);
     if (!state.undoStacks.has(key)) state.undoStacks.set(key, { list: [], idx: -1 });
     const st = state.undoStacks.get(key);
@@ -217,7 +218,6 @@
 
   function wireCard(card) {
     if (!card || cardObservers.has(card)) return;
-    pushUndo(card);
     const mo = new MutationObserver(() => {
       if (isApplying || inPointerDrag) return;
       clearTimeout(commitTimer);
@@ -232,6 +232,7 @@
     });
     cardObservers.set(card, mo);
     observedCount++;
+    pushUndo(card);
   }
 
   function wireObservers() {
