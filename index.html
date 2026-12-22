@@ -1725,10 +1725,10 @@
     </div>
 
     <div class="top-actions">
-      <button class="btn btn-icon" id="undoBtn" onclick="undoAction()" title="Undo (Ctrl+Z)" disabled aria-label="Undo">
+      <button class="btn btn-icon" id="undoBtn" onclick="undoAction()" title="Undo (Ctrl+Z)" aria-label="Undo">
         <i data-lucide="undo-2" size="15"></i>
       </button>
-      <button class="btn btn-icon" id="redoBtn" onclick="redoAction()" title="Redo (Ctrl+Y)" disabled aria-label="Redo">
+      <button class="btn btn-icon" id="redoBtn" onclick="redoAction()" title="Redo (Ctrl+Y)" aria-label="Redo">
         <i data-lucide="redo-2" size="15"></i>
       </button>
       <button class="btn btn-sm" onclick="openCommandPalette()" title="Command Palette (Ctrl+K)">
@@ -2589,10 +2589,14 @@
 
     /* =================== UNDO / REDO =================== */
     function isWorkspaceOverlayActive() {
-      const ws = document.getElementById('kkt-ws-root');
-      if (ws && ws.offsetParent !== null) return 'word';
-      const ppt = document.getElementById('kkt-ppt-root');
-      if (ppt && ppt.offsetParent !== null) return 'ppt';
+      const check = id => {
+        const el = document.getElementById(id);
+        if (!el) return false;
+        const cs = getComputedStyle(el);
+        return cs.display !== 'none' && cs.visibility !== 'hidden' && el.getBoundingClientRect().width > 0;
+      };
+      if (check('kkt-ws-root')) return 'word';
+      if (check('kkt-ppt-root')) return 'ppt';
       return null;
     }
 
@@ -2601,9 +2605,14 @@
       const undoBtn = document.getElementById('undoBtn');
       const redoBtn = document.getElementById('redoBtn');
       if (!undoBtn || !redoBtn) return;
-      if (overlay) {
+      const alwaysActive = !!overlay || (typeof viewMode !== 'undefined' && viewMode === 'editor');
+      if (alwaysActive) {
         undoBtn.disabled = false;
         redoBtn.disabled = false;
+        undoBtn.style.opacity = '1';
+        redoBtn.style.opacity = '1';
+        undoBtn.style.cursor = 'pointer';
+        redoBtn.style.cursor = 'pointer';
         return;
       }
       undoBtn.disabled = undoStack.length <= 1;
@@ -11314,7 +11323,7 @@
   const STORE_KEY = 'kaakitham_ppt_slideshow_v1';
   const TR_KEY    = 'kaakitham_ppt_transitions_v1';
 
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&','<':'<','>':'>','"':'"',"'":'''}[c]));
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
   const isVis = el => {
     if (!el || !document.body.contains(el)) return false;
