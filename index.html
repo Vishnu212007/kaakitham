@@ -5094,8 +5094,14 @@
 
     function autoFitOnNarrowViewport() {
       const stage = document.getElementById('middleStage');
+      if (!stage) return;
+      const active = pages[activePageIndex] || pages[0];
+      if (active && active.isSlide) {
+        fitZoomToPage();
+        return;
+      }
       const targetWidth = getMaxPageWidth();
-      if (stage && stage.clientWidth - 48 < targetWidth) {
+      if (stage.clientWidth - 48 < targetWidth) {
         fitZoomToStage();
       } else if (zoom < 1) {
         setZoom(1);

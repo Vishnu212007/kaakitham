@@ -4028,7 +4028,8 @@
       if (!el.closest("#kkt-ppt-root, .kkt-ppt-slide, .doc-page.ppt-slide")) return false;
       if (el.closest("header, nav, .kkt-ppt-float-bar, .kkt-ppt-thumb, .kkt-img-drag-hud, .kkt-txt-drag-hud, button, select")) return false;
       const r = el.getBoundingClientRect();
-      if (r.width < 30 || r.height < 18 || r.width > window.innerWidth * 0.92) return false;
+      if (r.width < 30 || r.height < 18 || r.width > 900 || r.height > 480) return false;
+      if (el.tagName === "IMG" || el.querySelector("img, video, svg")) return false;
       if (el.isContentEditable || el.getAttribute("contenteditable") === "true" || el.tagName === "TEXTAREA") return true;
       const cs = getComputedStyle(el);
       const hasBlueBorder = /rgb\(\s*(?:0|2|14|37|56|59|96),\s*(?:[6-9]\d|1\d\d|2\d\d),\s*(?:1[8-9]\d|2\d\d)\s*\)/.test(cs.borderColor)
