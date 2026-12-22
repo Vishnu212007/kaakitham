@@ -12138,16 +12138,22 @@
     useContext: true,
     autoApply: true,
     ctxScope: 'slide',
-    dockPush: false,
+    dockPush: window.innerWidth >= 1024,
     geminiKey: '',
-    geminiModel: 'gemini-3.5-flash-lite',
+    geminiModel: 'gemini-2.5-flash',
     openaiUrl: 'https://api.openai.com/v1/chat/completions',
     openaiKey: '',
-    openaiModel: 'gpt-6-luna'
+    openaiModel: 'gpt-4o-mini'
   });
 
   let cfg = defaults();
-  try { cfg = Object.assign(defaults(), JSON.parse(localStorage.getItem(STORE_KEY) || '{}')); } catch {}
+  try {
+    cfg = Object.assign(defaults(), JSON.parse(localStorage.getItem(STORE_KEY) || '{}'));
+    // Heal any previously saved corrupted Markdown URLs or non-existent placeholder model IDs
+    if (!cfg.openaiUrl || cfg.openaiUrl.includes('[')) cfg.openaiUrl = 'https://api.openai.com/v1/chat/completions';
+    if (!cfg.geminiModel || cfg.geminiModel === 'gemini-3.5-flash-lite') cfg.geminiModel = 'gemini-2.5-flash';
+    if (!cfg.openaiModel || cfg.openaiModel === 'gpt-6-luna') cfg.openaiModel = 'gpt-4o-mini';
+  } catch {}
   const saveCfg = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(cfg)); } catch {} };
 
   let history = [];
@@ -12182,8 +12188,9 @@
 
   function getActiveEditable() {
     if (lastEditable && isVis(lastEditable)) return lastEditable;
-    return Array.from(document.querySelectorAll('.page-card.active .page-editable, .slide.active .page-editable, .page.active .page-editable, .page-editable')).find(isVis)
-      || document.querySelector('.page-editable');
+    return Array.from(document.querySelectorAll(
+      '#kkt-ws-root [contenteditable="true"], #kkt-ppt-root [contenteditable="true"], .page-card.active .page-editable, .slide.active .page-editable, .page.active .page-editable, .page-editable'
+    )).find(isVis) || document.querySelector('.page-editable');
   }
   function getActiveCard() {
     const ed = getActiveEditable();
@@ -12204,7 +12211,8 @@
       return (s || (lastRange ? lastRange.toString().trim() : '')).slice(0, 6000);
     }
     if (cfg.ctxScope === 'all') {
-      return Array.from(document.querySelectorAll('.page-editable'))
+      const nodes = Array.from(document.querySelectorAll('#kkt-ws-root [contenteditable="true"], #kkt-ppt-root [contenteditable="true"], .page-editable')).filter(isVis);
+      return (nodes.length ? nodes : Array.from(document.querySelectorAll('.page-editable')))
         .map((e, i) => `--- Slide/Page ${i + 1} ---\n${norm(e.innerText || e.textContent)}`)
         .join('\n\n').slice(0, 14000);
     }
@@ -12806,12 +12814,12 @@
   async function runGemini(prompt, ctx) {
     const key = (cfg.geminiKey || '').trim();
     if (!key) throw new Error('Enter your Gemini API key in Set (settings).');
-    const model = (cfg.geminiModel || 'gemini-3.5-flash-lite').trim();
+    const model = (cfg.geminiModel || 'gemini-2.5-flash').trim();
     const contents = history.slice(-6).map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.text }] }));
     const fullUser = ctx ? `${prompt}\n\n[Kaakitham ${cfg.ctxScope} context]:\n${ctx}` : prompt;
     if (contents.length && contents[contents.length - 1].role === 'user') contents[contents.length - 1] = { role: 'user', parts: [{ text: fullUser }] };
     else contents.push({ role: 'user', parts: [{ text: fullUser }] });
-    const res = await fetch(`[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){encodeURIComponent(model)}:generateContent`, {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-goog-api-key': key },
       body: JSON.stringify({ system_instruction: { parts: [{ text: ACTION_SYSTEM_RULES }] }, contents })
     });
@@ -12830,7 +12838,7 @@
     messages.push({ role: 'user', content: ctx ? `${prompt}\n\n[Kaakitham ${cfg.ctxScope} context]:\n${ctx}` : prompt });
     const headers = { 'Content-Type': 'application/json' };
     if (key) headers['Authorization'] = `Bearer ${key}`;
-    const res = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify({ model: (cfg.openaiModel || 'gpt-6-luna').trim(), messages }) });
+    const res = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify({ model: (cfg.openaiModel || 'gpt-4o-mini').trim(), messages }) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(String(data.error?.message || data.error || `HTTP ${res.status}`));
     return String(data.choices?.[0]?.message?.content || 'No content returned.').trim();
@@ -13100,10 +13108,10 @@
     dockBtn.onclick = () => { cfg.dockPush = !cfg.dockPush; dockBtn.classList.toggle('on', cfg.dockPush); saveCfg(); applyDockPush(); };
 
     document.getElementById('ktai-gkey').value = cfg.geminiKey || '';
-    document.getElementById('ktai-gmodel').value = cfg.geminiModel || 'gemini-3.5-flash-lite';
-    document.getElementById('ktai-ourl').value = cfg.openaiUrl || '[https://api.openai.com/v1/chat/completions](https://api.openai.com/v1/chat/completions)';
+    document.getElementById('ktai-gmodel').value = cfg.geminiModel || 'gemini-2.5-flash';
+    document.getElementById('ktai-ourl').value = cfg.openaiUrl || 'https://api.openai.com/v1/chat/completions';
     document.getElementById('ktai-okey').value = cfg.openaiKey || '';
-    document.getElementById('ktai-omodel').value = cfg.openaiModel || 'gpt-6-luna';
+    document.getElementById('ktai-omodel').value = cfg.openaiModel || 'gpt-4o-mini';
 
     document.getElementById('ktai-set-btn').onclick = () => document.getElementById('ktai-settings').classList.toggle('open');
     document.getElementById('ktai-close-btn').onclick = () => toggleDrawer(false);
@@ -13114,10 +13122,10 @@
     };
     document.getElementById('ktai-save-set').onclick = () => {
       cfg.geminiKey = document.getElementById('ktai-gkey').value.trim();
-      cfg.geminiModel = document.getElementById('ktai-gmodel').value.trim() || 'gemini-3.5-flash-lite';
-      cfg.openaiUrl = document.getElementById('ktai-ourl').value.trim() || '[https://api.openai.com/v1/chat/completions](https://api.openai.com/v1/chat/completions)';
+      cfg.geminiModel = document.getElementById('ktai-gmodel').value.trim() || 'gemini-2.5-flash';
+      cfg.openaiUrl = document.getElementById('ktai-ourl').value.trim() || 'https://api.openai.com/v1/chat/completions';
       cfg.openaiKey = document.getElementById('ktai-okey').value.trim();
-      cfg.openaiModel = document.getElementById('ktai-omodel').value.trim() || 'gpt-6-luna';
+      cfg.openaiModel = document.getElementById('ktai-omodel').value.trim() || 'gpt-4o-mini';
       saveCfg(); document.getElementById('ktai-settings').classList.remove('open'); toast('Settings saved');
     };
     document.getElementById('ktai-clear-keys').onclick = () => {
