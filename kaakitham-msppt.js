@@ -1215,7 +1215,9 @@
     const cx = x + w / 2;
     const cy = y + h / 2;
     switch (type) {
-      case 'circle': {
+      case 'circle':
+      case 'oval':
+      case 'ellipse': {
         const rx = w / 2;
         const ry = h / 2;
         return `M ${cx} ${y} A ${rx} ${ry} 0 1 0 ${cx} ${b} A ${rx} ${ry} 0 1 0 ${cx} ${y} Z`;
@@ -1226,6 +1228,8 @@
         return `M ${x} ${b} A ${rx} ${ry} 0 0 1 ${r} ${b} Z`;
       }
       case 'rounded-card':
+      case 'roundrect':
+      case 'rounded-rect':
       case 'callout': {
         const rad = Math.min(18, w * 0.16, h * 0.2);
         return `M ${x + rad} ${y} H ${r - rad} Q ${r} ${y} ${r} ${y + rad} V ${b - rad} Q ${r} ${b} ${r - rad} ${b} H ${x + rad} Q ${x} ${b} ${x} ${b - rad} V ${y + rad} Q ${x} ${y} ${x + rad} ${y} Z`;
@@ -1256,7 +1260,23 @@
         return `M ${t1} ${y} H ${t2} V ${v1} H ${r} V ${v2} H ${t2} V ${b} H ${t1} V ${v2} H ${x} V ${v1} H ${t1} Z`;
       }
       case 'arrow-right':
+      case 'rarrow':
         return `M ${x} ${y + h * 0.2} H ${x + w * 0.68} V ${y} L ${r} ${cy} L ${x + w * 0.68} ${b} V ${y + h * 0.8} H ${x} Z`;
+      case 'arrow-left':
+      case 'larrow':
+        return `M ${r} ${y + h * 0.2} H ${x + w * 0.32} V ${y} L ${x} ${cy} L ${x + w * 0.32} ${b} V ${y + h * 0.8} H ${r} Z`;
+      case 'arrow-down':
+      case 'darrow':
+        return `M ${x + w * 0.2} ${y} H ${x + w * 0.8} V ${y + h * 0.62} H ${r} L ${cx} ${b} L ${x} ${y + h * 0.62} H ${x + w * 0.2} Z`;
+      case 'arrow-up':
+      case 'uarrow':
+        return `M ${x + w * 0.2} ${b} H ${x + w * 0.8} V ${y + h * 0.38} H ${r} L ${cx} ${y} L ${x} ${y + h * 0.38} H ${x + w * 0.2} Z`;
+      case 'chevron':
+        return `M ${x} ${y} H ${x + w * 0.72} L ${r} ${cy} L ${x + w * 0.72} ${b} H ${x} L ${x + w * 0.28} ${cy} Z`;
+      case 'parallelogram':
+        return `M ${x + w * 0.2} ${y} H ${r} L ${x + w * 0.8} ${b} H ${x} Z`;
+      case 'trapezoid':
+        return `M ${x + w * 0.18} ${y} H ${x + w * 0.82} L ${r} ${b} H ${x} Z`;
       default:
         return `M ${x} ${y} H ${r} V ${b} H ${x} Z`;
     }
@@ -1356,7 +1376,159 @@
     notify(`${selectedBoxes.length} shapes selected — pick Union, Combine, Fragment, Intersect, or Subtract`);
   }
 
-  function mergeSelectedShapes(op) {
+  function drawBoxMaskToCanvas(box, minX, minY, spanW, spanH, scale) {
+    const c = document.createElement('canvas');
+    c.width = Math.max(2, Math.round(spanW * scale));
+    c.height = Math.max(2, Math.round(spanH * scale));
+    const ctx = c.getContext('2d');
+    const bx = (Number(box.left) || 0) - minX;
+    const by = (Number(box.top) || 0) - minY;
+    const bw = Math.max(24, Number(box.width) || 160);
+    const bh = Math.max(20, Number(box.height) || 100);
+
+    // If box is already a merged raster shape, draw its exact silhouette (supports chained merges!)
+    if (box.shapeType === 'merged' && box.maskDataUrl) {
+      return new Promise(resolve => {
+        const img = new Image();
+        img.onload = () => {
+          ctx.drawImage(img, bx * scale, by * scale, bw * scale, bh * scale);
+          resolve(c);
+        };
+        img.onerror = () => resolve(c);
+        img.src = box.maskDataUrl;
+      });
+    }
+
+    // Standard vector shape (or legacy merged box with rawPaths)
+    ctx.save();
+    ctx.scale(scale, scale);
+    ctx.fillStyle = '#000000';
+    const items = resolveBoxRelPaths(box, minX, minY);
+    items.forEach(item => {
+      ctx.save();
+      if (item.tx || item.ty) ctx.translate(item.tx, item.ty);
+      if (item.sx !== 1 || item.sy !== 1) ctx.scale(item.sx, item.sy);
+      try {
+        const p2d = new Path2D(item.d);
+        ctx.fill(p2d, 'evenodd');
+      } catch (_) {}
+      ctx.restore();
+    });
+    ctx.restore();
+    return Promise.resolve(c);
+  }
+
+  function trimMaskBounds(canvas) {
+    const w = canvas.width;
+    const h = canvas.height;
+    const data = canvas.getContext('2d').getImageData(0, 0, w, h).data;
+    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let y = 0; y < h; y++) {
+      const row = y * w * 4;
+      for (let x = 0; x < w; x++) {
+        if (data[row + x * 4 + 3] > 16) {
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+      }
+    }
+    if (x1 < x0 || y1 < y0) return null;
+    return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+  }
+
+  function composeStyledShapeCanvas(maskCanvas, fill, border, scale) {
+    const bounds = trimMaskBounds(maskCanvas);
+    if (!bounds) return null;
+    const pad = Math.ceil(3 * scale);
+    const outW = bounds.w + pad * 2;
+    const outH = bounds.h + pad * 2;
+
+    // Crop tight mask silhouette for chained merges
+    const croppedMask = document.createElement('canvas');
+    croppedMask.width = outW;
+    croppedMask.height = outH;
+    croppedMask.getContext('2d').drawImage(maskCanvas, bounds.x, bounds.y, bounds.w, bounds.h, pad, pad, bounds.w, bounds.h);
+
+    // Build filled layer
+    const fillLayer = document.createElement('canvas');
+    fillLayer.width = outW;
+    fillLayer.height = outH;
+    const fCtx = fillLayer.getContext('2d');
+    fCtx.drawImage(croppedMask, 0, 0);
+    fCtx.globalCompositeOperation = 'source-in';
+    fCtx.fillStyle = fill;
+    fCtx.fillRect(0, 0, outW, outH);
+
+    // Build crisp outer border layer using 8-direction alpha dilation
+    const borderLayer = document.createElement('canvas');
+    borderLayer.width = outW;
+    borderLayer.height = outH;
+    const bCtx = borderLayer.getContext('2d');
+    const bw = Math.max(1, Math.round(2 * scale));
+    const dirs = [
+      [-bw, 0], [bw, 0], [0, -bw], [0, bw],
+      [-bw, -bw], [bw, -bw], [-bw, bw], [bw, bw]
+    ];
+    dirs.forEach(([dx, dy]) => bCtx.drawImage(croppedMask, dx, dy));
+    bCtx.globalCompositeOperation = 'source-in';
+    bCtx.fillStyle = border;
+    bCtx.fillRect(0, 0, outW, outH);
+
+    const finalCanvas = document.createElement('canvas');
+    finalCanvas.width = outW;
+    finalCanvas.height = outH;
+    const outCtx = finalCanvas.getContext('2d');
+    outCtx.drawImage(borderLayer, 0, 0);
+    outCtx.drawImage(fillLayer, 0, 0);
+
+    const dataUrl = finalCanvas.toDataURL('image/png');
+    const maskDataUrl = croppedMask.toDataURL('image/png');
+    const cssW = Math.max(16, Math.round(outW / scale));
+    const cssH = Math.max(16, Math.round(outH / scale));
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${cssW} ${cssH}" width="100%" height="100%" preserveAspectRatio="none">` +
+      `<image href="${dataUrl}" x="0" y="0" width="${cssW}" height="${cssH}" preserveAspectRatio="none"/>` +
+      `</svg>`;
+    return {
+      svg,
+      maskDataUrl,
+      leftOffset: (bounds.x - pad) / scale,
+      topOffset: (bounds.y - pad) / scale,
+      width: cssW,
+      height: cssH
+    };
+  }
+
+  function applyCanvasOp(op, masks) {
+    const w = masks[0].width;
+    const h = masks[0].height;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    if (op === 'union') {
+      ctx.globalCompositeOperation = 'source-over';
+      masks.forEach(m => ctx.drawImage(m, 0, 0));
+    } else if (op === 'combine') {
+      ctx.drawImage(masks[0], 0, 0);
+      ctx.globalCompositeOperation = 'xor';
+      masks.slice(1).forEach(m => ctx.drawImage(m, 0, 0));
+    } else if (op === 'intersect') {
+      ctx.drawImage(masks[0], 0, 0);
+      ctx.globalCompositeOperation = 'destination-in';
+      masks.slice(1).forEach(m => ctx.drawImage(m, 0, 0));
+    } else {
+      /* subtract: A minus union(B, C, ...) */
+      ctx.drawImage(masks[0], 0, 0);
+      ctx.globalCompositeOperation = 'destination-out';
+      masks.slice(1).forEach(m => ctx.drawImage(m, 0, 0));
+    }
+    return c;
+  }
+
+  async function mergeSelectedShapes(op) {
     const page = currentPage();
     if (!isSlidePage(page) || !Array.isArray(page.boxes)) return notify('Select a slide first');
     const targets = selectedBoxes.filter(item => item && item.boxData && item.boxData.kind === 'shape' && item.boxData.shapeType !== 'divider');
@@ -1370,61 +1542,72 @@
     const maxY = Math.max(...boxes.map(b => (Number(b.top) || 0) + (Number(b.height) || 100)));
     const spanW = Math.max(48, Math.round(maxX - minX));
     const spanH = Math.max(32, Math.round(maxY - minY));
+    const scale = 2;
 
     const first = boxes[0];
     const fill = safeColor(first.fill, '#eef2ff');
     const border = safeColor(first.border, '#4f46e5');
-    const itemsA = resolveBoxRelPaths(first, minX, minY);
-    const itemsB = boxes.slice(1).flatMap(b => resolveBoxRelPaths(b, minX, minY));
-    const uidBase = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const masks = await Promise.all(boxes.map(b => drawBoxMaskToCanvas(b, minX, minY, spanW, spanH, scale)));
 
-    const makeMergedBox = (svg, rawPaths, labelText, offset) => ({
+    const makeMergedBox = (composed, labelText, zIdx, fillClr, borderClr, extraOffset = 0) => ({
       id: `msppt-merged-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
       kind: 'shape',
       shapeType: 'merged',
       mergeOp: op,
-      mergedSvg: svg,
-      rawPaths,
-      origW: spanW,
-      origH: spanH,
-      left: minX + offset,
-      top: minY + offset,
-      width: spanW,
-      height: spanH,
-      fill,
-      border,
+      mergedSvg: composed.svg,
+      maskDataUrl: composed.maskDataUrl,
+      origW: composed.width,
+      origH: composed.height,
+      left: Math.round(minX + composed.leftOffset + extraOffset),
+      top: Math.round(minY + composed.topOffset + extraOffset),
+      width: composed.width,
+      height: composed.height,
+      fill: fillClr,
+      border: borderClr,
       textColor: first.textColor || '#0f172a',
       html: labelText ? `<p>${escapeHtml(labelText)}</p>` : '',
-      zIndex: Math.max(...boxes.map(b => Number(b.zIndex) || 16))
+      zIndex: zIdx
     });
+
+    const baseZ = Math.max(...boxes.map(b => Number(b.zIndex) || 16));
+    const created = [];
+
+    if (op === 'fragment') {
+      const mA = applyCanvasOp('subtract', masks);
+      const mBoth = applyCanvasOp('intersect', masks.slice(0, 2));
+      const mB = applyCanvasOp('subtract', [masks[1], masks[0]]);
+      const cA = composeStyledShapeCanvas(mA, fill, border, scale);
+      const cBoth = composeStyledShapeCanvas(mBoth, '#ddd6fe', border, scale);
+      const cB = composeStyledShapeCanvas(mB, safeColor(boxes[1]?.fill, '#e0f2fe'), safeColor(boxes[1]?.border, '#0284c7'), scale);
+      if (cA) created.push(makeMergedBox(cA, '', baseZ, fill, border, 0));
+      if (cBoth) created.push(makeMergedBox(cBoth, '', baseZ + 1, '#ddd6fe', border, 4));
+      if (cB) created.push(makeMergedBox(cB, '', baseZ + 2, safeColor(boxes[1]?.fill, '#e0f2fe'), safeColor(boxes[1]?.border, '#0284c7'), 8));
+    } else {
+      const resultMask = applyCanvasOp(op, masks);
+      const composed = composeStyledShapeCanvas(resultMask, fill, border, scale);
+      if (!composed) {
+        return notify(op === 'intersect'
+          ? 'Selected shapes do not overlap — move them together and try Intersect again'
+          : 'Merge result is empty (shapes completely cancelled out)');
+      }
+      created.push(makeMergedBox(composed, boxTextContent(first.html), baseZ, fill, border, 0));
+    }
+
+    if (!created.length) {
+      return notify('No overlapping region found to merge');
+    }
 
     boxes.forEach(b => {
       const idx = page.boxes.indexOf(b);
       if (idx >= 0) page.boxes.splice(idx, 1);
     });
-
-    const created = [];
-    if (op === 'fragment') {
-      const svgAOnly = buildBooleanMergedSvg('subtract', itemsA, itemsB, spanW, spanH, fill, border, `${uidBase}-a`);
-      const svgBoth = buildBooleanMergedSvg('intersect', itemsA, itemsB, spanW, spanH, '#ddd6fe', border, `${uidBase}-i`);
-      const svgBOnly = buildBooleanMergedSvg('subtract', itemsB, itemsA, spanW, spanH, safeColor(boxes[1]?.fill, '#e0f2fe'), safeColor(boxes[1]?.border, '#0284c7'), `${uidBase}-b`);
-      created.push(
-        makeMergedBox(svgAOnly, itemsA, '', 0),
-        makeMergedBox(svgBoth, itemsA, '', 8),
-        makeMergedBox(svgBOnly, itemsB, '', 16)
-      );
-    } else {
-      const svg = buildBooleanMergedSvg(op, itemsA, itemsB, spanW, spanH, fill, border, uidBase);
-      created.push(makeMergedBox(svg, [...itemsA, ...itemsB], boxTextContent(first.html), 0));
-    }
-
     created.forEach(c => page.boxes.push(c));
     selectedBoxes = [];
     selectedObject = null;
     if (mergePopover) mergePopover.hidden = true;
     commitDocument(true);
     if (created[0]) selectBoxById(created[0].id);
-    notify(`Merged shapes (${op})`);
+    notify(`Merged ${boxes.length} shapes (${op})`);
   }
 
   function boxTextContent(html) {
