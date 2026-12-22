@@ -490,9 +490,11 @@
     const fileUrlRaw = (($('ktQrGenFileUrl') && $('ktQrGenFileUrl').value) || '').trim();
     const useCur = !!($('ktQrGenUseCurrent') && $('ktQrGenUseCurrent').checked);
 
-    const baseAppUrl = location.protocol.startsWith('http')
+    const PUBLIC_BASE_URL = 'https://vishnu212007.github.io/kaakitham/index.html';
+    const isLocalHost = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/i.test(location.hostname || '');
+    const baseAppUrl = (location.protocol.startsWith('http') && !isLocalHost)
       ? new URL('./index.html', location.href)
-      : new URL('https://vishnu212007.github.io/kaakitham/index.html');
+      : new URL(PUBLIC_BASE_URL);
 
     if (qrGenSourceMode === 'browse' && qrSelectedFile) {
       const validFile = safeHttpUrl(fileUrlRaw);

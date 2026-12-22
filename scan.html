@@ -1,1 +1,521 @@
-﻿<!-- Paste the HTML above between @' and '@ -->
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#1d4ed8" />
+  <title>Kaakitham Smart-Scan</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <style>
+    :root {
+      --bg: #0b1220;
+      --panel: #111827;
+      --ink: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --brand: #1d4ed8;
+      --border: #1e293b;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      min-height: 100dvh;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #172554, var(--bg) 60%);
+      color: var(--ink);
+    }
+    body {
+      padding: calc(12px + var(--safe-top)) 14px calc(108px + var(--safe-bottom));
+    }
+    .wrap {
+      max-width: 480px;
+      margin: 0 auto;
+      display: grid;
+      gap: 14px;
+    }
+    .tabs {
+      position: sticky;
+      top: calc(8px + var(--safe-top));
+      z-index: 20;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      padding: 4px;
+      border-radius: 14px;
+      background: rgba(15, 23, 42, 0.92);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+    }
+    .tab {
+      min-height: 44px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .tab[aria-selected="true"] {
+      background: var(--brand);
+      color: #ffffff;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 18px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+    }
+    .top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .brand { font-weight: 800; letter-spacing: 0.08em; font-size: 13px; }
+    .badge {
+      font-size: 12px;
+      font-weight: 700;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      white-space: nowrap;
+    }
+    h1, h2 { margin: 0 0 6px; font-size: 22px; line-height: 1.2; overflow-wrap: anywhere; }
+    .sub { margin: 0 0 14px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+    .meta {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      margin-bottom: 14px;
+      font-size: 13px;
+      color: var(--muted);
+      overflow-wrap: anywhere;
+    }
+    .meta strong { color: var(--ink); }
+    .stack, form { display: grid; gap: 10px; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    label { font-size: 12px; color: var(--muted); display: grid; gap: 5px; }
+    input, select, a.btn, button.btn {
+      width: 100%;
+      min-height: 48px;
+      border-radius: 13px;
+      font-size: 15px;
+      font-family: inherit;
+    }
+    input, select {
+      padding: 11px 13px;
+      border: 1px solid #334155;
+      background: #0b1220;
+      color: var(--ink);
+    }
+    a.btn, button.btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 14px;
+      border: 0;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .btn-primary { background: var(--accent); color: #05131e; }
+    .btn-msg { background: var(--ok); color: #052010; }
+    .btn-ghost {
+      background: #0b1220;
+      color: var(--ink);
+      border: 1px solid var(--border);
+    }
+    .status {
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--muted);
+      min-height: 18px;
+      overflow-wrap: anywhere;
+    }
+    .poster {
+      margin-top: 14px;
+      background: #ffffff;
+      color: #0f172a;
+      border-radius: 20px;
+      overflow: hidden;
+      text-align: center;
+    }
+    .poster-hdr {
+      background: var(--brand);
+      color: #ffffff;
+      padding: 13px 16px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .poster-body { padding: 18px 14px 20px; }
+    .qr-wrap {
+      width: min(100%, 240px);
+      aspect-ratio: 1 / 1;
+      margin: 0 auto;
+      display: grid;
+      place-items: center;
+      padding: 10px;
+      border: 2px solid #e2e8f0;
+      border-radius: 16px;
+      background: #ffffff;
+    }
+    #qrCanvas { max-width: 100%; max-height: 100%; }
+    .word-tag { margin-top: 12px; font-size: 20px; font-weight: 800; overflow-wrap: anywhere; }
+    .hint { margin-top: 4px; font-size: 12px; color: #475569; }
+    .url-out { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+    .dock {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 20;
+      padding: 10px 14px calc(10px + var(--safe-bottom));
+      background: rgba(11, 18, 32, 0.94);
+      backdrop-filter: blur(12px);
+      border-top: 1px solid var(--border);
+    }
+    .dock-inner {
+      max-width: 480px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav class="tabs" role="tablist" aria-label="Smart-Scan views">
+      <button class="tab" id="tabScan" role="tab" aria-selected="true" type="button">Scan Action</button>
+      <button class="tab" id="tabCard" role="tab" aria-selected="false" type="button">QR Poster</button>
+    </nav>
+
+    <main class="card" id="scanView">
+      <div class="top">
+        <span class="brand">KAAKITHAM</span>
+        <span class="badge" id="modeBadge">Smart QR</span>
+      </div>
+      <h1 id="wordTitle">Document</h1>
+      <p class="sub" id="msgPreview">Open the document in Kaakitham Studio or send a prefilled message.</p>
+      <div class="meta">
+        <div><strong>Type:</strong> <span id="typeLabel">WORD</span></div>
+        <div style="margin-top:6px;"><strong>Target:</strong> <span id="openLabel">Kaakitham App</span></div>
+        <div style="margin-top:6px;"><strong>Recipient:</strong> <span id="toLabel">Chooser</span></div>
+      </div>
+      <div class="stack">
+        <a class="btn btn-primary" id="openBtn" href="./index.html">Open in Kaakitham</a>
+        <a class="btn btn-msg" id="waBtn" href="#" rel="noopener">Send via WhatsApp</a>
+        <div class="row">
+          <a class="btn btn-ghost" id="smsBtn" href="#">SMS</a>
+          <a class="btn btn-ghost" id="tgBtn" href="#" rel="noopener">Telegram</a>
+        </div>
+        <div class="row">
+          <button class="btn btn-ghost" id="shareBtn" type="button">Share Link</button>
+          <button class="btn btn-ghost" id="copyBtn" type="button">Copy URL</button>
+        </div>
+      </div>
+      <div class="status" id="status"></div>
+    </main>
+
+    <section class="card hidden" id="studioView">
+      <h2>Smart QR Poster</h2>
+      <p class="sub">Single QR works in Google Lens, any camera app, and Kaakitham Scanner.</p>
+      <form id="qrForm">
+        <label>Word / Document
+          <input id="wordInput" value="Invoice 04" required />
+        </label>
+        <label>Prefilled message
+          <input id="msgInput" value="Scanned Invoice 04 via Kaakitham" />
+        </label>
+        <div class="row">
+          <label>Type
+            <select id="typeInput">
+              <option value="word">Word</option>
+              <option value="ppt">PowerPoint</option>
+              <option value="pdf">PDF</option>
+              <option value="zip">ZIP</option>
+            </select>
+          </label>
+          <label>Default app
+            <select id="appInput">
+              <option value="wa">WhatsApp</option>
+              <option value="sms">SMS</option>
+              <option value="tg">Telegram</option>
+            </select>
+          </label>
+        </div>
+        <label>Phone (optional)
+          <input id="toInput" inputmode="tel" placeholder="919876543210" />
+        </label>
+        <label>Open URL / Hosted File URL
+          <input id="openInput" inputmode="url" value="https://vishnu212007.github.io/kaakitham/index.html" />
+        </label>
+        <div class="row">
+          <button class="btn btn-primary" type="submit">Update QR</button>
+          <button class="btn btn-ghost" id="downloadBtn" type="button">Save PNG</button>
+        </div>
+        <div class="url-out" id="urlOut"></div>
+      </form>
+
+      <div class="poster" id="poster">
+        <div class="poster-hdr">
+          <span>KAAKITHAM</span>
+          <span id="posterType">WORD QR</span>
+        </div>
+        <div class="poster-body">
+          <div class="qr-wrap">
+            <canvas id="qrCanvas" width="220" height="220"></canvas>
+          </div>
+          <div class="word-tag" id="posterWord">Invoice 04</div>
+          <div class="hint">Scan with Google Lens, camera, or Kaakitham</div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="dock">
+    <div class="dock-inner">
+      <a class="btn btn-primary" id="dockOpen" href="./index.html">Open Doc</a>
+      <button class="btn btn-msg" id="dockBoth" type="button">Open + Msg</button>
+    </div>
+  </div>
+
+  <script src="./vendor-qrcode.min.js"></script>
+  <script>
+    const PUBLIC_APP_URL = "https://vishnu212007.github.io/kaakitham/index.html";
+    const PUBLIC_SCAN_URL = "https://vishnu212007.github.io/kaakitham/scan.html";
+    const isLocalHost = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/i.test(location.hostname || "");
+    const baseAppUrl = (location.protocol.startsWith("http") && !isLocalHost)
+      ? new URL("./index.html", location.href).href
+      : PUBLIC_APP_URL;
+    const baseScanUrl = (location.protocol.startsWith("http") && !isLocalHost)
+      ? (location.origin + location.pathname)
+      : PUBLIC_SCAN_URL;
+
+    const params = new URLSearchParams(location.search);
+    const hashParams = new URLSearchParams(location.hash.replace(/^#/, ""));
+    const isKaakithamScanner =
+      params.get("via") === "kk" ||
+      hashParams.get("kk") === "1" ||
+      /KaakithamScanner/i.test(navigator.userAgent);
+
+    const safeUrl = (raw, fallback = baseAppUrl) => {
+      try {
+        const u = new URL(raw, location.href);
+        return (u.protocol === "https:" || u.protocol === "http:") ? u.href : fallback;
+      } catch {
+        return fallback;
+      }
+    };
+
+    const docType = (params.get("t") || params.get("type") || "word").toLowerCase();
+    const word = (params.get("w") || "Invoice 04").trim();
+    const msg = (params.get("m") || `Scanned ${word} via Kaakitham`).trim();
+    const to = (params.get("to") || "").replace(/[^\d]/g, "");
+    const fileParam = params.get("file") ? safeUrl(params.get("file"), "") : "";
+    const app = (params.get("app") || "wa").toLowerCase();
+
+    // Build Kaakitham editor deep-link so clicking Open launches the exact doc/file
+    const openObj = new URL(safeUrl(params.get("open") || baseAppUrl));
+    if (fileParam) openObj.searchParams.set("file", fileParam);
+    if (params.get("kt")) openObj.searchParams.set("kt", params.get("kt"));
+    if (params.get("docId")) openObj.searchParams.set("docId", params.get("docId"));
+    openObj.searchParams.set("t", docType);
+    openObj.searchParams.set("w", word);
+    if (msg) openObj.searchParams.set("m", msg);
+    const openUrl = fileParam || openObj.href;
+
+    const encodedMsg = encodeURIComponent(msg);
+    const waUrl = to ? `https://wa.me/${to}?text=${encodedMsg}` : `https://wa.me/?text=${encodedMsg}`;
+    const smsUrl = to ? `sms:${to}?body=${encodedMsg}` : `sms:?body=${encodedMsg}`;
+    const tgUrl = `https://t.me/share/url?url=${encodeURIComponent(openUrl)}&text=${encodedMsg}`;
+    const preferredMsgUrl = app === "sms" ? smsUrl : app === "tg" ? tgUrl : waUrl;
+
+    document.getElementById("modeBadge").textContent =
+      isKaakithamScanner ? "Kaakitham Smart QR" : "Standard Scanner";
+    document.getElementById("wordTitle").textContent = word;
+    document.getElementById("msgPreview").textContent = msg;
+    document.getElementById("typeLabel").textContent = docType.toUpperCase();
+    document.getElementById("openLabel").textContent = fileParam ? fileParam : openObj.href;
+    document.getElementById("toLabel").textContent = to || "Chooser";
+
+    const openBtn = document.getElementById("openBtn");
+    const dockOpen = document.getElementById("dockOpen");
+    openBtn.href = dockOpen.href = openObj.href;
+    openBtn.textContent = `Open ${docType.toUpperCase()}: ${word}`;
+
+    document.getElementById("waBtn").href = waUrl;
+    document.getElementById("smsBtn").href = smsUrl;
+    document.getElementById("tgBtn").href = tgUrl;
+
+    const statusEl = document.getElementById("status");
+    document.getElementById("dockBoth").addEventListener("click", () => {
+      statusEl.textContent = "Opening document, then launching message...";
+      window.open(openObj.href, "_blank", "noopener");
+      setTimeout(() => { location.href = preferredMsgUrl; }, 550);
+    });
+
+    const tabScan = document.getElementById("tabScan");
+    const tabCard = document.getElementById("tabCard");
+    const scanView = document.getElementById("scanView");
+    const studioView = document.getElementById("studioView");
+
+    function setTab(mode) {
+      const isScan = mode === "scan";
+      tabScan.setAttribute("aria-selected", String(isScan));
+      tabCard.setAttribute("aria-selected", String(!isScan));
+      scanView.classList.toggle("hidden", !isScan);
+      studioView.classList.toggle("hidden", isScan);
+    }
+
+    tabScan.addEventListener("click", () => setTab("scan"));
+    tabCard.addEventListener("click", () => setTab("card"));
+
+    const wordInput = document.getElementById("wordInput");
+    const msgInput = document.getElementById("msgInput");
+    const toInput = document.getElementById("toInput");
+    const openInput = document.getElementById("openInput");
+    const appInput = document.getElementById("appInput");
+    const typeInput = document.getElementById("typeInput");
+
+    if (params.has("w")) wordInput.value = word;
+    if (params.has("m")) msgInput.value = msg;
+    if (params.has("to")) toInput.value = to;
+    if (params.has("open") || fileParam) openInput.value = fileParam || openObj.href;
+    if (params.has("app")) appInput.value = app;
+    if (["word", "ppt", "pdf", "zip"].includes(docType)) typeInput.value = docType;
+
+    function buildQrUrl() {
+      const u = new URL(baseScanUrl);
+      u.searchParams.set("t", typeInput.value);
+      u.searchParams.set("w", wordInput.value.trim() || "Kaakitham");
+      u.searchParams.set("m", msgInput.value.trim() || "Scanned via Kaakitham");
+      const cleanTo = toInput.value.trim().replace(/[^\d]/g, "");
+      if (cleanTo) u.searchParams.set("to", cleanTo);
+      const rawOpen = safeUrl(openInput.value.trim() || baseAppUrl);
+      u.searchParams.set("open", rawOpen);
+      u.searchParams.set("app", appInput.value);
+      u.hash = "kk=1";
+      return u.toString();
+    }
+
+    function drawQr(canvas, text, px) {
+      if (typeof window.qrcode !== "function") return false;
+      let qr;
+      try { qr = window.qrcode(0, "M"); qr.addData(text); qr.make(); }
+      catch { qr = window.qrcode(0, "L"); qr.addData(text); qr.make(); }
+      const count = qr.getModuleCount();
+      const quiet = 2;
+      const total = count + quiet * 2;
+      const scale = Math.max(1, Math.floor(px / total));
+      const size = total * scale;
+      canvas.width = size;
+      canvas.height = size;
+      canvas.style.width = px + "px";
+      canvas.style.height = px + "px";
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, size, size);
+      ctx.fillStyle = "#0f172a";
+      for (let r = 0; r < count; r++) {
+        for (let c = 0; c < count; c++) {
+          if (qr.isDark(r, c)) ctx.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale);
+        }
+      }
+      return true;
+    }
+
+    function renderPoster() {
+      const targetUrl = buildQrUrl();
+      const label = wordInput.value.trim() || "Kaakitham";
+      document.getElementById("urlOut").textContent = targetUrl;
+      document.getElementById("posterWord").textContent = label;
+      document.getElementById("posterType").textContent = typeInput.value.toUpperCase() + " QR";
+      drawQr(document.getElementById("qrCanvas"), targetUrl, 210);
+    }
+
+    document.getElementById("qrForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      renderPoster();
+    });
+
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        statusEl.textContent = "Copied Smart-Scan URL.";
+      } catch {
+        statusEl.textContent = "Copy failed; select the URL in QR Poster tab.";
+      }
+    }
+
+    document.getElementById("shareBtn").addEventListener("click", async () => {
+      const url = buildQrUrl();
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: `Kaakitham: ${word}`, text: msg, url });
+          statusEl.textContent = "Shared.";
+          return;
+        } catch (err) {
+          if (err && err.name === "AbortError") return;
+        }
+      }
+      await copyText(url);
+    });
+
+    document.getElementById("copyBtn").addEventListener("click", () => copyText(buildQrUrl()));
+
+    document.getElementById("downloadBtn").addEventListener("click", () => {
+      const qrCanvas = document.getElementById("qrCanvas");
+      const out = document.createElement("canvas");
+      out.width = 680;
+      out.height = 860;
+      const ctx = out.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, out.width, out.height);
+      ctx.fillStyle = "#1d4ed8";
+      ctx.fillRect(0, 0, out.width, 130);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "800 38px system-ui, sans-serif";
+      ctx.fillText("KAAKITHAM", 36, 78);
+      ctx.font = "700 28px system-ui, sans-serif";
+      ctx.textAlign = "right";
+      ctx.fillText(typeInput.value.toUpperCase() + " QR", out.width - 36, 78);
+      ctx.textAlign = "left";
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(110, 175, 460, 460);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(qrCanvas, 125, 190, 430, 430);
+      ctx.imageSmoothingEnabled = true;
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "800 38px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(wordInput.value.trim() || "Kaakitham", out.width / 2, 715);
+      ctx.fillStyle = "#475569";
+      ctx.font = "600 24px system-ui, sans-serif";
+      ctx.fillText("Scan with Google Lens, camera, or Kaakitham", out.width / 2, 775);
+      const link = document.createElement("a");
+      link.download = `kaakitham-qr-${(wordInput.value.trim() || "card").toLowerCase().replace(/\W+/g, "-")}.png`;
+      link.href = out.toDataURL("image/png");
+      link.click();
+    });
+
+    renderPoster();
+    if (params.get("studio") === "1") setTab("card");
+  </script>
+</body>
+</html>
