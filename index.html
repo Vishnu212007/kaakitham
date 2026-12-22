@@ -5405,9 +5405,16 @@
       if (e.target === e.currentTarget) closeSignatureModal();
     });
 
-    window.addEventListener('scroll', () => {
+    if ('scrollRestoration' in history) {
+      try { history.scrollRestoration = 'manual'; } catch (_) {}
+    }
+    const resetRootScroll = () => {
       if (window.scrollY || window.scrollX) window.scrollTo(0, 0);
-    }, { passive: true });
+      if (document.documentElement.scrollTop) document.documentElement.scrollTop = 0;
+      if (document.body && document.body.scrollTop) document.body.scrollTop = 0;
+    };
+    window.addEventListener('scroll', resetRootScroll, { passive: true });
+    document.addEventListener('scroll', resetRootScroll, true);
 
     window.addEventListener('resize', () => {
       if (document.getElementById('presentOverlay').classList.contains('open')) renderPresentSlide();
