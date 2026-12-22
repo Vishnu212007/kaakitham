@@ -90,8 +90,12 @@
   };
 
   function findCenterHost() {
+    const ms = document.getElementById("middleStage");
+    if (ms && ms.id !== "kkt-ppt-root" && ms.getBoundingClientRect().width >= 200) {
+      return ms;
+    }
     const selectors = [
-      "#canvas-container", "#editor-scroll", "#pages-container",
+      "#middleStage", "#canvas-container", "#editor-scroll", "#pages-container",
       "#workspace-scroll", "#doc-canvas", ".canvas-viewport",
       ".editor-scroll", ".workspace-center"
     ];
@@ -180,12 +184,14 @@
 
   function applyDockedRect() {
     if (!state.docked || !state.root || state.zenMode) return;
-    let top = 148;
-    if (state.host) {
-      const r = state.host.getBoundingClientRect();
-      if (r.top >= 80 && r.top <= 260) top = Math.round(r.top);
+    const isNarrow = window.innerWidth <= 1100;
+    let top = isNarrow ? 96 : 148;
+    const target = state.host || document.getElementById("middleStage");
+    if (target) {
+      const r = target.getBoundingClientRect();
+      if (r.height >= 120) top = Math.max(0, Math.round(r.top));
     }
-    const rightW = findRightPanelWidth();
+    const rightW = isNarrow ? 0 : findRightPanelWidth();
     state.root.style.top = `${top}px`;
     state.root.style.left = "0px";
     state.root.style.setProperty("--kkt-right-panel", `${rightW}px`);

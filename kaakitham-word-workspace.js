@@ -1457,8 +1457,12 @@
 
   // Center Host Discovery
   function findCenterHost() {
+    const ms = document.getElementById("middleStage");
+    if (ms && ms.id !== "kkt-ws-root" && ms.getBoundingClientRect().width >= 200) {
+      return ms;
+    }
     const selectors = [
-      "#canvas-container", "#editor-scroll", "#pages-container",
+      "#middleStage", "#canvas-container", "#editor-scroll", "#pages-container",
       "#workspace-scroll", "#doc-canvas", ".canvas-viewport",
       ".editor-scroll", ".workspace-center"
     ];
@@ -1490,14 +1494,19 @@
 
   function applyDockedRect() {
     if (!state.docked || !state.root || state.zenMode) return;
-    let top = 148, left = 190, right = 230, bottom = 32;
-    if (state.host) {
-      const r = state.host.getBoundingClientRect();
-      if (r.width >= window.innerWidth * 0.3 && r.height >= 200) {
-        top = Math.max(0, r.top);
-        left = Math.max(0, r.left);
-        right = Math.max(0, window.innerWidth - r.right);
-        bottom = Math.max(0, window.innerHeight - r.bottom);
+    const isNarrow = window.innerWidth <= 1100;
+    let top = isNarrow ? 96 : 148;
+    let left = isNarrow ? 0 : 190;
+    let right = isNarrow ? 0 : 230;
+    let bottom = isNarrow ? 0 : 32;
+    const target = state.host || document.getElementById("middleStage");
+    if (target) {
+      const r = target.getBoundingClientRect();
+      if (r.width >= 200 && r.height >= 120) {
+        top = Math.max(0, Math.round(r.top));
+        left = Math.max(0, Math.round(r.left));
+        right = Math.max(0, Math.round(window.innerWidth - r.right));
+        bottom = Math.max(0, Math.round(window.innerHeight - r.bottom));
       }
     }
     state.root.style.top = `${top}px`;
