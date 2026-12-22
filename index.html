@@ -16147,5 +16147,228 @@
 })();
 </script>
 <!-- KT-PPTX-OOXML-EXPORT-END -->
+
+<!-- KT-WORD-HOME-START -->
+<style id="ktw-style">
+  #ktw-bar {
+    display: none; position: fixed; left: 0; right: 0; z-index: 9992;
+    align-items: stretch; gap: 0; width: 100%; padding: 5px 12px 4px;
+    background: #ffffff; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #cbd5e1;
+    box-shadow: 0 4px 12px rgba(15,23,42,0.08); box-sizing: border-box;
+    overflow-x: auto; overflow-y: hidden; font-family: "Segoe UI", system-ui, sans-serif;
+    font-size: 11px; color: #0f172a; user-select: none; scrollbar-width: thin;
+  }
+  #ktw-bar.ktw-open { display: flex; }
+  #ktw-bar.ktw-collapsed { padding: 3px 12px; min-height: 26px; align-items: center; }
+  .ktw-grp { display: flex; flex-direction: column; justify-content: space-between; padding: 0 9px; border-right: 1px solid #e2e8f0; flex-shrink: 0; }
+  .ktw-grp:first-child { padding-left: 2px; }
+  .ktw-grp:last-child { border-right: 0; }
+  .ktw-rows { display: flex; flex-direction: column; justify-content: center; gap: 3px; min-height: 52px; }
+  .ktw-row { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
+  .ktw-lbl { font-size: 9px; font-weight: 700; letter-spacing: .06em; color: #64748b; text-transform: uppercase; text-align: center; margin-top: 2px; }
+  .ktw-btn {
+    height: 23px; min-width: 24px; padding: 0 6px; border: 1px solid transparent; border-radius: 5px;
+    background: transparent; color: #1e293b; font-size: 11px; font-weight: 600; font-family: inherit;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 3px; white-space: nowrap; flex-shrink: 0;
+  }
+  .ktw-btn:hover { background: #f1f5f9; border-color: #cbd5e1; }
+  .ktw-btn.on { background: #dbeafe; border-color: #2563eb; color: #1d4ed8; }
+  .ktw-btn.box { border-color: #e2e8f0; background: #f8fafc; }
+  .ktw-btn.tall { height: 52px; flex-direction: column; padding: 2px 8px; gap: 2px; border-color: #e2e8f0; background: #f8fafc; }
+  .ktw-sel { height: 23px; border: 1px solid #cbd5e1; border-radius: 5px; background: #fff; color: #0f172a; font-size: 11px; padding: 0 5px; }
+  .ktw-color { width: 22px; height: 22px; padding: 1px; border: 1px solid #cbd5e1; border-radius: 4px; cursor: pointer; background: #fff; }
+  .ktw-styles { display: flex; align-items: stretch; gap: 4px; padding: 3px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc; }
+  .ktw-st-card {
+    min-width: 68px; height: 46px; padding: 3px 6px; border: 1.5px solid #cbd5e1; border-radius: 4px;
+    background: #fff; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; text-align: left; flex-shrink: 0;
+  }
+  .ktw-st-card:hover, .ktw-st-card.on { border-color: #2563eb; background: #eff6ff; }
+  .ktw-st-sample { font-size: 13px; line-height: 1.05; white-space: nowrap; }
+  .ktw-st-lbl { font-size: 9px; color: #64748b; white-space: nowrap; }
+  .ktw-gnav { display: flex; flex-direction: column; width: 16px; gap: 1px; flex-shrink: 0; }
+  .ktw-gnav button { flex: 1; border: 1px solid #cbd5e1; border-radius: 3px; background: #fff; font-size: 8px; cursor: pointer; padding: 0; }
+  .ktw-edge { margin-left: auto; align-self: center; padding-left: 8px; }
+  .ktw-marks .page-editable *::after, .ktw-marks p::after { content: " \00B6"; color: #94a3b8; font-size: 0.8em; }
+  #ktw-menu { position: fixed; z-index: 99996; min-width: 195px; max-height: 360px; overflow-y: auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; box-shadow: 0 14px 32px rgba(15,23,42,.2); padding: 5px; display: none; font-size: 12px; }
+  #ktw-menu.open { display: block; }
+  .ktw-mi { width: 100%; padding: 6px 9px; border: 0; border-radius: 6px; background: transparent; text-align: left; font-size: 12px; cursor: pointer; display: flex; justify-content: space-between; }
+  .ktw-mi:hover { background: #eff6ff; color: #1d4ed8; }
+  #ktw-toast { position: fixed; bottom: 18px; left: 18px; z-index: 100000; background: #0f172a; color: #fff; padding: 8px 13px; border-radius: 9px; font-size: 12px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .18s; }
+  #ktw-toast.show { opacity: 1; }
+</style>
+<script id="ktw-script">
+(() => {
+  if (window.__ktwLoaded) return;
+  window.__ktwLoaded = true;
+  const PPT_TABS = ['Home','Insert','Design','Transitions','Animations','Slide Show','Record','Review','View'];
+  const STYLES = [
+    ['Normal', 'Normal', 'font-weight:400;font-size:13px;color:#0f172a;margin:4px 0'],
+    ['No Spacing', 'No Space', 'font-weight:400;font-size:13px;color:#0f172a;margin:0;line-height:1.15'],
+    ['Heading 1', 'Heading 1', 'font-weight:700;font-size:24px;color:#1d4ed8;margin:10px 0 4px'],
+    ['Heading 2', 'Heading 2', 'font-weight:700;font-size:19px;color:#1e40af;margin:8px 0 4px'],
+    ['Title', 'Title', 'font-weight:800;font-size:30px;color:#0f172a;margin:12px 0 6px'],
+    ['Subtitle', 'Subtitle', 'font-style:italic;font-size:16px;color:#475569;margin:4px 0 8px'],
+    ['Subtle Emphasis', 'Emphasis', 'font-style:italic;font-size:14px;color:#334155;margin:4px 0']
+  ];
+  const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
+  const isVis = el => {
+    if (!el || !document.body.contains(el)) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+  let collapsed = false, styleOffset = 0, painterStyle = null, lastEd = null, lastRange = null, shifted = null, activeMenuBtn = null;
+
+  function toast(msg) {
+    let t = document.getElementById('ktw-toast');
+    if (!t) { t = document.createElement('div'); t.id = 'ktw-toast'; document.body.appendChild(t); }
+    t.textContent = msg; t.classList.add('show'); clearTimeout(t._tm); t._tm = setTimeout(() => t.classList.remove('show'), 2100);
+  }
+  document.addEventListener('selectionchange', () => {
+    const s = window.getSelection();
+    if (!s || !s.rangeCount) return;
+    const n = s.anchorNode; const el = n && (n.nodeType === 1 ? n : n.parentElement);
+    const ed = el && el.closest('.page-editable,[contenteditable="true"]');
+    if (ed && !ed.closest('#ktw-bar,#ktw-menu')) { lastEd = ed; try { lastRange = s.getRangeAt(0).cloneRange(); } catch {} }
+  });
+  function getEd() {
+    if (lastEd && isVis(lastEd)) return lastEd;
+    return Array.from(document.querySelectorAll('.page-editable')).find(isVis) || null;
+  }
+  function exec(cmd, val = null) {
+    const ed = getEd(); if (!ed) return toast('Click inside a document page first.');
+    ed.focus();
+    const s = window.getSelection();
+    if (lastRange && ed.contains(lastRange.commonAncestorContainer)) { s.removeAllRanges(); s.addRange(lastRange); }
+    document.execCommand(cmd, false, val);
+    ed.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  function applyStylePreset(name, css) {
+    const ed = getEd(); if (!ed) return toast('Click inside a document page first.');
+    const s = window.getSelection();
+    const n = s && s.anchorNode ? (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement) : ed;
+    const blk = (n && n.closest('p,h1,h2,h3,h4,li,div')) || ed;
+    if (ed.contains(blk) && blk !== ed) blk.style.cssText = css;
+    else { const p = document.createElement('p'); p.style.cssText = css; p.textContent = name; ed.appendChild(p); }
+    ed.dispatchEvent(new Event('input', { bubbles: true }));
+    toast('Style: ' + name);
+  }
+  function closeMenu() { const m = document.getElementById('ktw-menu'); if (m) m.classList.remove('open'); activeMenuBtn = null; }
+  function openMenu(anchor, items) {
+    let m = document.getElementById('ktw-menu');
+    if (!m) { m = document.createElement('div'); m.id = 'ktw-menu'; document.body.appendChild(m); }
+    if (activeMenuBtn === anchor && m.classList.contains('open')) { closeMenu(); return; }
+    m.innerHTML = '';
+    items.forEach(([lbl, fn]) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'ktw-mi'; b.textContent = lbl;
+      b.onmousedown = e => e.preventDefault(); b.onclick = () => { closeMenu(); fn(); }; m.appendChild(b);
+    });
+    const r = anchor.getBoundingClientRect();
+    m.style.left = Math.min(window.innerWidth - 210, Math.max(8, r.left)) + 'px';
+    m.style.top = Math.min(window.innerHeight - 100, r.bottom + 4) + 'px';
+    m.classList.add('open'); activeMenuBtn = anchor;
+  }
+  function isWordMode() {
+    const pptHome = Array.from(document.querySelectorAll('button')).find(b => norm(b.textContent) === 'New Slide' && isVis(b));
+    if (pptHome) return false;
+    const hasPptTabs = Array.from(document.querySelectorAll('button,[role="tab"]')).filter(b => PPT_TABS.includes(norm(b.textContent)) && isVis(b)).length >= 4;
+    if (hasPptTabs) return false;
+    return !!getEd();
+  }
+  function mkBtn(lbl, title, fn, cls = '') {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'ktw-btn ' + cls; b.innerHTML = lbl; b.title = title;
+    b.onmousedown = e => e.preventDefault(); b.onclick = fn; return b;
+  }
+  function mkRow(arr) { const r = document.createElement('div'); r.className = 'ktw-row'; arr.forEach(x => r.appendChild(x)); return r; }
+  function mkGrp(lbl, rows) {
+    const g = document.createElement('div'); g.className = 'ktw-grp';
+    const rs = document.createElement('div'); rs.className = 'ktw-rows'; rows.forEach(x => rs.appendChild(x));
+    const l = document.createElement('div'); l.className = 'ktw-lbl'; l.textContent = lbl; g.append(rs, l); return g;
+  }
+  function render(bar) {
+    bar.innerHTML = ''; bar.classList.toggle('ktw-collapsed', collapsed);
+    if (collapsed) {
+      bar.innerHTML = '<span style="font-size:11px;font-weight:700;color:#64748b">Word Home Tools (hidden)</span>';
+      const e = document.createElement('div'); e.className = 'ktw-edge';
+      const b = mkBtn('Show +', 'Show Word Home bar', () => { collapsed = false; render(bar); sync(); }, 'box'); e.appendChild(b); bar.appendChild(e); return;
+    }
+    const pBtn = mkBtn('Paste ▾', 'Paste', () => openMenu(pBtn, [['Paste', () => exec('paste')], ['Insert Date', () => exec('insertText', new Date().toLocaleDateString())]]), 'tall');
+    const painter = mkBtn('Painter', 'Format Painter', () => {
+      const s = window.getSelection(), n = s && s.anchorNode ? (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement) : null;
+      if (!painterStyle && n) { const cs = getComputedStyle(n); painterStyle = { color: cs.color, fontSize: cs.fontSize, fontWeight: cs.fontWeight, fontStyle: cs.fontStyle }; painter.classList.add('on'); toast('Format copied'); }
+      else if (painterStyle && n) { Object.assign(n.style, painterStyle); painterStyle = null; painter.classList.remove('on'); toast('Format applied'); }
+    });
+    const clipCol = mkRow([mkBtn('Cut', 'Cut', () => exec('cut')), mkBtn('Copy', 'Copy', () => exec('copy')), painter]);
+    clipCol.style.flexDirection = 'column'; clipCol.style.alignItems = 'stretch';
+    bar.appendChild(mkGrp('Clipboard', [mkRow([pBtn, clipCol])]));
+
+    const fam = document.createElement('select'); fam.className = 'ktw-sel';
+    ['Aptos','Calibri','Segoe UI','Georgia','Times New Roman','Arial','Consolas'].forEach(f => { const o = document.createElement('option'); o.value = f; o.textContent = f; fam.appendChild(o); });
+    fam.onchange = () => exec('fontName', fam.value);
+    const sz = document.createElement('select'); sz.className = 'ktw-sel'; sz.style.width = '52px';
+    [10,11,12,14,16,18,20,24,28,36].forEach(n => { const o = document.createElement('option'); o.value = n; o.textContent = n; sz.appendChild(o); });
+    sz.value = '12'; sz.onchange = () => exec('fontSize', '4');
+    const fc = document.createElement('input'); fc.type = 'color'; fc.className = 'ktw-color'; fc.value = '#0f172a'; fc.oninput = () => exec('foreColor', fc.value);
+    const hc = document.createElement('input'); hc.type = 'color'; hc.className = 'ktw-color'; hc.value = '#fef08a'; hc.oninput = () => exec('hiliteColor', hc.value);
+    bar.appendChild(mkGrp('Font', [
+      mkRow([fam, sz, mkBtn('A^', 'Grow', () => exec('increaseFontSize'), 'box'), mkBtn('Av', 'Shrink', () => exec('decreaseFontSize'), 'box'), mkBtn('Clr', 'Clear formatting', () => exec('removeFormat'), 'box')]),
+      mkRow([mkBtn('<b>B</b>', 'Bold', () => exec('bold')), mkBtn('<i>I</i>', 'Italic', () => exec('italic')), mkBtn('<u>U</u>', 'Underline', () => exec('underline')), mkBtn('<s>ab</s>', 'Strike', () => exec('strikeThrough')), mkBtn('X<sub>2</sub>', 'Subscript', () => exec('subscript')), mkBtn('X<sup>2</sup>', 'Superscript', () => exec('superscript')), hc, fc])
+    ]));
+
+    bar.appendChild(mkGrp('Paragraph', [
+      mkRow([mkBtn('•▾', 'Bullets', () => exec('insertUnorderedList')), mkBtn('1▾', 'Numbering', () => exec('insertOrderedList')), mkBtn('⇤', 'Outdent', () => exec('outdent')), mkBtn('⇥', 'Indent', () => exec('indent')), mkBtn('¶', 'Marks', () => document.body.classList.toggle('ktw-marks'))]),
+      mkRow([mkBtn('L', 'Left', () => exec('justifyLeft')), mkBtn('C', 'Center', () => exec('justifyCenter')), mkBtn('R', 'Right', () => exec('justifyRight')), mkBtn('J', 'Justify', () => exec('justifyFull'))])
+    ]));
+
+    const sg = document.createElement('div'); sg.className = 'ktw-styles';
+    STYLES.slice(styleOffset, styleOffset + 5).forEach(([name, lbl, css]) => {
+      const c = document.createElement('button'); c.type = 'button'; c.className = 'ktw-st-card';
+      c.innerHTML = `<span class="ktw-st-sample" style="${css.replace(/margin:[^;]+;?/g,'')}">AaBbCc</span><span class="ktw-st-lbl">${lbl}</span>`;
+      c.onclick = () => applyStylePreset(name, css); sg.appendChild(c);
+    });
+    const nav = document.createElement('div'); nav.className = 'ktw-gnav';
+    const up = document.createElement('button'); up.textContent = '^'; up.onclick = () => { styleOffset = Math.max(0, styleOffset - 1); render(bar); };
+    const dn = document.createElement('button'); dn.textContent = 'v'; dn.onclick = () => { styleOffset = Math.min(2, styleOffset + 1); render(bar); };
+    nav.append(up, dn); sg.appendChild(nav);
+    bar.appendChild(mkGrp('Styles', [sg]));
+
+    bar.appendChild(mkGrp('Editing', [
+      mkRow([mkBtn('Find', 'Find', () => { const q = prompt('Find:'); if (!q) return; window.find(q); })]),
+      mkRow([mkBtn('Replace', 'Replace', () => { const f = prompt('Find:'); if (!f) return; const r = prompt('Replace with:', '') ?? ''; const ed = getEd(); if (ed) { ed.innerHTML = ed.innerHTML.split(f).join(r); ed.dispatchEvent(new Event('input', { bubbles: true })); } })])
+    ]));
+
+    const e = document.createElement('div'); e.className = 'ktw-edge';
+    e.appendChild(mkBtn('Hide -', 'Collapse', () => { collapsed = true; render(bar); sync(); }, 'box'));
+    bar.appendChild(e);
+  }
+
+  function setOffset(bottom, h) {
+    if (shifted && shifted.dataset.ktOffsetOwner === 'ktw') { shifted.style.marginTop = ''; delete shifted.dataset.ktOffsetOwner; shifted = null; }
+    if (!h) return;
+    const t = Array.from(document.querySelectorAll('div,aside,section,main')).find(el => {
+      if (!isVis(el) || ['ktw-bar','kts-bar','ktd-bar','ktt-bar','kta-bar','ktp-bar'].includes(el.id)) return false;
+      const r = el.getBoundingClientRect();
+      return r.top >= bottom - 4 && r.top <= bottom + 18 && r.width >= window.innerWidth * 0.75 && r.height >= 220;
+    });
+    if (t) { t.style.marginTop = h + 'px'; t.dataset.ktOffsetOwner = 'ktw'; shifted = t; }
+  }
+  function sync() {
+    let bar = document.getElementById('ktw-bar');
+    if (!isWordMode()) { if (bar) bar.classList.remove('ktw-open'); setOffset(0, 0); return; }
+    if (!bar) { bar = document.createElement('div'); bar.id = 'ktw-bar'; document.body.appendChild(bar); render(bar); }
+    const hdr = document.querySelector('header');
+    const bottom = Math.round((hdr ? hdr.getBoundingClientRect().bottom : 56) + 2);
+    bar.style.top = bottom + 'px'; bar.classList.add('ktw-open');
+    setOffset(bottom, Math.round(bar.getBoundingClientRect().height));
+  }
+  document.addEventListener('click', () => setTimeout(sync, 80), true);
+  document.addEventListener('mousedown', e => { if (!e.target.closest('#ktw-menu,#ktw-bar')) closeMenu(); });
+  window.addEventListener('resize', sync);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', sync); else sync();
+  setInterval(sync, 1200);
+})();
+</script>
+<!-- KT-WORD-HOME-END -->
 </body>
 </html>
