@@ -1,5 +1,5 @@
-const STATIC_CACHE = 'kaakitham-static-v155';
-const RUNTIME_CACHE = 'kaakitham-runtime-v155';
+const STATIC_CACHE = 'kaakitham-static-v156';
+const RUNTIME_CACHE = 'kaakitham-runtime-v156';
 
 const CORE_ASSETS = [
   './',
@@ -120,9 +120,11 @@ self.addEventListener("fetch", (event) => { /* v88 localhost bypass */ if (self.
           return res;
         })
         .catch(() =>
-          caches.match(req).then((cached) => {
+          caches.match(req, { ignoreSearch: true }).then((cached) => {
             if (cached) return cached;
-            return req.mode === 'navigate' ? caches.match('./index.html') : undefined;
+            return req.mode === 'navigate'
+              ? (caches.match('./index.html', { ignoreSearch: true }) || caches.match('./'))
+              : undefined;
           })
         )
     );

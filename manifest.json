@@ -124,5 +124,39 @@
       "protocol": "web+kaakitham",
       "url": "./index.html?action=%s"
     }
+  ],
+  "note_taking": {
+    "new_note_url": "./index.html?action=word"
+  },
+  "scope_extensions": [
+    {
+      "origin": "https://vishnu212007.github.io"
+    }
+  ],
+  "widgets": [
+    {
+      "name": "Kaakitham Quick Create",
+      "short_name": "Kaakitham",
+      "description": "Quickly create a Word, PDF, or PowerPoint document in Kaakitham Studio",
+      "tag": "kaakitham-quick-create",
+      "ms_ac_template": "./index.html",
+      "data": "./manifest.json",
+      "type": "application/json",
+      "screenshots": [
+        {
+          "src": "./screenshots/mobile-narrow.png",
+          "sizes": "540x960",
+          "label": "Kaakitham Quick Create Widget"
+        }
+      ],
+      "icons": [
+        {
+          "src": "./icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ],
+      "auth": false,
+      "update": 86400
+    }
   ]
 }
