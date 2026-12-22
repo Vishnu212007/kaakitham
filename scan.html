@@ -313,10 +313,15 @@
       hashParams.get("kk") === "1" ||
       /KaakithamScanner/i.test(navigator.userAgent);
 
+    const isLoopbackHost = (h) => /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/i.test(h || "");
     const safeUrl = (raw, fallback = baseAppUrl) => {
+      const s = String(raw || "").trim();
+      if (!s) return fallback;
       try {
-        const u = new URL(raw, location.href);
-        return (u.protocol === "https:" || u.protocol === "http:") ? u.href : fallback;
+        const u = new URL(s, location.href);
+        if (u.protocol !== "https:" && u.protocol !== "http:") return fallback;
+        if (!isLocalHost && isLoopbackHost(u.hostname)) return fallback;
+        return u.href;
       } catch {
         return fallback;
       }

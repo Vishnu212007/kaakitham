@@ -11,7 +11,12 @@
   const JSQR_CDN = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js';
   const QRCODE_LOCAL = './vendor-qrcode.min.js';
   const QRCODE_CDN = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';
-  const FILE_EXT_RE = /\.(docx?|pdf|pptx?|zip|png|jpe?g|webp|txt|md)(?:$|[?#])/i;
+  const FILE_EXT_RE = /\.(docx?|pdf|pptx?|zip|png|jpe?g|webp|txt|md|json|ktdoc)(?:$|[?#])/i;
+  const DEFAULT_SHARE_RELAY = (typeof window.KAAKITHAM_SHARE_ORIGIN === 'string' && window.KAAKITHAM_SHARE_ORIGIN)
+    ? window.KAAKITHAM_SHARE_ORIGIN.replace(/\/+$/, '')
+    : 'https://kaakitham.onrender.com';
+  const shareUploadCache = new Map();
+  let qrRenderSeq = 0;
 
   let modal = null;
   let stream = null;
@@ -39,8 +44,10 @@
   }
 
   function safeHttpUrl(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return null;
     try {
-      const u = new URL(String(raw || '').trim(), location.href);
+      const u = new URL(s);
       if (u.protocol === 'http:' || u.protocol === 'https:') return u;
     } catch (_) {}
     return null;
@@ -214,6 +221,10 @@
       pages = docData.pages.slice(0, 60).map(p => ({
         html: sanitizeFragmentHtml(p && p.html ? p.html : '<p></p>') || '<p></p>',
         isSlide: mode === 'ppt' ? true : !!(p && p.isSlide),
+        importedPptx: !!(p && p.importedPptx),
+        slideBg: (p && typeof p.slideBg === 'string') ? p.slideBg : undefined,
+        slideSize: (p && p.slideSize && p.slideSize.width && p.slideSize.height) ? p.slideSize : undefined,
+        notes: (p && typeof p.notes === 'string') ? p.notes : undefined,
         theme: (p && p.theme) || 'clean',
         drawing: null,
         boxes: [],
@@ -234,19 +245,104 @@
     return true;
   }
 
+  function filenameFromContentDisposition(headerVal) {
+    if (!headerVal) return '';
+    const mStar = String(headerVal).match(/filename\*\s*=\s*(?:UTF-8''|utf-8'')?([^;\r\n]+)/i);
+    if (mStar && mStar[1]) {
+      try { return decodeURIComponent(mStar[1].trim().replace(/^["']|["']$/g, '')); } catch (_) {}
+    }
+    const mPlain = String(headerVal).match(/filename\s*=\s*"([^"]+)"|filename\s*=\s*([^;\r\n]+)/i);
+    if (mPlain) return (mPlain[1] || mPlain[2] || '').trim().replace(/^["']|["']$/g, '');
+    return '';
+  }
+
+  async function uploadExactFileForQr(blobOrFile, fileName, cacheKey) {
+    if (cacheKey && shareUploadCache.has(cacheKey)) {
+      return shareUploadCache.get(cacheKey);
+    }
+    if (!blobOrFile || blobOrFile.size > 20 * 1024 * 1024) {
+      throw new Error('File exceeds 20 MB QR relay limit.');
+    }
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 45000) : null;
+    try {
+      const endpoint = `${DEFAULT_SHARE_RELAY}/api/qr-share?fileName=${encodeURIComponent(fileName)}`;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': blobOrFile.type || 'application/octet-stream' },
+        body: blobOrFile,
+        signal: ctrl ? ctrl.signal : undefined
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data || !data.downloadUrl) {
+        throw new Error(data.error || `Relay returned HTTP ${res.status}`);
+      }
+      if (cacheKey) shareUploadCache.set(cacheKey, data);
+      return data;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   async function openRemoteFileUrl(urlObj) {
     if (!urlObj || typeof handleSingleOpen !== 'function') return false;
     notify(`Fetching ${urlObj.pathname.split('/').pop() || 'document'}...`);
     try {
       const res = await fetch(urlObj.href);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const cdName = filenameFromContentDisposition(res.headers.get('content-disposition'));
       const blob = await res.blob();
-      const rawName = decodeURIComponent((urlObj.pathname.split('/').pop() || '').trim());
-      const extFromMime = blob.type.includes('pdf') ? 'pdf'
-        : blob.type.includes('wordprocessingml') ? 'docx'
-          : blob.type.includes('presentationml') ? 'pptx'
-            : blob.type.includes('zip') ? 'zip' : '';
-      const name = rawName && FILE_EXT_RE.test(rawName) ? rawName : (`Kaakitham_QR.${extFromMime || 'pdf'}`);
+      const urlName = decodeURIComponent((urlObj.pathname.split('/').pop() || '').trim());
+      const rawName = (cdName && FILE_EXT_RE.test(cdName)) ? cdName : urlName;
+      const mime = String(blob.type || '').toLowerCase();
+
+      // Never treat an HTML web page (e.g., viewer link or app index) as a PDF file
+      if (mime.includes('text/html') || mime.includes('application/xhtml')) {
+        if (typeof window.openKaakithamWebBrowser === 'function') {
+          window.openKaakithamWebBrowser(urlObj.href);
+          notify('Opened link in Online Browser (URL returned a web page, not a direct file).');
+          return true;
+        }
+        window.open(urlObj.href, '_blank', 'noopener');
+        return true;
+      }
+
+      // Exact Kaakitham editor snapshot (.ktdoc / .ktdoc.json / application/json)
+      if (/\.ktdoc(?:\.json)?$/i.test(rawName) || mime.includes('application/json')) {
+        try {
+          const parsed = JSON.parse(await blob.text());
+          if (openStructuredDocument(parsed)) return true;
+        } catch (_) {}
+      }
+
+      const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
+      const headAscii = String.fromCharCode(...head).toLowerCase();
+      if (/^\s*(<!doctype|<html|<head|<body)/.test(headAscii)) {
+        if (typeof window.openKaakithamWebBrowser === 'function') {
+          window.openKaakithamWebBrowser(urlObj.href);
+          notify('Opened link in Online Browser (URL returned HTML, not a direct file).');
+          return true;
+        }
+        window.open(urlObj.href, '_blank', 'noopener');
+        return true;
+      }
+
+      const isPdfMagic = headAscii.startsWith('%pdf');
+      const isZipMagic = head.length >= 2 && head[0] === 0x50 && head[1] === 0x4b;
+      const extFromMime = mime.includes('pdf') || isPdfMagic ? 'pdf'
+        : mime.includes('wordprocessingml') ? 'docx'
+          : mime.includes('presentationml') ? 'pptx'
+            : (mime.includes('zip') || isZipMagic) ? 'zip' : '';
+      if (!extFromMime && !(rawName && FILE_EXT_RE.test(rawName))) {
+        if (typeof window.openKaakithamWebBrowser === 'function') {
+          window.openKaakithamWebBrowser(urlObj.href);
+          notify('Opened link in Online Browser (unsupported direct file type).');
+          return true;
+        }
+        window.open(urlObj.href, '_blank', 'noopener');
+        return true;
+      }
+      const name = rawName && FILE_EXT_RE.test(rawName) ? rawName : (`Kaakitham_QR.${extFromMime}`);
       const file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
       await handleSingleOpen(file);
       return true;
@@ -334,8 +430,9 @@
         }
       }
       // Linked downloadable document file (?file=... or direct .docx/.pdf/.pptx/.zip URL)
+      const isSelfAppUrl = (u) => u && u.origin === location.origin && !FILE_EXT_RE.test(u.pathname) && /^\/?(kaakitham\/)?(index\.html|scan\.html)?$/i.test(u.pathname);
       const linkedFile = p.get('file') ? safeHttpUrl(p.get('file')) : null;
-      if (linkedFile) return await openRemoteFileUrl(linkedFile);
+      if (linkedFile && !isSelfAppUrl(linkedFile)) return await openRemoteFileUrl(linkedFile);
       if (FILE_EXT_RE.test(urlObj.pathname)) return await openRemoteFileUrl(urlObj);
 
       // Kaakitham / Smart-Scan parameter route (?action= / ?t= / ?w= / ?m= / ?open=)
@@ -483,6 +580,23 @@
     renderGeneratedQr();
   }
 
+  function serializeFullActiveDocument(titleVal, fallbackMode) {
+    return {
+      title: titleVal,
+      docMode: typeof docMode !== 'undefined' ? docMode : fallbackMode,
+      pages: (Array.isArray(pages) ? pages : []).slice(0, 60).map(p => ({
+        html: String(p.html || '<p></p>'),
+        isSlide: !!p.isSlide,
+        importedPptx: !!p.importedPptx,
+        slideBg: p.slideBg || undefined,
+        slideSize: p.slideSize || undefined,
+        notes: p.notes || undefined,
+        theme: p.theme || 'clean',
+        pageSetup: !p.isSlide ? p.pageSetup : undefined
+      }))
+    };
+  }
+
   function buildCurrentShareQrData() {
     const typeVal = ($('ktQrGenType') && $('ktQrGenType').value) || 'word';
     const titleVal = (($('ktQrGenTitle') && $('ktQrGenTitle').value) || 'Kaakitham Document').trim();
@@ -498,15 +612,21 @@
 
     if (qrGenSourceMode === 'browse' && qrSelectedFile) {
       const validFile = safeHttpUrl(fileUrlRaw);
+      const scanUrl = new URL('./scan.html', baseAppUrl);
+      scanUrl.searchParams.set('t', typeVal);
+      scanUrl.searchParams.set('w', titleVal);
+      scanUrl.searchParams.set('m', msgVal || `Open ${titleVal} in Kaakitham`);
+      scanUrl.searchParams.set('open', baseAppUrl.href);
+      scanUrl.hash = 'kk=1';
       if (validFile) {
-        const scanUrl = new URL('./scan.html', baseAppUrl);
-        scanUrl.searchParams.set('t', typeVal);
-        scanUrl.searchParams.set('w', titleVal);
-        scanUrl.searchParams.set('m', msgVal || `Open ${titleVal} in Kaakitham`);
-        scanUrl.searchParams.set('open', baseAppUrl.href);
         scanUrl.searchParams.set('file', validFile.href);
-        scanUrl.hash = 'kk=1';
         return { url: scanUrl.toString(), note: 'QR links directly to your hosted file URL and opens in Kaakitham.' };
+      }
+      const cacheKey = `file:${qrSelectedFile.name}:${qrSelectedFile.size}:${qrSelectedFile.lastModified}`;
+      const cached = shareUploadCache.get(cacheKey);
+      if (cached && cached.downloadUrl) {
+        scanUrl.searchParams.set('file', cached.downloadUrl);
+        return { url: scanUrl.toString(), note: `Exact ${qrSelectedFile.name} linked via Kaakitham Relay (${cached.ttlMinutes || 60} min TTL).` };
       }
       if (qrSelectedFileText) {
         const encoded = encodePayloadBase64Url({
@@ -523,39 +643,50 @@
           return { url: baseAppUrl.toString(), note: 'Browsed text file embedded directly inside QR (opens offline/online).' };
         }
       }
-      const scanUrl = new URL('./scan.html', baseAppUrl);
-      scanUrl.searchParams.set('t', typeVal);
-      scanUrl.searchParams.set('w', titleVal);
-      scanUrl.searchParams.set('m', msgVal || `File: ${qrSelectedFile.name}`);
-      scanUrl.searchParams.set('open', baseAppUrl.href);
-      scanUrl.hash = 'kk=1';
       return {
         url: scanUrl.toString(),
-        note: 'Local binary files cannot fit inside a QR code — paste a hosted URL above to link directly, or share this Smart-Scan poster.'
+        pendingUpload: {
+          blob: qrSelectedFile,
+          fileName: qrSelectedFile.name,
+          cacheKey
+        },
+        note: `Uploading exact file (${qrSelectedFile.name}) to Kaakitham Relay for phone sharing...`
       };
     }
 
     if (useCur && Array.isArray(pages) && pages.length > 0) {
-      const compactPages = pages.slice(0, 12).map(p => ({
-        html: String(p.html || '<p></p>').replace(/<img[^>]+src=["']data:[^"']+["'][^>]*>/gi, '[Image]'),
-        isSlide: !!p.isSlide,
-        theme: p.theme || 'clean'
-      }));
-      const encoded = encodePayloadBase64Url({
-        title: titleVal,
-        docMode: typeof docMode !== 'undefined' ? docMode : typeVal,
-        pages: compactPages
-      });
-      if (encoded.length <= 1650) {
-        baseAppUrl.searchParams.set('kt', encoded);
-        return { url: baseAppUrl.toString(), note: 'Full document embedded directly in QR (opens anywhere offline/online).' };
-      }
-      if (typeof currentDocId === 'string' && currentDocId) {
-        baseAppUrl.searchParams.set('docId', currentDocId);
-        baseAppUrl.searchParams.set('action', typeVal);
-        baseAppUrl.searchParams.set('w', titleVal);
-        if (msgVal) baseAppUrl.searchParams.set('m', msgVal);
-        return { url: baseAppUrl.toString(), note: 'Document was too large to embed directly; QR links saved local doc ID + title.' };
+      const validFile = safeHttpUrl(fileUrlRaw);
+      if (!validFile) {
+        const fullDoc = serializeFullActiveDocument(titleVal, typeVal);
+        const fullJson = JSON.stringify(fullDoc);
+        const encoded = encodePayloadBase64Url(fullDoc);
+        if (encoded.length <= 1650) {
+          baseAppUrl.searchParams.set('kt', encoded);
+          return { url: baseAppUrl.toString(), note: 'Exact document embedded directly in QR (opens anywhere offline/online).' };
+        }
+        const safeTitle = titleVal.replace(/[^\w.-]+/g, '_').slice(0, 50) || 'document';
+        const ktdocName = `${safeTitle}.ktdoc.json`;
+        const cacheKey = `doc:${ktdocName}:${fullJson.length}:${fullJson.slice(0, 80)}:${fullJson.slice(-80)}`;
+        const cached = shareUploadCache.get(cacheKey);
+        const scanUrl = new URL('./scan.html', baseAppUrl);
+        scanUrl.searchParams.set('t', typeVal);
+        scanUrl.searchParams.set('w', titleVal);
+        scanUrl.searchParams.set('m', msgVal || `Open ${titleVal} in Kaakitham`);
+        scanUrl.searchParams.set('open', baseAppUrl.href);
+        scanUrl.hash = 'kk=1';
+        if (cached && cached.downloadUrl) {
+          scanUrl.searchParams.set('file', cached.downloadUrl);
+          return { url: scanUrl.toString(), note: `Exact ${pages.length}-page ${typeVal.toUpperCase()} linked via Kaakitham Relay (${cached.ttlMinutes || 60} min TTL).` };
+        }
+        return {
+          url: scanUrl.toString(),
+          pendingUpload: {
+            blob: new Blob([fullJson], { type: 'application/json' }),
+            fileName: ktdocName,
+            cacheKey
+          },
+          note: `Uploading exact ${pages.length}-page ${typeVal.toUpperCase()} to Kaakitham Relay for phone sharing...`
+        };
       }
     }
 
@@ -574,6 +705,7 @@
   }
 
   async function renderGeneratedQr() {
+    const mySeq = ++qrRenderSeq;
     const canvas = $('ktQrGenCanvas');
     const urlOut = $('ktQrGenUrlOut');
     const wordOut = $('ktQrPosterWord');
@@ -584,11 +716,36 @@
     const built = buildCurrentShareQrData();
     if (wordOut) wordOut.textContent = titleVal;
     if (typeOut) typeOut.textContent = `${typeVal.toUpperCase()} QR`;
-    if (urlOut) urlOut.textContent = `${built.note} (${built.url.length} chars)`;
+    if (urlOut) urlOut.textContent = built.pendingUpload ? built.note : `${built.note} (${built.url.length} chars)`;
     try {
       const qrcodeFn = await ensureQrCodeLib();
       drawQrToCanvas(qrcodeFn, canvas, built.url, 200);
-      canvas.dataset.qrReady = '1';
+      canvas.dataset.qrReady = built.pendingUpload ? '0' : '1';
+      canvas.style.opacity = built.pendingUpload ? '0.45' : '1';
+      if (built.pendingUpload) {
+        try {
+          const uploaded = await uploadExactFileForQr(
+            built.pendingUpload.blob,
+            built.pendingUpload.fileName,
+            built.pendingUpload.cacheKey
+          );
+          if (mySeq !== qrRenderSeq) return;
+          const nextBuilt = buildCurrentShareQrData();
+          drawQrToCanvas(qrcodeFn, canvas, nextBuilt.url, 200);
+          canvas.dataset.qrReady = '1';
+          canvas.style.opacity = '1';
+          if (urlOut) urlOut.textContent = `${nextBuilt.note} (${nextBuilt.url.length} chars)`;
+          if ($('ktQrPickedDocInfo') && uploaded && uploaded.downloadUrl) {
+            notify(`Exact QR link ready (${uploaded.ttlMinutes || 60} min)`);
+          }
+        } catch (upErr) {
+          if (mySeq !== qrRenderSeq) return;
+          canvas.dataset.qrReady = '1';
+          canvas.style.opacity = '1';
+          const msg = upErr && upErr.message ? upErr.message : 'Relay unreachable';
+          if (urlOut) urlOut.textContent = `Could not auto-upload exact file (${msg}) — deploy/wake mcp-server or paste a Hosted File URL.`;
+        }
+      }
     } catch (err) {
       canvas.dataset.qrReady = '0';
       if (urlOut) urlOut.textContent = err && err.message ? err.message : 'Could not render QR canvas.';

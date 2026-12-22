@@ -439,6 +439,70 @@
 
   async function extractPptxSlidesWithFidelity(arrayBuffer, fileName) {
     if (typeof JSZip === 'undefined' || !arrayBuffer) return null;
+    if (window.KaakithamPptxFix && typeof window.KaakithamPptxFix.importPptxFixed === 'function') {
+      try {
+        const tmpHost = document.createElement('div');
+        tmpHost.style.cssText = 'position:fixed;left:-99999px;top:0;width:960px;visibility:hidden;pointer-events:none;';
+        document.body.appendChild(tmpHost);
+        let res;
+        try {
+          res = await window.KaakithamPptxFix.importPptxFixed(arrayBuffer, tmpHost);
+        } finally {
+          if (res && typeof res.disconnect === 'function') {
+            try { res.disconnect(); } catch (_) {}
+          }
+          tmpHost.remove();
+        }
+        const stages = res ? Array.from(tmpHost.querySelectorAll('.kkt-slide-stage')) : [];
+        if (stages.length) {
+          let notesList = [];
+          try {
+            const zip = await JSZip.loadAsync(arrayBuffer);
+            const presFile = zip.file('ppt/presentation.xml');
+            if (presFile) {
+              const presDoc = new DOMParser().parseFromString(await presFile.async('string'), 'application/xml');
+              const presRels = await readRels(zip, 'ppt/presentation.xml');
+              const sldIdLst = desc(presDoc, 'sldIdLst');
+              const sPaths = sldIdLst ? kids(sldIdLst, 'sldId').map(el => {
+                const rid = el.getAttribute('r:id') || el.getAttribute('id') || '';
+                return presRels[rid] ? presRels[rid].target : '';
+              }).filter(Boolean) : [];
+              for (const spPath of sPaths) {
+                const sRels = await readRels(zip, spPath);
+                const notesRel = Object.values(sRels).find(r => r.type.includes('notesSlide'));
+                let n = '';
+                if (notesRel && zip.file(notesRel.target)) {
+                  const nDoc = new DOMParser().parseFromString(await zip.file(notesRel.target).async('string'), 'application/xml');
+                  n = Array.from(nDoc.getElementsByTagName('*')).filter(nd => ln(nd) === 't').map(nd => nd.textContent || '').join(' ').trim();
+                }
+                notesList.push(n);
+              }
+            }
+          } catch (_) {}
+          window.__ktNeedsPptxAutoFit = true;
+          const natW = res.slideW || 960;
+          const natH = res.slideH || 540;
+          const targetW = 960;
+          const targetH = 540;
+          const scale = Math.min(targetW / natW, targetH / natH);
+          const offX = Math.max(0, Math.round((targetW - natW * scale) / 2));
+          const offY = Math.max(0, Math.round((targetH - natH * scale) / 2));
+          return stages.map((stage, i) => ({
+            html: `<div class="kt-pptx-stage" style="position:relative;left:${offX}px;top:${offY}px;width:${natW}px;height:${natH}px;transform:scale(${scale.toFixed(6)});transform-origin:top left;overflow:hidden;">${stage.innerHTML || `<p style="padding:36px;">Slide ${i + 1}</p>`}</div>`,
+            isSlide: true,
+            importedPptx: true,
+            slideBg: stage.style.background || '#ffffff',
+            slideSize: { width: targetW, height: targetH },
+            theme: 'clean',
+            drawing: null,
+            boxes: [],
+            notes: notesList[i] || ''
+          }));
+        }
+      } catch (err) {
+        console.warn('[Kaakitham PPTX Importer] KaakithamPptxFix failed, using fallback:', err);
+      }
+    }
     try {
       const zip = await JSZip.loadAsync(arrayBuffer);
       const presFile = zip.file('ppt/presentation.xml');
@@ -555,10 +619,10 @@
     const s = document.createElement('style');
     s.id = 'ktPptxImportFidelityStyles';
     s.textContent = [
-      '.doc-page.ppt-slide.kt-imported-pptx{padding:0!important;display:block!important;overflow:hidden;}',
-      '.doc-page.ppt-slide.kt-imported-pptx .page-editable{position:relative;width:100%;height:100%;min-height:100%;padding:0;line-height:1.2;}',
-      '.doc-page.ppt-slide.kt-imported-pptx .page-editable p{margin:0;}',
-      '.doc-page.ppt-slide.kt-imported-pptx .page-editable img{max-width:none;max-height:none;}'
+      '.doc-page.ppt-slide.kt-imported-pptx,.doc-page.ppt-slide.kt-pptx-imported{padding:0!important;display:block!important;overflow:hidden!important;}',
+      '.doc-page.ppt-slide.kt-imported-pptx .page-editable,.doc-page.ppt-slide.kt-pptx-imported .page-editable{position:relative!important;width:100%!important;height:100%!important;min-height:100%!important;padding:0!important;margin:0!important;line-height:1.2!important;}',
+      '.doc-page.ppt-slide.kt-imported-pptx .page-editable p,.doc-page.ppt-slide.kt-pptx-imported .page-editable p{margin:0;}',
+      '.doc-page.ppt-slide.kt-imported-pptx .page-editable img,.doc-page.ppt-slide.kt-pptx-imported .page-editable img{max-width:none;max-height:none;}'
     ].join('');
     document.head.appendChild(s);
   }
@@ -568,10 +632,20 @@
       const r = orig.apply(this, arguments);
       try {
         const list = typeof pages !== 'undefined' && Array.isArray(pages) ? pages : (Array.isArray(window.pages) ? window.pages : []);
+        let hasImported = false;
         document.querySelectorAll('#pagesWrapper .doc-page').forEach((card, idx) => {
           const p = list[idx];
           if (p && p.isSlide && p.importedPptx) {
-            card.classList.add('kt-imported-pptx');
+            hasImported = true;
+            card.classList.add('kt-imported-pptx', 'kt-pptx-imported');
+            card.style.padding = '0';
+            card.style.display = 'block';
+            card.style.overflow = 'hidden';
+            const ed = card.querySelector('.page-editable');
+            if (ed) {
+              ed.style.padding = '0';
+              ed.style.margin = '0';
+            }
             if (p.slideBg) card.style.background = p.slideBg;
             if (p.slideSize && p.slideSize.width && p.slideSize.height) {
               card.style.width = `${p.slideSize.width}px`;
@@ -580,6 +654,10 @@
             }
           }
         });
+        if (hasImported && window.__ktNeedsPptxAutoFit && typeof window.fitZoomToStage === 'function') {
+          window.__ktNeedsPptxAutoFit = false;
+          requestAnimationFrame(() => { try { window.fitZoomToStage(); } catch (_) {} });
+        }
       } catch (_) {}
       return r;
     };

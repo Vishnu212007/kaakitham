@@ -3924,11 +3924,15 @@
         return;
       }
       const r = img.getBoundingClientRect();
-      if (r.width < 24 || r.height < 24) {
+      const hdr = document.querySelector("header");
+      const hdrBottom = hdr ? Math.max(0, hdr.getBoundingClientRect().bottom) : 0;
+      const ribbon = document.querySelector("#kth1-bar.kth1-show, #ktv-bar.ktv-open, #kts-bar.kts-open");
+      const safeTop = Math.max(hdrBottom, ribbon ? ribbon.getBoundingClientRect().bottom : 0);
+      if (r.width < 24 || r.height < 24 || r.bottom < safeTop + 8 || r.top > window.innerHeight || r.top - 24 < safeTop) {
         hud.classList.remove("kkt-hud-visible");
         return;
       }
-      const top = Math.max(6, Math.round(r.top - 24));
+      const top = Math.round(r.top - 24);
       const left = Math.max(6, Math.round(r.left));
       hud.style.top = `${top}px`;
       hud.style.left = `${left}px`;
@@ -4072,12 +4076,16 @@
         return;
       }
       const r = box.getBoundingClientRect();
-      if (r.width === 0 || r.height === 0 || r.bottom < 0 || r.top > window.innerHeight) {
+      const hdr = document.querySelector("header");
+      const hdrBottom = hdr ? Math.max(0, hdr.getBoundingClientRect().bottom) : 0;
+      const ribbon = document.querySelector("#kth1-bar.kth1-show, #ktv-bar.ktv-open, #kts-bar.kts-open");
+      const safeTop = Math.max(hdrBottom, ribbon ? ribbon.getBoundingClientRect().bottom : 0);
+      if (r.width === 0 || r.height === 0 || r.bottom < safeTop + 8 || r.top > window.innerHeight || r.top - 24 < safeTop) {
         hideHud();
         return;
       }
       clearTimeout(hudHideTimer);
-      hud.style.top = `${Math.max(6, Math.round(r.top - 24))}px`;
+      hud.style.top = `${Math.round(r.top - 24)}px`;
       hud.style.left = `${Math.max(6, Math.round(r.left))}px`;
       hud.classList.add("kkt-hud-visible");
     }

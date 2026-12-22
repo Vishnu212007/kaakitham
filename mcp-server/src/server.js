@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer as createHttpServer } from 'node:http';
 import { McpServer } from '@modelcontextprotocol/server';
@@ -22,6 +24,12 @@ import {
 import { buildPresentationPdf, buildWordPdf } from './pdf-exporter.js';
 import { applyPowerPointSlideOperation, applyWordSectionOperations } from './revision-operations.js';
 import { browseWebPage, searchWebOnline } from './web-browser.js';
+import {
+  decodeBase64SharePayload,
+  isTrustedCorsOrigin,
+  MAX_QR_SHARE_BYTES,
+  resolveQrShareMetadata
+} from './qr-share-handler.js';
 
 const PORT = Number.parseInt(process.env.PORT ?? '8787', 10);
 const defaultBaseUrl = process.env.RENDER_EXTERNAL_HOSTNAME
@@ -207,12 +215,15 @@ function requestHost(req) {
   }
 }
 
-function isAllowedRequest(req) {
+function isAllowedRequest(req, pathname = '/') {
   const host = requestHost(req);
   if (!host || !allowedHosts.has(host)) return false;
 
   const origin = req.headers.origin;
   if (!origin) return true;
+  if (pathname === '/api/qr-share' || pathname.startsWith('/download/') || pathname === '/health') {
+    return isTrustedCorsOrigin(origin, allowedHosts);
+  }
   try {
     return allowedHosts.has(new URL(origin).hostname.toLowerCase());
   } catch {
@@ -1507,13 +1518,29 @@ function sendText(res, status, text) {
 function apiCorsHeaders(req) {
   const headers = {
     'access-control-allow-methods': 'GET, POST, OPTIONS',
-    'access-control-allow-headers': 'Content-Type, Authorization'
+    'access-control-allow-headers': 'Content-Type, Authorization, X-File-Name, X-TTL-Minutes',
+    'access-control-expose-headers': 'Content-Disposition, Content-Type, Content-Length'
   };
-  if (req.headers.origin) {
+  if (req.headers.origin && isTrustedCorsOrigin(req.headers.origin, allowedHosts)) {
     headers['access-control-allow-origin'] = req.headers.origin;
     headers.vary = 'Origin';
   }
   return headers;
+}
+
+async function readRawBody(req, maxBytes) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > maxBytes) {
+      const err = new Error(`File exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB limit.`);
+      err.statusCode = 413;
+      throw err;
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }
 
 function sendJson(res, status, payload, extraHeaders = {}) {
@@ -1550,16 +1577,17 @@ async function readJsonBody(req, maxBytes) {
 
 const httpServer = createHttpServer(async (req, res) => {
   try {
-    if (!isAllowedRequest(req)) {
+    const parsedUrl = new URL(req.url ?? '/', 'http://localhost');
+    const pathname = parsedUrl.pathname;
+
+    if (!isAllowedRequest(req, pathname)) {
       sendText(res, 403, 'Forbidden host or origin.');
       return;
     }
 
-    const parsedUrl = new URL(req.url ?? '/', 'http://localhost');
-    const pathname = parsedUrl.pathname;
-
     if (req.method === 'GET' && pathname === '/health') {
-      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      const cors = apiCorsHeaders(req);
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...cors });
       res.end(JSON.stringify({
         status: 'ok',
         service: 'kaakitham-remote-mcp',
@@ -1588,12 +1616,23 @@ const httpServer = createHttpServer(async (req, res) => {
       return;
     }
 
-    if (req.method === 'GET' && pathname.startsWith('/download/')) {
+    if (pathname.startsWith('/download/')) {
+      const cors = apiCorsHeaders(req);
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204, { 'cache-control': 'no-store', ...cors });
+        res.end();
+        return;
+      }
+      if (req.method !== 'GET') {
+        sendText(res, 405, 'Method not allowed.');
+        return;
+      }
       const id = pathname.slice('/download/'.length);
       cleanExpiredFiles();
       const file = generatedFiles.get(id);
       if (!file) {
-        sendText(res, 404, 'This temporary download has expired or does not exist.');
+        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...cors });
+        res.end('This temporary download has expired or does not exist.');
         return;
       }
       res.writeHead(200, {
@@ -1601,9 +1640,83 @@ const httpServer = createHttpServer(async (req, res) => {
         'content-length': file.buffer.length,
         'content-disposition': `attachment; filename="${file.fileName.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
         'cache-control': 'private, no-store',
-        'x-content-type-options': 'nosniff'
+        'x-content-type-options': 'nosniff',
+        ...cors
       });
       res.end(file.buffer);
+      return;
+    }
+
+    if (pathname === '/api/qr-share') {
+      const cors = apiCorsHeaders(req);
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204, { 'cache-control': 'no-store', ...cors });
+        res.end();
+        return;
+      }
+      if (req.method !== 'POST') {
+        sendJson(res, 405, { error: 'Method not allowed. Use POST.' }, cors);
+        return;
+      }
+      if (isRateLimited(requestIp(req))) {
+        sendJson(res, 429, { error: 'Too many requests. Try again in a few minutes.' }, cors);
+        return;
+      }
+      try {
+        const ctype = String(req.headers['content-type'] ?? '').toLowerCase();
+        const contentLength = Number.parseInt(req.headers['content-length'] ?? '0', 10);
+        if (contentLength > MAX_QR_SHARE_BYTES + 1024 * 1024) {
+          sendJson(res, 413, { error: `File exceeds the ${Math.round(MAX_QR_SHARE_BYTES / (1024 * 1024))} MB limit.` }, cors);
+          return;
+        }
+        let buffer;
+        let rawName = '';
+        let rawMime = '';
+        let ttlMinutes;
+        if (ctype.includes('application/json') && !parsedUrl.searchParams.get('raw')) {
+          const body = await readJsonBody(req, Math.ceil(MAX_QR_SHARE_BYTES * 1.4));
+          rawName = typeof body.fileName === 'string' ? body.fileName : '';
+          rawMime = typeof body.contentType === 'string' ? body.contentType : '';
+          ttlMinutes = body.ttlMinutes !== undefined ? Number(body.ttlMinutes) : undefined;
+          buffer = decodeBase64SharePayload(body.base64, MAX_QR_SHARE_BYTES);
+        } else {
+          const hdrName = req.headers['x-file-name'];
+          rawName = parsedUrl.searchParams.get('fileName')
+            || (typeof hdrName === 'string' ? decodeURIComponent(hdrName) : '');
+          rawMime = ctype.split(';')[0].trim();
+          const hdrTtl = req.headers['x-ttl-minutes'] ?? parsedUrl.searchParams.get('ttlMinutes');
+          ttlMinutes = hdrTtl ? Number(hdrTtl) : undefined;
+          buffer = await readRawBody(req, MAX_QR_SHARE_BYTES);
+          if (!buffer.length) throw new Error('Uploaded file body is empty.');
+        }
+
+        const meta = resolveQrShareMetadata(rawName, rawMime);
+        const stored = storeFile({
+          buffer,
+          fileName: meta.fileName,
+          contentType: meta.contentType,
+          ttlMinutes
+        });
+        persistDownloadToDisk({
+          fileId: stored.fileId,
+          fileName: meta.fileName,
+          contentType: meta.contentType,
+          expiresAt: stored.expiresAt,
+          ttlMinutes: stored.ttlMinutes,
+          ttlHours: stored.ttlHours
+        }, buffer);
+        sendJson(res, 201, {
+          fileId: stored.fileId,
+          downloadUrl: stored.url,
+          fileName: meta.fileName,
+          contentType: meta.contentType,
+          sizeBytes: stored.sizeBytes,
+          ttlMinutes: stored.ttlMinutes,
+          expiresAt: new Date(stored.expiresAt).toISOString()
+        }, cors);
+      } catch (err) {
+        sendJson(res, err?.statusCode || 400, { error: err instanceof Error ? err.message : 'QR share upload failed.' }, cors);
+      }
       return;
     }
 

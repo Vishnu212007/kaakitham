@@ -14,6 +14,11 @@ import { getDefaultDownloadTtlMinutes, resolveDownloadTtl } from '../src/downloa
 import { buildPresentationPdf } from '../src/pdf-exporter.js';
 import { resolveTheme } from '../src/presentation-themes.js';
 import { applyPowerPointSlideOperation, applyWordSectionOperations } from '../src/revision-operations.js';
+import {
+  decodeBase64SharePayload,
+  isTrustedCorsOrigin,
+  resolveQrShareMetadata
+} from '../src/qr-share-handler.js';
 
 test('builds a DOCX containing Unicode text', async () => {
   const result = await buildWordDocument({
@@ -495,4 +500,24 @@ test('Word document builder supports classic-letter Times New Roman fontFamily, 
   const a5Zip = await JSZip.loadAsync(a5Buf);
   const a5Xml = await a5Zip.file('word/document.xml').async('string');
   assert.match(a5Xml, /w:pgSz[^>]*w:w="8391"[^>]*w:h="11906"/);
+});
+
+test('qr-share-handler validates document types, overrides unsafe MIMEs, and enforces CORS origins', () => {
+  const pptMeta = resolveQrShareMetadata('../../Presentation1.pptx', 'application/octet-stream');
+  assert.equal(pptMeta.fileName, 'Presentation1.pptx');
+  assert.equal(pptMeta.contentType, 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+
+  const safeKtdoc = resolveQrShareMetadata('Deck.ktdoc', 'text/html');
+  assert.equal(safeKtdoc.contentType, 'application/json; charset=utf-8');
+
+  assert.throws(() => resolveQrShareMetadata('evil.html', 'text/html'), /Unsupported file type/);
+  assert.throws(() => resolveQrShareMetadata('xss.svg', 'image/svg+xml'), /Unsupported file type/);
+
+  const buf = decodeBase64SharePayload('data:application/pdf;base64,JVBERi0xLjQK');
+  assert.equal(buf.toString('utf8'), '%PDF-1.4\n');
+  assert.throws(() => decodeBase64SharePayload('AAAA', 2), /exceeds/);
+
+  assert.equal(isTrustedCorsOrigin('https://vishnu212007.github.io', new Set(['kaakitham.onrender.com'])), true);
+  assert.equal(isTrustedCorsOrigin('http://127.0.0.1:5500', new Set(['kaakitham.onrender.com'])), true);
+  assert.equal(isTrustedCorsOrigin('https://evil.example.com', new Set(['kaakitham.onrender.com'])), false);
 });
