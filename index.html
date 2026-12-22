@@ -12720,6 +12720,42 @@
     }
     if (/\badd\s+date\b/.test(p)) return { text: 'Inserted today’s date.', actions: [{ action: 'add_text', text: new Date().toLocaleDateString() }] };
 
+    // 0. APP & DOCUMENT LAUNCH COMMANDS (tolerates common typos like "oprn the ppt")
+    if (/\b(?:op[er]?n|open|create|creat|new|start|launch|show|go\s+to)\b/i.test(p)) {
+      if (/\b(?:ppt|pptx|powerpoint|presentation|slides?)\b/i.test(p) && !/\badd\s+new\s+slide\b/i.test(p)) {
+        if (typeof createNewDocument === 'function') createNewDocument('ppt');
+        return { text: 'Opened PowerPoint Studio! Try "add 4x3 table", "add bar chart", or "change theme to Midnight".' };
+      }
+      if (/\b(?:word|docx|document)\b/i.test(p)) {
+        if (typeof createNewDocument === 'function') createNewDocument('word');
+        return { text: 'Opened Word Studio! Start typing or ask me to add headings, tables, or bullets.' };
+      }
+      if (/\bpdf\b/i.test(p) && !/\bexport\b/i.test(p)) {
+        if (typeof createNewDocument === 'function') createNewDocument('pdf');
+        return { text: 'Opened PDF Studio!' };
+      }
+      if (/\bqr\b/i.test(p)) {
+        if (typeof window.openKaakithamQrModal === 'function') window.openKaakithamQrModal('scan');
+        return { text: 'Opened Smart QR Scanner.' };
+      }
+      if (/\bencrypt\b/i.test(p)) {
+        if (typeof window.kaakithamOpenEncrypt === 'function') window.kaakithamOpenEncrypt();
+        return { text: 'Opened Encrypt PDF tool.' };
+      }
+      if (/\bcombine\b/i.test(p)) {
+        if (typeof openStudioTool === 'function') openStudioTool('combine');
+        return { text: 'Opened Combine Files tool.' };
+      }
+      if (/\bcompress\b/i.test(p)) {
+        if (typeof openStudioTool === 'function') openStudioTool('compress');
+        return { text: 'Opened Compress tool.' };
+      }
+      if (/\bzip\b/i.test(p)) {
+        if (typeof openStudioTool === 'function') openStudioTool('zip');
+        return { text: 'Opened ZIP Studio.' };
+      }
+    }
+
     // 10. REPLACE TEXT
     const repM = raw.match(/replace\s+["']?([^"']+?)["']?\s+with\s+["']?([^"']*?)["']?$/i);
     if (repM) return { text: `Replacing "${repM[1]}" with "${repM[2]}".`, actions: [{ action: 'replace_text', find: repM[1], replace: repM[2] }] };
@@ -12904,7 +12940,12 @@
     const slot = addMsg('ai', 'Working...', labelMap[cfg.provider] || 'AI Copilot');
 
     try {
-      if (cfg.provider === 'local') {
+      const useLocalFallback = cfg.provider === 'local' || (cfg.provider === 'browser' && !('LanguageModel' in self));
+      if (useLocalFallback) {
+        if (cfg.provider === 'browser') {
+          const metaEl = slot.card.querySelector('.ktai-msg-meta');
+          if (metaEl) metaEl.textContent = 'Smart Local (On-device Prompt API unavailable in ' + BROWSER_NAME + ')';
+        }
         const res = runSmartLocal(prompt, ctx);
         slot.body.textContent = res.text;
         if (res.actions && cfg.autoApply) attachAppliedPill(slot.card, executeActions(res.actions));
