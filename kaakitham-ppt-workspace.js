@@ -3630,6 +3630,8 @@
     global.__kktV107MainImgDragInstalled = true;
 
     const markAll = () => {
+      if (document.hidden) return;
+      if (!document.getElementById("kkt-ppt-root") && !document.querySelector(".doc-page.ppt-slide")) return;
       document.querySelectorAll("img").forEach((img) => {
         if (img.closest("#kkt-ppt-root") || img.closest("header, nav, .kkt-ppt-thumb")) return;
         const r = img.getBoundingClientRect();
@@ -3639,7 +3641,7 @@
       });
     };
     markAll();
-    setInterval(markAll, 800);
+    setInterval(markAll, 2000);
 
     document.addEventListener("pointerdown", (ev) => {
       if (ev.button !== 0) return;
@@ -3762,6 +3764,8 @@
 
     // Mark blue shapes / SVG shapes / absolute slide boxes as draggable
     const markShapes = () => {
+      if (document.hidden) return;
+      if (!document.getElementById("kkt-ppt-root") && !document.querySelector(".doc-page.ppt-slide")) return;
       document.querySelectorAll(
         "svg, .kkt-ppt-obj, [data-shape], .kkt-slide-shape, .kkt-shape-box"
       ).forEach((el) => {
@@ -3772,7 +3776,7 @@
       });
     };
     markShapes();
-    setInterval(markShapes, 900);
+    setInterval(markShapes, 2000);
 
     // Click to select + smooth GPU drag for blue shapes & images
     document.addEventListener("pointerdown", (ev) => {

@@ -1,9 +1,9 @@
-const STATIC_CACHE = 'kaakitham-static-v158';
-const RUNTIME_CACHE = 'kaakitham-runtime-v158';
+const STATIC_CACHE = 'kaakitham-static-v159';
+const RUNTIME_CACHE = 'kaakitham-runtime-v159';
 
 const CORE_ASSETS = [
   './',
-  './index.html',
+  './index.html', "./js/kaakitham-core.js",
   './kaakitham-pptx-import-fix.js',
   './kaakitham-pptx-import-fix.css',
   './kaakitham-pptx-autohook.js',
@@ -123,7 +123,7 @@ self.addEventListener("fetch", (event) => { /* v88 localhost bypass */ if (self.
           caches.match(req, { ignoreSearch: true }).then((cached) => {
             if (cached) return cached;
             return req.mode === 'navigate'
-              ? (caches.match('./index.html', { ignoreSearch: true }) || caches.match('./'))
+              ? (caches.match('./index.html', "./js/kaakitham-core.js", { ignoreSearch: true }) || caches.match('./'))
               : undefined;
           })
         )
@@ -170,7 +170,7 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       if (clientList.length > 0) return clientList[0].focus();
-      return self.clients.openWindow('./index.html');
+      return self.clients.openWindow('./index.html', "./js/kaakitham-core.js");
     })
   );
 });
