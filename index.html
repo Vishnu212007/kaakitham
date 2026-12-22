@@ -11787,11 +11787,12 @@
     }
     const active = detectActiveTab(strip);
     if (active !== 'Slide Show') {
-      if (bar) bar.classList.remove('kts-open');
+      if (bar) { bar.classList.remove('kts-open'); bar.style.display = 'none'; }
       renderedKey = '';
       setWorkspaceOffset(0, 0);
       return;
     }
+    if (bar) bar.style.display = '';
     if (!bar) { bar = document.createElement('div'); bar.id = 'kts-bar'; document.body.appendChild(bar); }
     else if (bar.parentElement !== document.body) document.body.appendChild(bar);
     const row = findRibbonRow(strip.el);
@@ -12113,7 +12114,7 @@
     return 'Browser';
   };
   const BROWSER_NAME = detectBrowser();
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&','<':'<','>':'>','"':'"',"'":'''}[c]));
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
   const isVis = el => {
     if (!el || !document.body.contains(el)) return false;
@@ -12820,7 +12821,7 @@
   }
 
   async function runOpenAI(prompt, ctx) {
-    const endpoint = (cfg.openaiUrl || '[https://api.openai.com/v1/chat/completions').trim](https://api.openai.com/v1/chat/completions').trim)();
+    const endpoint = (cfg.openaiUrl || 'https://api.openai.com/v1/chat/completions').trim();
     const key = (cfg.openaiKey || '').trim();
     const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i.test(endpoint);
     if (!key && !isLocal) throw new Error('Enter your API key in Set (or use localhost Ollama URL).');
@@ -14527,7 +14528,7 @@
   const SHAPE_SEL = '.ktp-obj, .kth1-obj, .kth2-obj, .ktsf-obj, .floating-box';
   const STORE_KEY = 'kaakitham_ppt_animations_v1';
 
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&','<':'<','>':'>','"':'"',"'":'''}[c]));
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
   const uid = () => 'an_' + Math.random().toString(36).slice(2, 8);
   const isVis = el => {
@@ -15866,5 +15867,223 @@
 })();
 </script>
 <!-- KT-PPT-ANIMATIONS-END -->
+
+<!-- KT-PPTX-OOXML-EXPORT-START -->
+<script id="ktx-ooxml-script">
+(() => {
+  if (window.__ktxOoxmlLoaded) return;
+  window.__ktxOoxmlLoaded = true;
+
+  const TR_KEY = 'kaakitham_ppt_transitions_v1';
+  const SS_KEY = 'kaakitham_ppt_slideshow_v1';
+  const AN_KEY = 'kaakitham_ppt_animations_v1';
+  const P15_NS = 'http://schemas.microsoft.com/office/powerpoint/2015/09/main';
+  const MC_NS  = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+
+  const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
+  const readJson = (k, fb) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? fb; } catch { return fb; } };
+
+  function spdAttr(dur) {
+    const d = Number(dur) || 1.0;
+    if (d <= 0.6) return 'fast';
+    if (d >= 1.8) return 'slow';
+    return 'med';
+  }
+
+  function buildTransitionXml(cfg) {
+    if (!cfg || !cfg.id || cfg.id === 'none') return '';
+    const spd = spdAttr(cfg.duration);
+    const advClick = (cfg.onClick === false) ? '0' : '1';
+    const advTmAttr = (cfg.afterEnabled && Number(cfg.afterSec) > 0)
+      ? ` advTm="${Math.round(Number(cfg.afterSec) * 1000)}"`
+      : '';
+    const eff = String(cfg.effect || '').toLowerCase();
+
+    if (cfg.id === 'morph') {
+      const opt = eff.includes('char') ? 'byChar' : eff.includes('word') ? 'byWord' : 'byObject';
+      return `<mc:AlternateContent xmlns:mc="${MC_NS}"><mc:Choice xmlns:p159="${P15_NS}" Requires="p159"><p:transition spd="${spd}" advClick="${advClick}"${advTmAttr}><p159:morph option="${opt}"/></p:transition></mc:Choice><mc:Fallback><p:transition spd="${spd}" advClick="${advClick}"${advTmAttr}><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>`;
+    }
+
+    const innerMap = {
+      fade:       eff.includes('black') ? '<p:fade thruBlk="1"/>' : '<p:fade/>',
+      dissolve:   '<p:dissolve/>',
+      push:       `<p:push dir="${eff.includes('left') ? 'r' : eff.includes('right') ? 'l' : eff.includes('top') ? 'd' : 'u'}"/>`,
+      wipe:       `<p:wipe dir="${eff.includes('left') ? 'r' : eff.includes('top') ? 'd' : eff.includes('bottom') ? 'u' : 'l'}"/>`,
+      split:      `<p:split orient="${eff.includes('horiz') ? 'horz' : 'vert'}" dir="${eff.includes('in') ? 'in' : 'out'}"/>`,
+      reveal:     `<p:fade thruBlk="${eff.includes('black') ? '1' : '0'}"/>`,
+      cut:        `<p:cut thruBlk="${eff.includes('black') ? '1' : '0'}"/>`,
+      randomBars: `<p:randomBar dir="${eff.includes('horiz') ? 'horz' : 'vert'}"/>`,
+      shape:      '<p:circle/>',
+      uncover:    `<p:pull dir="${eff.includes('left') ? 'r' : eff.includes('top') ? 'd' : eff.includes('bottom') ? 'u' : 'l'}"/>`,
+      cover:      `<p:cover dir="${eff.includes('left') ? 'r' : eff.includes('top') ? 'd' : eff.includes('bottom') ? 'u' : 'l'}"/>`,
+      zoom:       '<p:zoom dir="in"/>'
+    };
+    const inner = innerMap[cfg.id] || '<p:fade/>';
+    return `<p:transition spd="${spd}" advClick="${advClick}"${advTmAttr}>${inner}</p:transition>`;
+  }
+
+  function insertTransitionIntoSlideXml(xmlText, trXml) {
+    if (!trXml || !xmlText) return xmlText;
+    let out = xmlText.replace(/<mc:AlternateContent[^>]*>[\s\S]*?<p159:morph[\s\S]*?<\/mc:AlternateContent>|<p:transition\b[^>]*>[\s\S]*?<\/p:transition>|<p:transition\b[^>]*\/>/g, '');
+    if (/<\/p:clrMapOvr>/.test(out)) {
+      return out.replace('</p:clrMapOvr>', `</p:clrMapOvr>${trXml}`);
+    }
+    if (/<p:timing[\s>]/.test(out)) {
+      return out.replace(/<p:timing([\s>])/, `${trXml}<p:timing$1`);
+    }
+    return out.replace('</p:sld>', `${trXml}</p:sld>`);
+  }
+
+  function collectSlideMorphKeys() {
+    const eds = Array.from(document.querySelectorAll('.page-editable'));
+    return eds.map(ed => {
+      const card = ed.closest('.page-card,.slide-card,.slide-canvas,.page-wrapper,.page') || ed.parentElement;
+      if (!card) return [];
+      return Array.from(card.querySelectorAll('[data-morph-key]')).map(el => {
+        const k = String(el.getAttribute('data-morph-key') || '').trim();
+        return k.startsWith('!!') ? k : ('!!' + k);
+      }).filter(Boolean);
+    });
+  }
+
+  function applyMorphNamesToSlideXml(xmlText, keys) {
+    if (!keys || !keys.length || !xmlText) return xmlText;
+    let i = 0;
+    return xmlText.replace(/(<p:cNvPr\b[^>]*\bname=")([^"]*)(")/g, (m, pre, _old, post) => {
+      if (i >= keys.length) return m;
+      const key = keys[i++];
+      return `${pre}${key.replace(/"/g, '')}${post}`;
+    });
+  }
+
+  function applyHiddenSlidesToPresentationXml(presXml, hiddenMap) {
+    if (!presXml || !hiddenMap) return presXml;
+    let slidePos = 0;
+    return presXml.replace(/(<p:sldId\b)([^>]*?)(\/?>)/g, (m, head, attrs, tail) => {
+      const isHidden = !!hiddenMap[slidePos++];
+      const cleaned = attrs.replace(/\s+show="[^"]*"/g, '');
+      return isHidden ? `${head}${cleaned} show="0"${tail}` : `${head}${cleaned}${tail}`;
+    });
+  }
+
+  async function patchPptxBlob(blob) {
+    if (!window.JSZip || !(blob instanceof Blob)) return blob;
+    const trStore = readJson(TR_KEY, {});
+    const ssStore = readJson(SS_KEY, {});
+    const anStore = readJson(AN_KEY, {});
+    const morphKeysPerSlide = collectSlideMorphKeys();
+    const hiddenMap = ssStore.hidden || {};
+
+    const zip = await window.JSZip.loadAsync(blob);
+    const slidePaths = Object.keys(zip.files)
+      .filter(p => /^ppt\/slides\/slide\d+\.xml$/i.test(p))
+      .sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
+
+    let touched = 0;
+    for (let i = 0; i < slidePaths.length; i++) {
+      const path = slidePaths[i];
+      let xml = await zip.file(path).async('string');
+      const trCfg = Object.assign({}, trStore[i] || {});
+      if (!trCfg.id && ssStore.timings && Number(ssStore.timings[i]) > 0) {
+        trCfg.id = 'fade';
+        trCfg.afterEnabled = true;
+        trCfg.afterSec = Number(ssStore.timings[i]);
+      }
+      const trXml = buildTransitionXml(trCfg);
+      if (trXml) { xml = insertTransitionIntoSlideXml(xml, trXml); touched++; }
+      if (morphKeysPerSlide[i] && morphKeysPerSlide[i].length) {
+        xml = applyMorphNamesToSlideXml(xml, morphKeysPerSlide[i]);
+      }
+      if (Array.isArray(anStore['sl_' + i]) && anStore['sl_' + i].length && !/<p:timing[\s>]/.test(xml)) {
+        const animNote = anStore['sl_' + i].map(a => `${a.animId}:${a.duration || 0.5}s`).join(',');
+        xml = xml.replace('</p:sld>', `<p:extLst><p:ext uri="{KAAKITHAM-ANIM}"><kt:animMeta xmlns:kt="urn:kaakitham:anim" steps="${animNote.replace(/"/g, '')}"/></p:ext></p:extLst></p:sld>`);
+      }
+      zip.file(path, xml);
+    }
+
+    const presPath = 'ppt/presentation.xml';
+    if (zip.file(presPath) && Object.keys(hiddenMap).length) {
+      const presXml = await zip.file(presPath).async('string');
+      zip.file(presPath, applyHiddenSlidesToPresentationXml(presXml, hiddenMap));
+    }
+
+    if (!touched && !Object.keys(hiddenMap).length) return blob;
+    return await zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
+  }
+
+  /* Hook Blob downloads generated during an active PPTX export */
+  let exportDepth = 0;
+  const origCreateObjectURL = URL.createObjectURL.bind(URL);
+  const origClick = HTMLAnchorElement.prototype.click;
+
+  URL.createObjectURL = function(obj) {
+    if (exportDepth > 0 && obj instanceof Blob) {
+      const url = origCreateObjectURL(obj);
+      url.__ktxBlob = obj;
+      return url;
+    }
+    return origCreateObjectURL(obj);
+  };
+
+  HTMLAnchorElement.prototype.click = function() {
+    const dl = String(this.getAttribute('download') || '').toLowerCase();
+    const blob = this.href && this.href.__ktxBlob;
+    if ((exportDepth > 0 || dl.endsWith('.pptx')) && blob && window.JSZip && !this.dataset.ktxPatched) {
+      const anchor = this;
+      anchor.dataset.ktxPatched = '1';
+      patchPptxBlob(blob).then(patched => {
+        if (patched !== blob) {
+          const nextUrl = origCreateObjectURL(patched);
+          anchor.href = nextUrl;
+          setTimeout(() => { try { URL.revokeObjectURL(nextUrl); } catch {} }, 15000);
+        }
+        origClick.call(anchor);
+      }).catch(() => origClick.call(anchor));
+      return;
+    }
+    return origClick.call(this);
+  };
+
+  function wrapExportFn(name) {
+    const fn = window[name];
+    if (typeof fn !== 'function' || fn.__ktxWrapped) return;
+    const wrapped = async function(...args) {
+      exportDepth++;
+      try { return await fn.apply(this, args); }
+      finally { setTimeout(() => { exportDepth = Math.max(0, exportDepth - 1); }, 1800); }
+    };
+    wrapped.__ktxWrapped = true;
+    window[name] = wrapped;
+  }
+
+  const hookAll = () => {
+    Object.keys(window).filter(k => /export.*ppt/i.test(k)).forEach(wrapExportFn);
+  };
+
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button,a,[role="menuitem"]');
+    if (!b) return;
+    const txt = norm(b.textContent);
+    if (/export\s*pptx|\.pptx/i.test(txt)) {
+      hookAll();
+      exportDepth++;
+      setTimeout(() => { exportDepth = Math.max(0, exportDepth - 1); }, 3500);
+    }
+  }, true);
+
+  window.__ktxOoxmlStatus = () => ({
+    hasJSZip: !!window.JSZip,
+    transitions: Object.keys(readJson(TR_KEY, {})).length,
+    hiddenSlides: Object.keys(readJson(SS_KEY, {}).hidden || {}).length,
+    animationSlides: Object.keys(readJson(AN_KEY, {})).length,
+    morphSlides: collectSlideMorphKeys().filter(x => x.length).length
+  });
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hookAll);
+  else hookAll();
+  setInterval(hookAll, 2000);
+})();
+</script>
+<!-- KT-PPTX-OOXML-EXPORT-END -->
 </body>
 </html>
