@@ -2588,9 +2588,26 @@
     }
 
     /* =================== UNDO / REDO =================== */
+    function isWorkspaceOverlayActive() {
+      const ws = document.getElementById('kkt-ws-root');
+      if (ws && ws.offsetParent !== null) return 'word';
+      const ppt = document.getElementById('kkt-ppt-root');
+      if (ppt && ppt.offsetParent !== null) return 'ppt';
+      return null;
+    }
+
     function updateHistoryButtons() {
-      document.getElementById('undoBtn').disabled = undoStack.length <= 1;
-      document.getElementById('redoBtn').disabled = redoStack.length === 0;
+      const overlay = isWorkspaceOverlayActive();
+      const undoBtn = document.getElementById('undoBtn');
+      const redoBtn = document.getElementById('redoBtn');
+      if (!undoBtn || !redoBtn) return;
+      if (overlay) {
+        undoBtn.disabled = false;
+        redoBtn.disabled = false;
+        return;
+      }
+      undoBtn.disabled = undoStack.length <= 1;
+      redoBtn.disabled = redoStack.length === 0;
     }
 
     function pushHistorySnapshot(force = false) {
@@ -2631,8 +2648,44 @@
       }
     }
 
+    function flushPendingHistory() {
+      if (typeof inputHistoryTimer !== 'undefined' && inputHistoryTimer) {
+        clearTimeout(inputHistoryTimer);
+        inputHistoryTimer = null;
+      }
+      if (typeof syncAllEditablesToState === 'function') {
+        try { syncAllEditablesToState(); } catch (_) {}
+      }
+      const cur = typeof captureHistorySnapshot === 'function' ? captureHistorySnapshot() : null;
+      if (cur && undoStack.length > 0 && undoStack[undoStack.length - 1] !== cur) {
+        undoStack.push(cur);
+        if (undoStack.length > 50) undoStack.shift();
+      }
+    }
+
     function undoAction() {
-      if (undoStack.length <= 1) return;
+      const overlay = isWorkspaceOverlayActive();
+      if (overlay) {
+        try {
+          const root = document.getElementById(overlay === 'word' ? 'kkt-ws-root' : 'kkt-ppt-root');
+          if (root && !root.contains(document.activeElement)) {
+            const ed = root.querySelector('[contenteditable="true"]');
+            if (ed) ed.focus();
+          }
+          document.execCommand('undo', false, null);
+        } catch (_) {}
+        showToast('Undid last change');
+        return;
+      }
+      flushPendingHistory();
+      if (undoStack.length <= 1) {
+        // Fallback to native browser undo if inside an editable
+        if (document.activeElement && document.activeElement.isContentEditable) {
+          try { document.execCommand('undo', false, null); } catch (_) {}
+        }
+        updateHistoryButtons();
+        return;
+      }
       const current = undoStack.pop();
       redoStack.push(current);
       applyHistorySnapshot(undoStack[undoStack.length - 1]);
@@ -2640,7 +2693,26 @@
     }
 
     function redoAction() {
-      if (redoStack.length === 0) return;
+      const overlay = isWorkspaceOverlayActive();
+      if (overlay) {
+        try {
+          const root = document.getElementById(overlay === 'word' ? 'kkt-ws-root' : 'kkt-ppt-root');
+          if (root && !root.contains(document.activeElement)) {
+            const ed = root.querySelector('[contenteditable="true"]');
+            if (ed) ed.focus();
+          }
+          document.execCommand('redo', false, null);
+        } catch (_) {}
+        showToast('Redid change');
+        return;
+      }
+      if (redoStack.length === 0) {
+        if (document.activeElement && document.activeElement.isContentEditable) {
+          try { document.execCommand('redo', false, null); } catch (_) {}
+        }
+        updateHistoryButtons();
+        return;
+      }
       const next = redoStack.pop();
       undoStack.push(next);
       applyHistorySnapshot(next);
@@ -5209,12 +5281,12 @@
         return;
       }
 
-      // Undo/Redo in editor
+      // Undo/Redo everywhere in Kaakitham (Word, PDF, PPT, Word Workspace, PPT Workspace)
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
-        const key = e.key.toLowerCase();
+        const key = (e.key || '').toLowerCase();
         const tag = (e.target && e.target.tagName) || '';
-        const isPlainInput = tag === 'INPUT' || tag === 'TEXTAREA';
-        if (!isPlainInput && viewMode === 'editor') {
+        const isPlainInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+        if (!isPlainInput && (viewMode === 'editor' || isWorkspaceOverlayActive())) {
           if (key === 'z' && !e.shiftKey) {
             e.preventDefault();
             undoAction();
@@ -5225,6 +5297,13 @@
         }
       }
     });
+
+    // Keep top Undo/Redo arrow buttons enabled whenever a Word or PPT workspace overlay mounts/unmounts
+    try {
+      new MutationObserver(() => {
+        if (typeof updateHistoryButtons === 'function') updateHistoryButtons();
+      }).observe(document.body, { childList: true });
+    } catch (_) {}
 
     document.getElementById('docTitle').addEventListener('input', () => {
       scheduleAutosave();
