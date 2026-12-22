@@ -1,9 +1,9 @@
-const STATIC_CACHE = 'kaakitham-static-v179';
-const RUNTIME_CACHE = 'kaakitham-runtime-v179';
+const STATIC_CACHE = 'kaakitham-static-v181';
+const RUNTIME_CACHE = 'kaakitham-runtime-v181';
 
 const CORE_ASSETS = [
   './',
-  './index.html', "./js/kaakitham-core.js", './js/kaakitham-layout-fix.css', './js/kaakitham-layout-fix.js', './js/kt-ppt-home.js', './js/kt-ppt-insert.js', './js/kt-ppt-design.js', './js/kt-ppt-transitions.js', './js/kt-ppt-slideshow.js', './js/kt-ppt-animations.js', './js/kt-ai-studio.js', './js/kaakitham-addons.css',
+  './index.html', "./js/kaakitham-core.js", './js/kt-deck-doctor.js', './js/kt-smart-guides.js', './js/kaakitham-layout-fix.css', './js/kaakitham-layout-fix.js', './js/kt-ppt-home.js', './js/kt-ppt-insert.js', './js/kt-ppt-design.js', './js/kt-ppt-transitions.js', './js/kt-ppt-slideshow.js', './js/kt-ppt-animations.js', './js/kt-ai-studio.js', './js/kaakitham-addons.css',
   './kaakitham-pptx-import-fix.js',
   './kaakitham-pptx-import-fix.css',
   './kaakitham-pptx-autohook.js',
