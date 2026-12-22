@@ -347,15 +347,51 @@
         const presXml = await presFile.async('string');
         const relsXml = await relsFile.async('string');
         const relMap = new Map();
+        const ordered = [];
+
+        if (typeof DOMParser === 'function') {
+          const dp = new DOMParser();
+          const relsDoc = dp.parseFromString(relsXml, 'application/xml');
+          const presDoc = dp.parseFromString(presXml, 'application/xml');
+          const hasErr = (d) => !d || d.getElementsByTagName('parsererror').length > 0;
+          if (!hasErr(relsDoc) && !hasErr(presDoc)) {
+            const REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
+            const P_NS = 'http://schemas.openxmlformats.org/presentationml/2006/main';
+            const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+            const relEls = relsDoc.getElementsByTagNameNS(REL_NS, 'Relationship');
+            const relList = relEls.length ? relEls : relsDoc.getElementsByTagName('Relationship');
+            for (const el of Array.from(relList)) {
+              const id = el.getAttribute('Id');
+              const target = el.getAttribute('Target');
+              const type = el.getAttribute('Type') || '';
+              if (id && target && (!type || /\/slide$/i.test(type))) {
+                relMap.set(id, normalizeRelTarget(target));
+              }
+            }
+            const sldEls = presDoc.getElementsByTagNameNS(P_NS, 'sldId');
+            const sldList = sldEls.length ? sldEls : presDoc.getElementsByTagName('p:sldId');
+            for (const el of Array.from(sldList)) {
+              const rid = el.getAttributeNS(R_NS, 'id') || el.getAttribute('r:id');
+              const path = rid ? relMap.get(rid) : '';
+              if (path && zip.file(path)) ordered.push(path);
+            }
+            if (ordered.length) return ordered;
+          }
+        }
+
+        // Fallback regex parser (for non-DOMParser or partial XML fragments)
+        relMap.clear();
         const tagRe = /<Relationship\b([^>]*?)\/?>/gi;
         let tm;
         while ((tm = tagRe.exec(relsXml)) !== null) {
           const attrs = tm[1];
           const idM = attrs.match(/\bId="([^"]+)"/i);
           const tgtM = attrs.match(/\bTarget="([^"]+)"/i);
-          if (idM && tgtM) relMap.set(idM[1], normalizeRelTarget(tgtM[1]));
+          const typeM = attrs.match(/\bType="([^"]+)"/i);
+          if (idM && tgtM && (!typeM || /\/slide$/i.test(typeM[1]))) {
+            relMap.set(idM[1], normalizeRelTarget(tgtM[1]));
+          }
         }
-        const ordered = [];
         const sldRe = /<p:sldId\b[^>]*\br:id="([^"]+)"/gi;
         let sm;
         while ((sm = sldRe.exec(presXml)) !== null) {
