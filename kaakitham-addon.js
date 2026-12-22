@@ -200,23 +200,144 @@
     } catch (e) { console.error(e); showToast('Split failed'); }
   }
 
-  /* 4. ENCRYPT PDF */
+  /* 4. ENCRYPT PDF (Two options: Browse File OR Create / Current Doc) */
+  let encSourceMode = 'current'; // 'browse' | 'current'
+  let encSelectedFile = null;
+
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1048576).toFixed(2) + ' MB';
+  }
+
+  function stripExt(name) {
+    return String(name || 'Kaakitham').replace(/\.[^.]+$/, '').trim() || 'Kaakitham';
+  }
+
+  async function capturePdfFileToItems(file) {
+    if (typeof pdfjsLib === 'undefined') throw new Error('PDF engine is not loaded');
+    const buf = await file.arrayBuffer();
+    const pdfDoc = await pdfjsLib.getDocument({ data: buf }).promise;
+    const out = [];
+    for (let i = 1; i <= pdfDoc.numPages; i++) {
+      const page = await pdfDoc.getPage(i);
+      const vp = page.getViewport({ scale: 1.5 });
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(vp.width));
+      c.height = Math.max(1, Math.round(vp.height));
+      await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+      const isLandscape = c.width > c.height;
+      out.push({
+        c,
+        slide: isLandscape,
+        rotation: 0,
+        pageObj: { isSlide: isLandscape, pageSetup: { size: 'A4', orientation: isLandscape ? 'landscape' : 'portrait' } }
+      });
+    }
+    return out;
+  }
+
+  async function captureImageFileToItems(file) {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = () => reject(new Error('Could not read image file'));
+      r.readAsDataURL(file);
+    });
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Invalid image file'));
+      el.src = dataUrl;
+    });
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, img.naturalWidth || img.width);
+    c.height = Math.max(1, img.naturalHeight || img.height);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const isLandscape = c.width > c.height;
+    return [{
+      c,
+      slide: isLandscape,
+      rotation: 0,
+      pageObj: { isSlide: isLandscape, pageSetup: { size: 'A4', orientation: isLandscape ? 'landscape' : 'portrait' } }
+    }];
+  }
+
+  function updateEncSourceUI() {
+    const isBrowse = encSourceMode === 'browse';
+    const tabBrowse = $('encTabBrowse');
+    const tabCurrent = $('encTabCurrent');
+    const paneBrowse = $('encBrowsePane');
+    const paneCurrent = $('encCurrentPane');
+    if (tabBrowse) tabBrowse.classList.toggle('active', isBrowse);
+    if (tabCurrent) tabCurrent.classList.toggle('active', !isBrowse);
+    if (paneBrowse) paneBrowse.style.display = isBrowse ? 'flex' : 'none';
+    if (paneCurrent) paneCurrent.style.display = isBrowse ? 'none' : 'flex';
+
+    const fileInfo = $('encFileInfo');
+    if (fileInfo) {
+      if (encSelectedFile) {
+        fileInfo.textContent = encSelectedFile.name + ' (' + formatBytes(encSelectedFile.size) + ')';
+        fileInfo.style.color = 'var(--text-primary, inherit)';
+      } else {
+        fileInfo.textContent = 'No file selected yet (.pdf, .docx, .pptx, image, .txt)';
+        fileInfo.style.color = 'var(--text-muted, #64748b)';
+      }
+    }
+
+    const curInfo = $('encCurrentInfo');
+    const createRow = $('encCreateRow');
+    const hasOpen = Array.isArray(pages) && pages.length > 0;
+    if (curInfo) {
+      if (hasOpen) {
+        curInfo.textContent = 'Current document: "' + base() + '" · ' + pages.length + ' page' + (pages.length === 1 ? '' : 's');
+      } else {
+        curInfo.textContent = 'No document is open yet. Create one below or switch to Browse File.';
+      }
+    }
+    if (createRow) {
+      createRow.style.display = hasOpen ? 'none' : 'flex';
+    }
+  }
+
   function ensureEncryptModal() {
     if ($('encModal')) return;
     const m = document.createElement('div');
     m.className = 'modal-backdrop';
     m.id = 'encModal';
     m.innerHTML =
-      '<div class="modal-card">' +
+      '<div class="modal-card" style="width:min(460px,96vw);display:flex;flex-direction:column;gap:10px;">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;"><strong>Encrypt PDF</strong>' +
       '<button class="tool-btn" id="encClose" aria-label="Close">✕</button></div>' +
+      '<div class="ao-seg-tabs">' +
+      '<button type="button" class="ao-seg-tab" id="encTabBrowse">Browse File</button>' +
+      '<button type="button" class="ao-seg-tab active" id="encTabCurrent">Create / Current Doc</button>' +
+      '</div>' +
+      '<div id="encBrowsePane" class="ao-source-pane" style="display:none;">' +
+      '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' +
+      '<button type="button" class="btn btn-sm btn-primary" id="encPickFileBtn">Choose File</button>' +
+      '<span id="encFileInfo" style="font-size:.76rem;color:var(--text-muted,#64748b);overflow-wrap:anywhere;">No file selected yet</span>' +
+      '</div>' +
+      '<input type="file" id="encFileInput" accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.md,image/*" hidden>' +
+      '</div>' +
+      '<div id="encCurrentPane" class="ao-source-pane" style="display:flex;">' +
+      '<div id="encCurrentInfo" style="font-size:.76rem;color:var(--text-secondary,inherit);"></div>' +
+      '<div id="encCreateRow" style="display:none;gap:6px;flex-wrap:wrap;">' +
+      '<button type="button" class="btn btn-sm" id="encNewWord">Create Word</button>' +
+      '<button type="button" class="btn btn-sm" id="encNewPdf">Create PDF</button>' +
+      '<button type="button" class="btn btn-sm" id="encNewPpt">Create PPT</button>' +
+      '</div>' +
+      '</div>' +
       '<label style="font-size:.78rem;font-weight:600;">Open password (needed to view)</label>' +
       '<input type="password" class="input-sm" id="encOpen" placeholder="Leave empty for no open password" style="width:100%;">' +
       '<label style="font-size:.78rem;font-weight:600;">Permission password (needed to change restrictions)</label>' +
       '<input type="password" class="input-sm" id="encOwner" placeholder="Optional" style="width:100%;">' +
-      '<label style="font-size:.78rem;display:flex;gap:8px;align-items:center;"><input type="checkbox" id="encPrint"> Allow printing</label>' +
-      '<label style="font-size:.78rem;display:flex;gap:8px;align-items:center;"><input type="checkbox" id="encCopy"> Allow copying text and images</label>' +
-      '<label style="font-size:.78rem;display:flex;gap:8px;align-items:center;"><input type="checkbox" id="encEdit"> Allow editing</label>' +
+      '<div style="display:flex;flex-direction:column;gap:5px;">' +
+      '<label style="font-size:.78rem;display:flex;gap:8px;align-items:center;"><input type="checkbox" id="encPrint" checked> Allow printing</label>' +
+      '<label style="font-size:.78rem;display:flex;gap:8px;align-items:center;"><input type="checkbox" id="encCopy" checked> Allow copying text and images</label>' +
+      '<label style="font-size:.78rem;display:flex;gap:8px;align-items:center;"><input type="checkbox" id="encEdit" checked> Allow editing</label>' +
+      '</div>' +
       '<div style="display:flex;justify-content:flex-end;gap:8px;">' +
       '<button class="btn" id="encCancel">Cancel</button><button class="btn btn-primary" id="encApply">Encrypt and download</button></div></div>';
     document.body.appendChild(m);
@@ -225,6 +346,28 @@
     $('encCancel').onclick = close;
     m.addEventListener('click', e => { if (e.target === m) close(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && m.classList.contains('open')) close(); });
+
+    $('encTabBrowse').onclick = () => { encSourceMode = 'browse'; updateEncSourceUI(); };
+    $('encTabCurrent').onclick = () => { encSourceMode = 'current'; updateEncSourceUI(); };
+    $('encPickFileBtn').onclick = () => $('encFileInput').click();
+    $('encFileInput').onchange = e => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!f) return;
+      encSelectedFile = f;
+      encSourceMode = 'browse';
+      updateEncSourceUI();
+    };
+
+    const createAndClose = type => {
+      close();
+      if (typeof createNewDocument === 'function') createNewDocument(type);
+      showToast('Created new ' + type.toUpperCase() + ' — add content, then click Encrypt PDF');
+    };
+    $('encNewWord').onclick = () => createAndClose('word');
+    $('encNewPdf').onclick = () => createAndClose('pdf');
+    $('encNewPpt').onclick = () => createAndClose('ppt');
+
     $('encApply').onclick = async () => {
       const userPw = $('encOpen').value;
       const rawOwner = $('encOwner').value;
@@ -235,6 +378,39 @@
       if ($('encEdit').checked) perms.push('modify', 'annot-forms');
       const hasRestriction = perms.length < 3;
       if (!userPw && !rawOwner && !hasRestriction) return showToast('Set a password or uncheck a permission to restrict');
+
+      if (encSourceMode === 'browse') {
+        if (!encSelectedFile) return showToast('Choose a file to encrypt first');
+        const file = encSelectedFile;
+        const outName = stripExt(file.name) + '_encrypted.pdf';
+        close();
+        showToast('Encrypting ' + file.name + '...');
+        try {
+          let items = [];
+          const lower = (file.name || '').toLowerCase();
+          if (file.type === 'application/pdf' || lower.endsWith('.pdf')) {
+            items = await capturePdfFileToItems(file);
+          } else if ((file.type || '').startsWith('image/')) {
+            items = await captureImageFileToItems(file);
+          } else if (typeof handleSingleOpen === 'function') {
+            await handleSingleOpen(file);
+            await raf2();
+            if (pages.length) items = await capture(pages.map((_, i) => i), 1.5);
+          } else {
+            throw new Error('Unsupported file type');
+          }
+          if (!items.length) throw new Error('No pages found in file');
+          const pdf = buildPdf(items, { encryption: { userPassword: userPw, ownerPassword: ownerPw, userPermissions: perms } });
+          pdf.save(outName);
+          showToast('Encrypted PDF exported');
+        } catch (e) {
+          console.error(e);
+          showToast('Encryption failed: ' + (e && e.message ? e.message : 'error'));
+        }
+        return;
+      }
+
+      if (!pages.length) return showToast('Create a document or switch to Browse File');
       close();
       showToast('Encrypting PDF...');
       try {
@@ -245,12 +421,17 @@
       } catch (e) { console.error(e); showToast('Encryption failed'); }
     };
   }
-  function openEncrypt() {
-    if (!need()) return;
+  function openEncrypt(preferredMode) {
     ensureEncryptModal();
+    if (preferredMode === 'browse' || preferredMode === 'current') {
+      encSourceMode = preferredMode;
+    } else {
+      encSourceMode = (Array.isArray(pages) && pages.length > 0) ? 'current' : 'browse';
+    }
     ['encOpen', 'encOwner'].forEach(id => { $(id).value = ''; });
+    updateEncSourceUI();
     $('encModal').classList.add('open');
-    $('encOpen').focus();
+    if (encSourceMode === 'current') $('encOpen').focus();
   }
   window.kaakithamPrintDocument = printDoc;
   window.kaakithamOpenEncrypt = openEncrypt;
@@ -259,6 +440,10 @@
   const css = document.createElement('style');
   css.textContent =
     '#printArea{display:none}' +
+    '.ao-seg-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--bg-subtle,#f1f5f9);padding:4px;border-radius:var(--radius-md,10px);border:1px solid var(--border,#e2e8f0);}' +
+    '.ao-seg-tab{border:0;background:transparent;color:var(--text-secondary,#475569);font:700 0.78rem inherit;padding:7px 10px;border-radius:var(--radius-sm,7px);cursor:pointer;}' +
+    '.ao-seg-tab.active{background:var(--brand,#4f46e5);color:#fff;}' +
+    '.ao-source-pane{flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--border,#e2e8f0);border-radius:var(--radius-md,10px);background:var(--bg-subtle,#f8fafc);}' +
     '@media print{body{height:auto!important;overflow:visible!important;display:block!important}' +
     'body>*:not(#printArea){display:none!important}' +
     '#printArea{display:block!important}' +

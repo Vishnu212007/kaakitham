@@ -18,6 +18,9 @@
   let scanTimer = null;
   let scanningBusy = false;
   let lastScannedValue = '';
+  let qrGenSourceMode = 'create'; // 'browse' | 'create'
+  let qrSelectedFile = null;
+  let qrSelectedFileText = '';
   let jsqrPromise = null;
   let qrcodePromise = null;
   let detector = null;
@@ -88,6 +91,10 @@
     '.kt-qr-form{display:grid;gap:9px;}',
     '.kt-qr-row2{display:grid;grid-template-columns:1fr 1fr;gap:8px;}',
     '.kt-qr-field{display:flex;flex-direction:column;gap:4px;font-size:0.75rem;font-weight:600;color:var(--text-secondary);}',
+    '.kt-qr-source-box{display:flex;flex-direction:column;gap:7px;padding:9px 11px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-subtle);}',
+    '.kt-qr-subtabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;background:var(--bg-panel,#fff);padding:3px;border-radius:var(--radius-sm);border:1px solid var(--border);}',
+    '.kt-qr-subtab{border:0;background:transparent;color:var(--text-secondary);font:700 0.74rem inherit;padding:6px 8px;border-radius:6px;cursor:pointer;}',
+    '.kt-qr-subtab.active{background:var(--brand);color:#fff;}',
     '.kt-qr-poster{background:#ffffff;color:#0f172a;border:1px solid #cbd5e1;border-radius:14px;overflow:hidden;text-align:center;max-width:300px;margin:2px auto 0;box-shadow:var(--shadow-sm);}',
     '.kt-qr-poster-hdr{background:#1b244d;color:#fff;padding:8px 12px;font:800 0.72rem/1.2 inherit;letter-spacing:0.08em;display:flex;justify-content:space-between;}',
     '.kt-qr-poster-body{padding:12px;}',
@@ -404,6 +411,37 @@
   }
 
   /* =================== QR GENERATOR & POSTER =================== */
+  function formatQrBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1048576).toFixed(2) + ' MB';
+  }
+
+  function detectFileTypeFromName(name) {
+    const lower = String(name || '').toLowerCase();
+    if (/\.pptx?$/.test(lower)) return 'ppt';
+    if (/\.pdf$/.test(lower)) return 'pdf';
+    if (/\.zip$/.test(lower)) return 'zip';
+    return 'word';
+  }
+
+  function setQrGenSourceMode(mode) {
+    qrGenSourceMode = mode === 'browse' ? 'browse' : 'create';
+    const isBrowse = qrGenSourceMode === 'browse';
+    if ($('ktQrSrcBrowse')) $('ktQrSrcBrowse').classList.toggle('active', isBrowse);
+    if ($('ktQrSrcCreate')) $('ktQrSrcCreate').classList.toggle('active', !isBrowse);
+    if ($('ktQrSrcBrowsePane')) $('ktQrSrcBrowsePane').style.display = isBrowse ? 'flex' : 'none';
+    if ($('ktQrSrcCreatePane')) $('ktQrSrcCreatePane').style.display = isBrowse ? 'none' : 'flex';
+    const embedRow = $('ktQrEmbedRow');
+    if (embedRow) embedRow.style.display = isBrowse ? 'none' : 'flex';
+    const createOpenBtn = $('ktQrCreateOpenBtn');
+    if (createOpenBtn) createOpenBtn.hidden = isBrowse;
+    const openFileBtn = $('ktQrOpenBrowsedBtn');
+    if (openFileBtn) openFileBtn.hidden = !(isBrowse && qrSelectedFile);
+    renderGeneratedQr();
+  }
+
   function buildCurrentShareQrData() {
     const typeVal = ($('ktQrGenType') && $('ktQrGenType').value) || 'word';
     const titleVal = (($('ktQrGenTitle') && $('ktQrGenTitle').value) || 'Kaakitham Document').trim();
@@ -414,6 +452,45 @@
     const baseAppUrl = location.protocol.startsWith('http')
       ? new URL('./index.html', location.href)
       : new URL('https://vishnu212007.github.io/kaakitham/index.html');
+
+    if (qrGenSourceMode === 'browse' && qrSelectedFile) {
+      const validFile = safeHttpUrl(fileUrlRaw);
+      if (validFile) {
+        const scanUrl = new URL('./scan.html', baseAppUrl);
+        scanUrl.searchParams.set('t', typeVal);
+        scanUrl.searchParams.set('w', titleVal);
+        scanUrl.searchParams.set('m', msgVal || `Open ${titleVal} in Kaakitham`);
+        scanUrl.searchParams.set('open', baseAppUrl.href);
+        scanUrl.searchParams.set('file', validFile.href);
+        scanUrl.hash = 'kk=1';
+        return { url: scanUrl.toString(), note: 'QR links directly to your hosted file URL and opens in Kaakitham.' };
+      }
+      if (qrSelectedFileText) {
+        const encoded = encodePayloadBase64Url({
+          title: titleVal,
+          docMode: typeVal === 'ppt' ? 'ppt' : (typeVal === 'pdf' ? 'pdf' : 'word'),
+          pages: [{
+            html: `<h1>${esc(titleVal)}</h1>` + qrSelectedFileText.split(/\n+/).slice(0, 60).map(l => `<p>${esc(l)}</p>`).join(''),
+            isSlide: typeVal === 'ppt',
+            theme: 'clean'
+          }]
+        });
+        if (encoded.length <= 1650) {
+          baseAppUrl.searchParams.set('kt', encoded);
+          return { url: baseAppUrl.toString(), note: 'Browsed text file embedded directly inside QR (opens offline/online).' };
+        }
+      }
+      const scanUrl = new URL('./scan.html', baseAppUrl);
+      scanUrl.searchParams.set('t', typeVal);
+      scanUrl.searchParams.set('w', titleVal);
+      scanUrl.searchParams.set('m', msgVal || `File: ${qrSelectedFile.name}`);
+      scanUrl.searchParams.set('open', baseAppUrl.href);
+      scanUrl.hash = 'kk=1';
+      return {
+        url: scanUrl.toString(),
+        note: 'Local binary files cannot fit inside a QR code — paste a hosted URL above to link directly, or share this Smart-Scan poster.'
+      };
+    }
 
     if (useCur && Array.isArray(pages) && pages.length > 0) {
       const compactPages = pages.slice(0, 12).map(p => ({
@@ -585,6 +662,24 @@
       '    <input type="file" id="ktQrImageInput" accept="image/*" hidden />',
       '  </div>',
       '  <div id="ktQrGenPane" style="display:none;flex-direction:column;gap:10px;">',
+      '    <div class="kt-qr-source-box">',
+      '      <div class="kt-qr-subtabs">',
+      '        <button type="button" class="kt-qr-subtab" id="ktQrSrcBrowse">Browse File</button>',
+      '        <button type="button" class="kt-qr-subtab active" id="ktQrSrcCreate">Create / Current Doc</button>',
+      '      </div>',
+      '      <div id="ktQrSrcBrowsePane" style="display:none;flex-direction:column;gap:6px;">',
+      '        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">',
+      '          <button type="button" class="btn btn-sm btn-primary" id="ktQrPickDocBtn">Choose File</button>',
+      '          <button type="button" class="btn btn-sm" id="ktQrOpenBrowsedBtn" hidden>Open in Kaakitham</button>',
+      '          <span id="ktQrPickedDocInfo" style="font-size:0.74rem;color:var(--text-muted);overflow-wrap:anywhere;">No file selected (.pdf, .docx, .pptx, .zip, .txt, image)</span>',
+      '        </div>',
+      '        <input type="file" id="ktQrDocFileInput" accept=".pdf,.doc,.docx,.ppt,.pptx,.zip,.txt,.md,image/*" hidden />',
+      '      </div>',
+      '      <div id="ktQrSrcCreatePane" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">',
+      '        <span id="ktQrCurDocInfo" style="font-size:0.74rem;color:var(--text-secondary);">Create a new QR poster or embed your open document.</span>',
+      '        <button type="button" class="btn btn-sm" id="ktQrCreateOpenBtn">Create &amp; Open Doc</button>',
+      '      </div>',
+      '    </div>',
       '    <div class="kt-qr-form">',
       '      <div class="kt-qr-row2">',
       '        <label class="kt-qr-field">Open Type<select class="input-sm" id="ktQrGenType"><option value="word">Word (.docx)</option><option value="ppt">PowerPoint (.pptx)</option><option value="pdf">PDF Document</option><option value="zip">ZIP Studio</option></select></label>',
@@ -592,7 +687,7 @@
       '      </div>',
       '      <label class="kt-qr-field">Prefilled Content / Message<input class="input-sm" id="ktQrGenMsg" placeholder="Optional note or opening body text..." /></label>',
       '      <label class="kt-qr-field">Hosted File URL (optional direct .docx / .pdf / .pptx link)<input class="input-sm" id="ktQrGenFileUrl" placeholder="https://example.com/report.docx" /></label>',
-      '      <label style="display:flex;align-items:center;gap:7px;font-size:0.76rem;font-weight:600;color:var(--text-secondary);">',
+      '      <label id="ktQrEmbedRow" style="display:flex;align-items:center;gap:7px;font-size:0.76rem;font-weight:600;color:var(--text-secondary);">',
       '        <input type="checkbox" id="ktQrGenUseCurrent" checked /> Embed currently open document into QR (when size allows)',
       '      </label>',
       '    </div>',
@@ -666,6 +761,41 @@
       createStarterDocFromQr('pdf', 'QR PDF', lastScannedValue);
     });
 
+    $('ktQrSrcBrowse').addEventListener('click', () => setQrGenSourceMode('browse'));
+    $('ktQrSrcCreate').addEventListener('click', () => setQrGenSourceMode('create'));
+    $('ktQrPickDocBtn').addEventListener('click', () => $('ktQrDocFileInput').click());
+    $('ktQrDocFileInput').addEventListener('change', async e => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!f) return;
+      qrSelectedFile = f;
+      qrSelectedFileText = '';
+      const detected = detectFileTypeFromName(f.name);
+      const baseTitle = f.name.replace(/\.[^.]+$/, '').trim() || 'Document';
+      if ($('ktQrGenType')) $('ktQrGenType').value = detected;
+      if ($('ktQrGenTitle')) $('ktQrGenTitle').value = baseTitle;
+      if ($('ktQrPickedDocInfo')) {
+        $('ktQrPickedDocInfo').textContent = `${f.name} (${formatQrBytes(f.size)})`;
+      }
+      if (/\.(txt|md)$/i.test(f.name) || /^text\//i.test(f.type || '')) {
+        try { qrSelectedFileText = (await f.text()).slice(0, 1200); } catch (_) {}
+      }
+      setQrGenSourceMode('browse');
+    });
+    $('ktQrOpenBrowsedBtn').addEventListener('click', async () => {
+      if (!qrSelectedFile) return;
+      const f = qrSelectedFile;
+      closeQrModal();
+      if (typeof handleSingleOpen === 'function') await handleSingleOpen(f);
+    });
+    $('ktQrCreateOpenBtn').addEventListener('click', () => {
+      const typeVal = ($('ktQrGenType') && $('ktQrGenType').value) || 'word';
+      const titleVal = (($('ktQrGenTitle') && $('ktQrGenTitle').value) || 'New Document').trim();
+      const msgVal = (($('ktQrGenMsg') && $('ktQrGenMsg').value) || '').trim();
+      closeQrModal();
+      createStarterDocFromQr(typeVal === 'zip' ? 'word' : typeVal, titleVal, msgVal);
+    });
+
     ['ktQrGenType', 'ktQrGenTitle', 'ktQrGenMsg', 'ktQrGenFileUrl', 'ktQrGenUseCurrent'].forEach(id => {
       const el = $(id);
       if (el) el.addEventListener(el.tagName === 'INPUT' && el.type !== 'checkbox' ? 'input' : 'change', renderGeneratedQr);
@@ -683,7 +813,13 @@
 
   function openQrModal(initialTab = 'scan') {
     ensureModal();
-    if (initialTab === 'gen' && Array.isArray(pages) && pages.length > 0) {
+    const hasOpen = Array.isArray(pages) && pages.length > 0;
+    if ($('ktQrCurDocInfo')) {
+      $('ktQrCurDocInfo').textContent = hasOpen
+        ? `Using active doc (${pages.length} page${pages.length === 1 ? '' : 's'}). Edit fields or create a new doc.`
+        : 'No document open yet. Fill fields below or click Create & Open Doc.';
+    }
+    if (initialTab === 'gen' && hasOpen) {
       $('ktQrGenType').value = typeof docMode !== 'undefined' && (docMode === 'ppt' || docMode === 'pdf') ? docMode : 'word';
       if ($('docTitle') && $('docTitle').value.trim()) $('ktQrGenTitle').value = $('docTitle').value.trim();
     }

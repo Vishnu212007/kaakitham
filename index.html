@@ -2807,7 +2807,6 @@
     }
 
     function encryptWelcomePdf() {
-      if (!requireWelcomePdf()) return;
       if (typeof window.kaakithamOpenEncrypt !== 'function') return showToast('Encryption tool is not ready yet');
       window.kaakithamOpenEncrypt();
     }
