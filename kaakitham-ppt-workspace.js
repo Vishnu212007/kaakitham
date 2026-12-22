@@ -3993,6 +3993,7 @@
 
     function isSlideTextBox(el) {
       if (!el || el.nodeType !== 1) return false;
+      if (!el.closest("#kkt-ppt-root, .kkt-ppt-slide, .doc-page.ppt-slide")) return false;
       if (el.closest("header, nav, .kkt-ppt-float-bar, .kkt-ppt-thumb, .kkt-img-drag-hud, .kkt-txt-drag-hud, button, select")) return false;
       const r = el.getBoundingClientRect();
       if (r.width < 30 || r.height < 18 || r.width > window.innerWidth * 0.92) return false;
@@ -4017,13 +4018,13 @@
     }
 
     document.addEventListener("pointerover", (ev) => {
-      if (global.__kktDragging) return;
+      if (ev.pointerType === "touch" || global.__kktDragging) return;
       const candidate = ev.target && ev.target.closest && ev.target.closest("[contenteditable='true'], textarea, div, p, span");
       if (candidate && isSlideTextBox(candidate)) {
         activeBox = candidate;
         positionHud(candidate);
       }
-    });
+    }, { passive: true });
 
     document.addEventListener("pointerdown", (ev) => {
       if (ev.target.closest(".kkt-txt-drag-hud")) return;

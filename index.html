@@ -1601,6 +1601,77 @@
       .left-sidebar, .right-taskbar { top: 92px; }
     }
   </style>
+  <style id="ktMobilePerf">
+    @media (max-width: 768px) {
+      /* Eliminate mobile GPU/paint lag on long multi-page docs */
+      .doc-page,
+      .kkt-ws-page {
+        content-visibility: auto;
+        contain-intrinsic-size: 794px 1123px;
+        contain: layout style;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14) !important;
+      }
+      .doc-page.active-page {
+        content-visibility: visible;
+      }
+      *, *::before, *::after {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+      }
+      .middle-stage,
+      .kkt-ws-scroll,
+      .kkt-ws-pages,
+      .kkt-ppt-canvas-wrap {
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
+      }
+      button, a, select, input, .btn, .tool-btn, .ribbon-btn, .popular-tool-card {
+        touch-action: manipulation;
+      }
+      /* Hide desktop-only hints and overlapping bottom floating pills on phone */
+      .kbd-chip,
+      #kkt-docx-pill,
+      #kkt-pptx-pill {
+        display: none !important;
+      }
+      /* Keep image toolbar compact & docked at bottom instead of covering the page */
+      .kaakitham-img-toolbar.open {
+        left: 8px !important;
+        right: 8px !important;
+        top: auto !important;
+        bottom: calc(38px + env(safe-area-inset-bottom, 0px)) !important;
+        max-width: none !important;
+        width: auto !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        padding: 6px 8px !important;
+        gap: 6px !important;
+        -webkit-overflow-scrolling: touch;
+      }
+      .kaakitham-img-toolbar .kaakitham-img-tb-row {
+        flex-wrap: nowrap !important;
+        flex: 0 0 auto;
+      }
+      .kaakitham-img-handle {
+        width: 14px !important;
+        height: 14px !important;
+        margin: -2px;
+      }
+      /* Keep status bar crisp and compact */
+      .status-bar,
+      #statusBar {
+        font-size: 0.68rem !important;
+        padding-left: 8px !important;
+        padding-right: 8px !important;
+        padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+      }
+      .welcome-hero {
+        padding: 18px 16px !important;
+      }
+    }
+  </style>
   <style id="ktPptxEdgeFix">
     body .doc-page.ppt-slide.kt-pptx-imported,
     body[data-page-margins] .doc-page.ppt-slide.kt-pptx-imported,
@@ -5326,693 +5397,1372 @@
     <script src="./kaakitham-word-workspace.js?v=v88"></script>
 <script src="./kaakitham-docx-autohook.js"></script>
 
-<!-- KT-PPT-UPGRADE-START -->
-<style id="kt-ppt-upgrade-style">
-  #kt-ppt-extra-bar {
+<!-- KT-PPT-HOME-PHASE1-START -->
+<style id="kth1-style">
+  #kth1-bar {
     display: none;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    padding: 5px 12px;
-    background: #f8fafc;
-    border-top: 1px solid #e2e8f0;
+    align-items: stretch;
+    gap: 0;
+    padding: 5px 10px 4px;
+    background: #ffffff;
     border-bottom: 1px solid #e2e8f0;
+    overflow-x: auto;
+    overflow-y: visible;
     font-family: inherit;
-    font-size: 12px;
-    color: #1e293b;
+    font-size: 11px;
+    color: #0f172a;
+    user-select: none;
     scrollbar-width: thin;
+    position: relative;
+    z-index: 40;
   }
-  #kt-ppt-extra-bar.visible { display: flex; }
-  .kt-x-label {
-    font-size: 10px;
+  #kth1-bar.kth1-show { display: flex; }
+  .kth1-grp {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 0 9px;
+    border-right: 1px solid #e2e8f0;
+    flex-shrink: 0;
+  }
+  .kth1-grp:first-child { padding-left: 2px; }
+  .kth1-grp:last-child { border-right: 0; }
+  .kth1-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    justify-content: center;
+    min-height: 48px;
+  }
+  .kth1-row {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    white-space: nowrap;
+  }
+  .kth1-lbl {
+    font-size: 9px;
     font-weight: 700;
     letter-spacing: 0.06em;
-    text-transform: uppercase;
     color: #64748b;
-    padding-right: 6px;
-    border-right: 1px solid #cbd5e1;
+    text-transform: uppercase;
+    text-align: center;
+    margin-top: 3px;
     white-space: nowrap;
-    flex-shrink: 0;
   }
-  .kt-x-btn, .kt-x-sel {
-    height: 28px;
-    padding: 0 9px;
-    border: 1px solid #cbd5e1;
-    border-radius: 7px;
-    background: #ffffff;
-    color: #0f172a;
-    font-size: 12px;
+  .kth1-btn {
+    height: 23px;
+    min-width: 24px;
+    padding: 0 6px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: #1e293b;
+    font-size: 11px;
     font-weight: 600;
+    font-family: inherit;
     cursor: pointer;
-    white-space: nowrap;
-    flex-shrink: 0;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    justify-content: center;
+    gap: 3px;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
-  .kt-x-btn:hover { background: #fff7ed; border-color: #fb923c; color: #c2410c; }
-  .kt-x-btn.active { background: #ffedd5; border-color: #f97316; color: #c2410c; }
-  .kt-x-btn.magic {
-    background: linear-gradient(135deg, #f97316, #ea580c);
-    color: #ffffff;
-    border-color: #ea580c;
+  .kth1-btn:hover { background: #f1f5f9; border-color: #cbd5e1; }
+  .kth1-btn.kth1-active { background: #ffedd5; border-color: #f97316; color: #c2410c; }
+  .kth1-btn.kth1-tall {
+    height: 48px;
+    flex-direction: column;
+    padding: 2px 8px;
+    gap: 2px;
+    border-color: #e2e8f0;
+    background: #f8fafc;
   }
-  .kt-x-btn.magic:hover { filter: brightness(1.06); color: #ffffff; }
-  .kt-x-sep { width: 1px; height: 20px; background: #cbd5e1; flex-shrink: 0; margin: 0 2px; }
-  .kt-x-chk {
-    display: inline-flex; align-items: center; gap: 4px;
-    font-size: 11px; color: #334155; white-space: nowrap; flex-shrink: 0;
+  .kth1-btn.kth1-tall:hover { background: #fff7ed; border-color: #fb923c; color: #c2410c; }
+  .kth1-btn.kth1-boxed { border-color: #e2e8f0; background: #f8fafc; }
+  .kth1-sep { width: 1px; height: 16px; background: #e2e8f0; margin: 0 2px; flex-shrink: 0; }
+  .kth1-sel {
+    height: 23px;
+    padding: 0 4px;
+    border: 1px solid #cbd5e1;
+    border-radius: 5px;
+    background: #ffffff;
+    color: #0f172a;
+    font-size: 11px;
+    cursor: pointer;
   }
-  .kt-mask-word {
-    font-weight: 900;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    line-height: 1.02;
-    background-size: cover;
-    background-position: center;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    -webkit-text-stroke: 1.5px rgba(255,255,255,0.22);
-    display: inline-block;
-    user-select: text;
+  .kth1-color {
+    width: 22px; height: 22px; padding: 1px;
+    border: 1px solid #cbd5e1; border-radius: 4px;
+    cursor: pointer; background: #fff;
   }
-  .kt-comment-box {
-    display: inline-block;
-    background: #fef9c3;
-    border: 1px solid #facc15;
-    border-radius: 8px;
-    padding: 6px 10px;
-    font-size: 13px;
-    color: #713f12;
-    margin: 6px 0;
+  .kth1-shapes-grid {
+    display: grid;
+    grid-template-columns: repeat(9, 22px);
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    background: #f8fafc;
   }
-  .kt-sa-row {
-    display: flex; gap: 8px; margin: 10px 0; flex-wrap: nowrap;
-  }
-  .kt-sa-chip {
-    flex: 1; padding: 10px; border-radius: 10px; color: #fff; font-weight: 700;
-    font-size: 13px; text-align: center;
-  }
-  /* Full-screen Morph Reveal Preview Overlay */
-  #kt-morph-modal {
-    position: fixed; inset: 0; z-index: 99999;
-    background: #020617; color: #fff;
-    display: none; place-items: center; overflow: hidden;
-    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  }
-  #kt-morph-modal.open { display: grid; }
-  .kt-morph-stage {
-    position: relative;
-    width: min(94vw, 960px);
-    aspect-ratio: 16 / 9;
-    background: #0f172a;
-    border-radius: 14px;
-    overflow: hidden;
-    box-shadow: 0 24px 64px rgba(0,0,0,0.65);
-  }
-  .kt-morph-bg {
-    position: absolute; inset: 0;
-    background-size: cover; background-position: center;
-    transition: opacity 1s cubic-bezier(.22,1,.36,1), transform 1.1s cubic-bezier(.22,1,.36,1);
-  }
-  .kt-morph-title {
-    position: absolute;
+  .kth1-sh-btn {
+    width: 22px; height: 22px; padding: 2px;
+    border: 1px solid transparent; border-radius: 4px;
+    background: transparent; cursor: pointer;
     display: grid; place-items: center;
-    font-family: Impact, "Arial Black", system-ui, sans-serif;
-    font-weight: 900; text-transform: uppercase; letter-spacing: 0.05em;
-    background-size: cover; background-position: center;
-    -webkit-background-clip: text; background-clip: text; color: transparent;
-    transition: all 1.05s cubic-bezier(.22,1,.36,1);
-    pointer-events: none;
   }
-  .kt-morph-cap {
-    position: absolute; left: 48px; bottom: 44px; max-width: 68%;
-    transition: all 0.9s cubic-bezier(.22,1,.36,1);
+  .kth1-sh-btn:hover { background: #ffedd5; border-color: #fb923c; }
+  .kth1-sh-btn.kth1-active { background: #fed7aa; border-color: #ea580c; }
+  .kth1-sh-btn svg { width: 15px; height: 15px; display: block; }
+
+  /* Dropdown Menu */
+  #kth1-menu {
+    position: fixed;
+    z-index: 99990;
+    min-width: 195px;
+    max-height: 360px;
+    overflow-y: auto;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    box-shadow: 0 12px 30px rgba(15,23,42,0.16);
+    padding: 5px;
+    display: none;
+    font-family: inherit;
+    font-size: 12px;
+    color: #0f172a;
   }
-  .kt-morph-hud {
-    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
-    display: flex; align-items: center; gap: 10px;
-    background: rgba(15,23,42,0.88); border: 1px solid rgba(255,255,255,0.2);
-    padding: 7px 14px; border-radius: 999px; font-size: 13px;
+  #kth1-menu.open { display: block; }
+  .kth1-mi {
+    width: 100%;
+    padding: 6px 9px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #0f172a;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
   }
-  .kt-morph-hud button {
-    background: rgba(255,255,255,0.14); color: #fff; border: 0;
-    padding: 5px 12px; border-radius: 999px; font-weight: 700; cursor: pointer;
+  .kth1-mi:hover { background: #fff7ed; color: #c2410c; }
+  .kth1-msep { height: 1px; background: #e2e8f0; margin: 4px 2px; }
+  .kth1-mhdr { font-size: 10px; font-weight: 700; color: #64748b; padding: 4px 9px 2px; text-transform: uppercase; letter-spacing: .05em; }
+  .kth1-swatch-row { display: flex; gap: 5px; padding: 4px 8px; flex-wrap: wrap; }
+  .kth1-sw {
+    width: 22px; height: 22px; border-radius: 5px;
+    border: 1px solid #94a3b8; cursor: pointer;
   }
-  .kt-morph-hud button:hover { background: #ea580c; }
-  /* Toast */
-  #kt-x-toast {
-    position: fixed; bottom: 20px; right: 20px; z-index: 99998;
-    background: #0f172a; color: #fff; padding: 9px 14px; border-radius: 10px;
+  .kth1-sw:hover { transform: scale(1.12); }
+
+  /* Floating Panels (Find/Replace, Selection Pane) */
+  .kth1-panel {
+    position: fixed;
+    top: 112px;
+    right: 20px;
+    z-index: 99985;
+    width: 290px;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    box-shadow: 0 18px 40px rgba(15,23,42,0.2);
+    font-family: inherit;
+    font-size: 12px;
+    color: #0f172a;
+    display: none;
+    overflow: hidden;
+  }
+  .kth1-panel.open { display: block; }
+  .kth1-phdr {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 12px; background: #f8fafc; border-bottom: 1px solid #e2e8f0;
+    font-weight: 700;
+  }
+  .kth1-pbody { padding: 10px 12px; display: grid; gap: 8px; max-height: 360px; overflow-y: auto; }
+  .kth1-pinput {
+    width: 100%; height: 30px; padding: 0 8px;
+    border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px;
+  }
+  .kth1-prow { display: flex; gap: 6px; align-items: center; }
+  .kth1-pbtn {
+    flex: 1; height: 28px; border: 1px solid #cbd5e1; border-radius: 6px;
+    background: #f8fafc; color: #0f172a; font-weight: 600; font-size: 11px; cursor: pointer;
+  }
+  .kth1-pbtn.primary { background: #ea580c; border-color: #ea580c; color: #fff; }
+  .kth1-pbtn:hover { filter: brightness(0.96); }
+  .kth1-sel-item {
+    display: flex; align-items: center; gap: 5px;
+    padding: 5px 7px; border: 1px solid #e2e8f0; border-radius: 7px; background: #f8fafc;
+  }
+  .kth1-sel-item.selected { border-color: #ea580c; background: #fff7ed; }
+  .kth1-sel-item span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; font-weight: 600; }
+
+  /* Inserted Drawing Objects on Slide */
+  .kth1-obj {
+    position: absolute;
+    box-sizing: border-box;
+    cursor: move;
+    z-index: 15;
+    user-select: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    min-height: 24px;
+    transform-origin: center center;
+  }
+  .kth1-obj.kth1-selected {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+  }
+  .kth1-obj-text {
+    position: absolute;
+    inset: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    outline: none;
+    font-size: 16px;
+    font-weight: 600;
+    word-break: break-word;
+    cursor: text;
+    color: #0f172a;
+    pointer-events: auto;
+  }
+  .kth1-obj[data-kth1-type="textbox"] {
+    background: rgba(255,255,255,0.92);
+    border: 1px dashed #64748b;
+    padding: 4px;
+  }
+  .kth1-obj[data-kth1-type="textbox"] .kth1-obj-text { position: static; width: 100%; height: 100%; }
+  .kth1-rz {
+    display: none;
+    position: absolute;
+    right: -6px;
+    bottom: -6px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #fff;
+    border: 2px solid #2563eb;
+    cursor: nwse-resize;
+    z-index: 3;
+  }
+  .kth1-obj.kth1-selected .kth1-rz { display: block; }
+  .kth1-obj svg { width: 100%; height: 100%; display: block; pointer-events: none; overflow: visible; }
+  .kth1-sec-badge {
+    position: absolute;
+    top: 6px;
+    left: 10px;
+    z-index: 12;
+    background: #ffedd5;
+    color: #9a3412;
+    border: 1px solid #fdba74;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 8px;
+    cursor: pointer;
+    letter-spacing: 0.03em;
+  }
+
+  /* SmartArt converted cards */
+  .kth1-sa {
+    display: flex; gap: 8px; margin: 10px 0; align-items: stretch; flex-wrap: nowrap;
+  }
+  .kth1-sa-card {
+    flex: 1; padding: 10px 8px; border-radius: 10px; color: #fff;
+    font-weight: 700; font-size: 13px; text-align: center;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .kth1-sa.cycle .kth1-sa-card { border-radius: 999px; min-height: 64px; }
+  .kth1-sa.list { flex-direction: column; }
+  .kth1-sa.list .kth1-sa-card { justify-content: flex-start; padding-left: 14px; border-radius: 7px; }
+
+  mark.kth1-hit { background: #fde047; color: #0f172a; padding: 0 1px; border-radius: 2px; }
+  mark.kth1-hit.cur { background: #fb923c; color: #fff; }
+
+  #kth1-toast {
+    position: fixed; bottom: 18px; right: 18px; z-index: 99999;
+    background: #0f172a; color: #fff; padding: 8px 13px; border-radius: 9px;
     font-size: 12px; font-weight: 600; opacity: 0; pointer-events: none;
-    transition: opacity 0.2s ease; box-shadow: 0 10px 24px rgba(0,0,0,0.3);
+    transition: opacity 0.18s ease; box-shadow: 0 8px 24px rgba(0,0,0,0.28);
   }
-  #kt-x-toast.show { opacity: 1; }
-  /* Picker Modal */
-  #kt-x-picker {
-    position: fixed; inset: 0; z-index: 99998; display: none; place-items: center;
-    background: rgba(15,23,42,0.45);
-  }
-  #kt-x-picker.open { display: grid; }
-  .kt-x-picker-card {
-    background: #fff; color: #0f172a; border-radius: 14px; padding: 16px;
-    width: min(92vw, 380px); box-shadow: 0 20px 50px rgba(0,0,0,0.25);
-  }
-  .kt-x-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 10px; }
-  .kt-x-grid button {
-    height: 40px; font-size: 18px; border: 1px solid #e2e8f0; border-radius: 8px;
-    background: #f8fafc; cursor: pointer;
-  }
-  .kt-x-grid button:hover { background: #ffedd5; border-color: #f97316; }
+  #kth1-toast.show { opacity: 1; }
 </style>
 
-<script id="kt-ppt-upgrade-script">
+<script id="kth1-script">
 (() => {
-  if (window.__ktPptUpgradeLoaded) return;
-  window.__ktPptUpgradeLoaded = true;
+  if (window.__kth1Loaded) return;
+  window.__kth1Loaded = true;
 
-  const EXTRA_TRANSITIONS = [
-    ['none', 'None'], ['morph', 'Morph (Objects)'], ['fade', 'Fade'],
-    ['push', 'Push'], ['wipe', 'Wipe'], ['split', 'Split'],
-    ['reveal', 'Reveal'], ['cut', 'Cut'], ['randomBars', 'Random Bars'],
-    ['shape', 'Shape'], ['uncover', 'Uncover'], ['cover', 'Cover']
-  ];
-  const DEFAULT_PHOTO = 'https://images.unsplash.com/photo-1502602898657-3e91760cbb34?w=1200';
-  const ICONS = ['🚀','💡','⭐','📊','✅','🔥','🌍','⚙️','🎯','📌','🔒','⚡','💬','📈','🏆','🧠','📎','🕒'];
-  const SYMBOLS = ['∑','π','√','∞','≠','≤','≥','Δ','±','Ω','μ','°','©','™','→','↔','≈','÷'];
-  const TAB_NAMES = ['Home','Insert','Design','Transitions','Animations','Slide Show'];
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const uid = p => p + '_' + Math.random().toString(36).slice(2, 8);
+  const SECTIONS_KEY = 'kaakitham_ppt_sections_v1';
 
-  let currentTab = 'Home';
   let lastEditable = null;
   let lastRange = null;
-  let copiedStyle = null;
-  let currentTrSound = 'none';
-  let barCollapsed = false;
+  let painterStyle = null;
+  let selectedObjs = [];
+  let activeMenuBtn = null;
+  let freeformMode = false;
+  let fillColor = '#2563eb';
+  let strokeColor = '#1e3a8a';
+  let strokeWidth = 2;
+  let strokeDash = '';
+  let sections = {};
+  try { sections = JSON.parse(localStorage.getItem(SECTIONS_KEY) || '{}'); } catch { sections = {}; }
 
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&','<':'<','>':'>','"':'"',"'":'''}[c]));
-  const safeUrl = (raw, allowDataImg = false) => {
-    const v = String(raw || '').trim();
-    if (!v) return '';
-    if (allowDataImg && /^data:image\/(png|jpe?g|webp|gif|svg\+xml);base64,/i.test(v)) return v;
-    try {
-      const u = new URL(v, location.href);
-      return (u.protocol === 'https:' || u.protocol === 'http:' || (!allowDataImg && u.protocol === 'mailto:')) ? u.href : '';
-    } catch { return ''; }
-  };
+  const isVis = el => !!(el && el.offsetParent !== null && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0);
 
   function toast(msg) {
-    let t = document.getElementById('kt-x-toast');
-    if (!t) {
-      t = document.createElement('div'); t.id = 'kt-x-toast';
-      document.body.appendChild(t);
-    }
-    t.textContent = msg;
-    t.classList.add('show');
-    clearTimeout(t._tm);
-    t._tm = setTimeout(() => t.classList.remove('show'), 2200);
+    let t = document.getElementById('kth1-toast');
+    if (!t) { t = document.createElement('div'); t.id = 'kth1-toast'; document.body.appendChild(t); }
+    t.textContent = msg; t.classList.add('show');
+    clearTimeout(t._tm); t._tm = setTimeout(() => t.classList.remove('show'), 2200);
   }
 
-  function playSound(kind) {
-    if (!kind || kind === 'none') return;
-    try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      const osc = ctx.createOscillator(), g = ctx.createGain();
-      osc.connect(g); g.connect(ctx.destination);
-      const t = ctx.currentTime;
-      if (kind === 'click') { osc.frequency.setValueAtTime(640, t); g.gain.setValueAtTime(0.08, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.06); osc.start(t); osc.stop(t + 0.07); }
-      else if (kind === 'chime') { osc.type = 'sine'; osc.frequency.setValueAtTime(523, t); osc.frequency.setValueAtTime(784, t + 0.12); g.gain.setValueAtTime(0.08, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.45); osc.start(t); osc.stop(t + 0.48); }
-      else if (kind === 'whoosh') { osc.type = 'triangle'; osc.frequency.setValueAtTime(140, t); osc.frequency.exponentialRampToValueAtTime(420, t + 0.25); g.gain.setValueAtTime(0.07, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3); osc.start(t); osc.stop(t + 0.32); }
-    } catch {}
-  }
-
-  // Track active slide editable & selection so toolbar clicks act on the right spot
+  /* Track active slide editable & selection */
   document.addEventListener('selectionchange', () => {
     const sel = window.getSelection();
     if (!sel || !sel.rangeCount) return;
     const node = sel.anchorNode;
-    const ed = node && (node.nodeType === 1 ? node : node.parentElement)?.closest('.page-editable, [contenteditable="true"]');
-    if (ed && !ed.closest('#kt-ppt-extra-bar')) {
+    const el = node && (node.nodeType === 1 ? node : node.parentElement);
+    if (!el || el.closest('#kth1-bar, #kth1-menu, .kth1-panel')) return;
+    const ed = el.closest('.page-editable, [contenteditable="true"]');
+    if (ed) {
       lastEditable = ed;
       try { lastRange = sel.getRangeAt(0).cloneRange(); } catch {}
     }
   });
 
+  function getSlideIdx() {
+    if (typeof currentPageIndex === 'number') return currentPageIndex;
+    const eds = Array.from(document.querySelectorAll('.page-editable'));
+    const ed = getActiveEditable();
+    const i = eds.indexOf(ed);
+    return i >= 0 ? i : 0;
+  }
+
   function getActiveEditable() {
-    if (lastEditable && document.body.contains(lastEditable)) return lastEditable;
+    if (lastEditable && document.body.contains(lastEditable) && isVis(lastEditable)) return lastEditable;
     return document.querySelector('.page-card.active .page-editable, .slide.active .page-editable, .page.active .page-editable, .page-editable');
   }
 
-  function restoreRangeAndInsertHtml(html) {
+  function getActiveSlideCard() {
+    const ed = getActiveEditable();
+    if (!ed) return null;
+    const card = ed.closest('.page-card, .slide-card, .slide-canvas, .page-wrapper, .page') || ed.parentElement;
+    if (card && getComputedStyle(card).position === 'static') card.style.position = 'relative';
+    return card;
+  }
+
+  function restoreSel(fn) {
     const ed = getActiveEditable();
     if (!ed) { toast('Click inside a slide first.'); return; }
     ed.focus();
     const sel = window.getSelection();
     if (lastRange && ed.contains(lastRange.commonAncestorContainer)) {
-      sel.removeAllRanges();
-      sel.addRange(lastRange);
+      sel.removeAllRanges(); sel.addRange(lastRange);
     }
-    try {
-      if (!document.execCommand('insertHTML', false, html)) {
-        const div = document.createElement('div'); div.innerHTML = html;
-        ed.appendChild(div);
-      }
-    } catch {
-      const div = document.createElement('div'); div.innerHTML = html;
-      ed.appendChild(div);
-    }
+    fn(ed, sel);
     ed.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
-  function wrapOrStepFont(delta) {
-    const ed = getActiveEditable(); if (!ed) return;
-    const sel = window.getSelection();
-    const target = (sel && sel.rangeCount && ed.contains(sel.anchorNode))
-      ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement)
-      : ed;
-    const cur = parseFloat(getComputedStyle(target).fontSize) || 20;
-    target.style.fontSize = Math.max(10, Math.min(160, cur + delta)) + 'px';
-    ed.dispatchEvent(new Event('input', { bubbles: true }));
-  }
-
-  function cycleCase() {
-    const sel = window.getSelection();
-    if (!sel || !sel.toString().trim()) { toast('Select text on the slide first.'); return; }
-    const txt = sel.toString();
-    let out = txt.toUpperCase();
-    if (txt === txt.toUpperCase()) out = txt.toLowerCase();
-    else if (txt === txt.toLowerCase()) out = txt.replace(/\b\w/g, c => c.toUpperCase());
-    document.execCommand('insertText', false, out);
-  }
-
-  function openPicker(title, items, onPick) {
-    let m = document.getElementById('kt-x-picker');
-    if (!m) {
-      m = document.createElement('div'); m.id = 'kt-x-picker';
-      document.body.appendChild(m);
-    }
-    m.innerHTML = '';
-    const card = document.createElement('div'); card.className = 'kt-x-picker-card';
-    const hdr = document.createElement('div');
-    hdr.style.cssText = 'display:flex;justify-content:space-between;align-items:center;font-weight:700';
-    hdr.textContent = title;
-    const close = document.createElement('button'); close.className = 'kt-x-btn'; close.textContent = '✕';
-    close.onclick = () => m.classList.remove('open');
-    hdr.appendChild(close);
-    const grid = document.createElement('div'); grid.className = 'kt-x-grid';
-    items.forEach(it => {
-      const b = document.createElement('button'); b.textContent = it;
-      b.onclick = () => { m.classList.remove('open'); onPick(it); };
-      grid.appendChild(b);
-    });
-    card.appendChild(hdr); card.appendChild(grid); m.appendChild(card);
-    m.onclick = e => { if (e.target === m) m.classList.remove('open'); };
-    m.classList.add('open');
-  }
-
-  // Upgrade existing Transition <select> dropdowns (top ribbon + right sidebar)
-  function upgradeTransitionSelects() {
-    document.querySelectorAll('select').forEach(sel => {
-      if (sel.closest('#kt-ppt-extra-bar')) return;
-      const opts = Array.from(sel.options).map(o => (o.value + ' ' + o.text).toLowerCase());
-      const looksLikeTransition = opts.some(t => t.includes('fade')) || opts.some(t => t.includes('transition: none'));
-      const looksLikeAnim = opts.some(t => t.includes('stagger') || t.includes('bounce') || t.includes('anim:'));
-      if (!looksLikeTransition || looksLikeAnim) return;
-      const existing = new Set(Array.from(sel.options).map(o => o.value.toLowerCase()));
-      const existingText = new Set(Array.from(sel.options).map(o => o.text.trim().toLowerCase().replace(/^transition:\s*/, '')));
-      EXTRA_TRANSITIONS.forEach(([val, label]) => {
-        if (!existing.has(val.toLowerCase()) && !existingText.has(label.toLowerCase()) && !existingText.has(val.toLowerCase())) {
-          const o = document.createElement('option');
-          o.value = val;
-          o.textContent = opts.some(t => t.includes('transition:')) ? `Transition: ${label}` : label;
-          sel.appendChild(o);
+  function applyTextStyle(styleObj) {
+    restoreSel((ed, sel) => {
+      if (sel && sel.rangeCount && !sel.isCollapsed) {
+        const range = sel.getRangeAt(0);
+        try {
+          const span = document.createElement('span');
+          Object.assign(span.style, styleObj);
+          span.appendChild(range.extractContents());
+          range.insertNode(span);
+          const nr = document.createRange();
+          nr.selectNodeContents(span);
+          sel.removeAllRanges(); sel.addRange(nr);
+          lastRange = nr.cloneRange();
+        } catch {
+          const html = sel.toString();
+          const css = Object.entries(styleObj).map(([k, v]) => k.replace(/[A-Z]/g, m => '-' + m.toLowerCase()) + ':' + v).join(';');
+          document.execCommand('insertHTML', false, `<span style="${css}">${esc(html)}</span>`);
         }
-      });
-      sel.dataset.ktTrSelect = '1';
-    });
-  }
-
-  function applyTransitionValue(val) {
-    upgradeTransitionSelects();
-    let count = 0;
-    document.querySelectorAll('select[data-kt-tr-select="1"]').forEach(sel => {
-      const match = Array.from(sel.options).find(o => o.value.toLowerCase() === val.toLowerCase() || o.text.toLowerCase().includes(val.toLowerCase()));
-      if (match) {
-        sel.value = match.value;
-        sel.dispatchEvent(new Event('change', { bubbles: true }));
-        count++;
-      }
-    });
-    if (typeof pages !== 'undefined' && Array.isArray(pages)) {
-      const activeIdx = getActiveSlideIndex();
-      if (pages[activeIdx]) pages[activeIdx].transition = val;
-    }
-    playSound(currentTrSound);
-    toast(count ? `Transition set: ${val}` : `Transition queued: ${val}`);
-    renderBar();
-  }
-
-  function getActiveSlideIndex() {
-    if (typeof currentPageIndex === 'number') return currentPageIndex;
-    const cards = Array.from(document.querySelectorAll('.page-editable'));
-    const ed = getActiveEditable();
-    const idx = cards.indexOf(ed);
-    return idx >= 0 ? idx : 0;
-  }
-
-  // Full-screen Morph Reveal Preview (YouTube Short PARIS effect)
-  function openMorphPreview(word, imgUrl) {
-    const safeImg = safeUrl(imgUrl, true) || DEFAULT_PHOTO;
-    const label = String(word || 'PARIS').trim().toUpperCase();
-    let modal = document.getElementById('kt-morph-modal');
-    if (!modal) {
-      modal = document.createElement('div'); modal.id = 'kt-morph-modal';
-      modal.innerHTML = `
-        <div class="kt-morph-stage">
-          <div class="kt-morph-bg" id="ktmBg"></div>
-          <div class="kt-morph-title" id="ktmTitle"></div>
-          <div class="kt-morph-cap" id="ktmCap"></div>
-        </div>
-        <div class="kt-morph-hud">
-          <button id="ktmS1">1. Mask Cutout</button>
-          <button id="ktmS2">2. Morph Reveal ▶</button>
-          <button id="ktmClose">✕ Close</button>
-        </div>`;
-      document.body.appendChild(modal);
-      document.getElementById('ktmClose').onclick = () => modal.classList.remove('open');
-      modal.addEventListener('click', e => { if (e.target === modal) modal.classList.remove('open'); });
-    }
-    const bg = document.getElementById('ktmBg');
-    const ttl = document.getElementById('ktmTitle');
-    const cap = document.getElementById('ktmCap');
-    bg.style.backgroundImage = `url("${safeImg}")`;
-    ttl.style.backgroundImage = `url("${safeImg}")`;
-    ttl.textContent = label;
-
-    const setStep = step => {
-      if (step === 1) {
-        bg.style.opacity = '0.10';
-        bg.style.transform = 'scale(1.12)';
-        ttl.style.cssText = `background-image:url("${safeImg}");left:0;top:0;width:100%;height:100%;font-size:clamp(72px,15vw,165px);-webkit-text-stroke:2px rgba(255,255,255,0.28);opacity:1;`;
-        cap.style.opacity = '0.85';
-        cap.style.transform = 'translateY(0)';
-        cap.innerHTML = `<div style="font-size:14px;letter-spacing:0.14em;text-transform:uppercase;color:#cbd5e1">Slide 1 · Text-Mask Cutout — Click “2. Morph Reveal”</div>`;
       } else {
-        playSound(currentTrSound === 'none' ? 'whoosh' : currentTrSound);
-        bg.style.opacity = '1';
-        bg.style.transform = 'scale(1)';
-        ttl.style.cssText = `background-image:url("${safeImg}");left:44px;top:24px;width:42%;height:96px;font-size:clamp(34px,5vw,58px);place-items:start center;-webkit-text-stroke:1.5px rgba(255,255,255,0.92);opacity:0.96;`;
-        cap.style.opacity = '1';
-        cap.style.transform = 'translateY(0)';
-        cap.innerHTML = `<div style="font-size:clamp(22px,3vw,36px);font-weight:800;text-shadow:0 4px 18px rgba(0,0,0,.75)">${esc(label)}</div><div style="font-size:15px;opacity:.92;margin-top:4px;text-shadow:0 2px 10px rgba(0,0,0,.8)">Slide 2 · Full-bleed Morph Reveal (matched by object key)</div>`;
+        const node = sel && sel.anchorNode ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement) : ed;
+        const target = (node && ed.contains(node)) ? node : ed;
+        Object.assign(target.style, styleObj);
       }
-    };
-    document.getElementById('ktmS1').onclick = () => setStep(1);
-    document.getElementById('ktmS2').onclick = () => setStep(2);
-    modal.classList.add('open');
-    setStep(1);
+    });
   }
 
-  function addTextMaskMorphPair() {
-    const word = (prompt('Hero Reveal Word (e.g. PARIS, KAAKITHAM):', 'PARIS') || 'PARIS').trim().toUpperCase();
-    const rawImg = prompt('Background Photo URL:', DEFAULT_PHOTO) || DEFAULT_PHOTO;
-    const imgUrl = safeUrl(rawImg, true) || DEFAULT_PHOTO;
-
-    const s1Html = `<div data-morph-key="hero-bg" style="background:#0f172a;padding:36px 24px;border-radius:12px;text-align:center;position:relative;overflow:hidden;min-height:300px;display:flex;flex-direction:column;justify-content:center;align-items:center;"><div data-morph-key="mask-word" class="kt-mask-word" style="font-size:112px;background-image:url('${esc(imgUrl)}');">${esc(word)}</div><p data-morph-key="hero-cap" style="color:#94a3b8;font-size:13px;letter-spacing:.12em;text-transform:uppercase;margin-top:14px;">Slide 1 · Text-Mask Cutout → Morph to Slide 2</p></div>`;
-    const s2Html = `<div data-morph-key="hero-bg" style="background:linear-gradient(to top,rgba(2,6,23,.82),rgba(2,6,23,.15)),url('${esc(imgUrl)}') center/cover no-repeat;padding:28px 34px;border-radius:12px;min-height:300px;display:flex;flex-direction:column;justify-content:space-between;color:#fff;"><div data-morph-key="mask-word" style="font-size:38px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;">${esc(word)}</div><div data-morph-key="hero-cap"><h2 style="margin:0;color:#fff;font-size:30px;">${esc(word)} — Morph Reveal</h2><p style="margin:6px 0 0;color:#e2e8f0;font-size:15px;">Matched object keys animate smoothly in PowerPoint Morph and Kaakitham Preview.</p></div></div>`;
-
-    if (typeof pages !== 'undefined' && Array.isArray(pages)) {
-      const idx = getActiveSlideIndex();
-      const base = pages[idx] || {};
-      const makeSlideObj = (html, transition) => ({
-        ...base,
-        id: 'slide_' + Math.random().toString(36).slice(2, 9),
-        isSlide: true,
-        transition,
-        html
-      });
-      pages.splice(idx + 1, 0, makeSlideObj(s1Html, 'fade'), makeSlideObj(s2Html, 'morph'));
-      if (typeof renderPages === 'function') renderPages();
-      else if (typeof renderAll === 'function') renderAll();
-      else if (typeof render === 'function') render();
-      else restoreRangeAndInsertHtml(s1Html);
-      toast(`Added 2-slide Morph pair for "${word}"`);
-    } else {
-      restoreRangeAndInsertHtml(s1Html);
-      toast(`Inserted "${word}" Text-Mask on current slide`);
-    }
-    openMorphPreview(word, imgUrl);
+  function stepFontSize(delta) {
+    restoreSel((ed, sel) => {
+      const node = sel && sel.anchorNode ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement) : ed;
+      const cur = parseFloat(getComputedStyle(node || ed).fontSize) || 20;
+      const next = Math.max(8, Math.min(160, Math.round(cur + delta))) + 'px';
+      applyTextStyle({ fontSize: next });
+    });
   }
 
-  function btn(label, onClick, cls = '') {
+  function clearFormatting() {
+    restoreSel((ed, sel) => {
+      try { document.execCommand('removeFormat', false, null); } catch {}
+      if (sel && sel.rangeCount && !sel.isCollapsed) {
+        const frag = sel.getRangeAt(0).cloneContents();
+        const text = frag.textContent || '';
+        document.execCommand('insertText', false, text);
+      } else {
+        ed.querySelectorAll('span[style], font').forEach(el => {
+          el.removeAttribute('style');
+          el.removeAttribute('color');
+          el.removeAttribute('face');
+        });
+      }
+      toast('Formatting cleared');
+    });
+  }
+
+  function changeCase(mode) {
+    restoreSel((ed, sel) => {
+      if (!sel || sel.isCollapsed) { toast('Select text on the slide first.'); return; }
+      const t = sel.toString();
+      let out = t;
+      if (mode === 'sentence') out = t.toLowerCase().replace(/(^\s*[a-z]|[.!?]\s+[a-z])/g, c => c.toUpperCase());
+      else if (mode === 'lower') out = t.toLowerCase();
+      else if (mode === 'upper') out = t.toUpperCase();
+      else if (mode === 'title') out = t.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+      else if (mode === 'toggle') out = Array.from(t).map(ch => ch === ch.toUpperCase() ? ch.toLowerCase() : ch.toUpperCase()).join('');
+      document.execCommand('insertText', false, out);
+    });
+  }
+
+  function setListStyle(ordered, styleType) {
+    restoreSel((ed, sel) => {
+      if (styleType === 'none') {
+        const cmd = ordered ? 'insertOrderedList' : 'insertUnorderedList';
+        const curList = sel && sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement)?.closest('ul,ol');
+        if (curList) document.execCommand(cmd, false, null);
+        return;
+      }
+      const cmd = ordered ? 'insertOrderedList' : 'insertUnorderedList';
+      let list = sel && sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement)?.closest('ul,ol');
+      if (!list || (ordered && list.tagName !== 'OL') || (!ordered && list.tagName !== 'UL')) {
+        document.execCommand(cmd, false, null);
+        const s2 = window.getSelection();
+        list = s2 && s2.anchorNode && (s2.anchorNode.nodeType === 1 ? s2.anchorNode : s2.anchorNode.parentElement)?.closest('ul,ol');
+      }
+      if (list) list.style.listStyleType = styleType;
+    });
+  }
+
+  function setLineSpacing(val) {
+    restoreSel((ed, sel) => {
+      const node = sel && sel.anchorNode ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement) : ed;
+      const blk = (node && node.closest('p,li,h1,h2,h3,div')) || ed;
+      if (ed.contains(blk)) blk.style.lineHeight = String(val);
+      toast(`Line spacing: ${val}`);
+    });
+  }
+
+  function setColumns(n) {
+    const ed = getActiveEditable(); if (!ed) return;
+    ed.style.columnCount = n === 1 ? '' : String(n);
+    ed.style.columnGap = n === 1 ? '' : '24px';
+    ed.dispatchEvent(new Event('input', { bubbles: true }));
+    toast(`Columns: ${n}`);
+  }
+
+  function setTextDir(mode) {
+    restoreSel((ed, sel) => {
+      const node = sel && sel.anchorNode ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement) : ed;
+      const blk = (node && node.closest('p,li,h1,h2,h3,div')) || ed;
+      if (!ed.contains(blk)) return;
+      blk.style.writingMode = ''; blk.style.transform = ''; blk.style.textOrientation = '';
+      if (mode === '90') { blk.style.writingMode = 'vertical-rl'; }
+      else if (mode === '270') { blk.style.writingMode = 'vertical-rl'; blk.style.transform = 'rotate(180deg)'; }
+      else if (mode === 'stacked') { blk.style.writingMode = 'vertical-rl'; blk.style.textOrientation = 'upright'; }
+      toast(`Text direction: ${mode}`);
+    });
+  }
+
+  function setAlignTextV(pos) {
+    const ed = getActiveEditable(); if (!ed) return;
+    ed.style.display = 'flex';
+    ed.style.flexDirection = 'column';
+    ed.style.justifyContent = pos === 'middle' ? 'center' : pos === 'bottom' ? 'flex-end' : 'flex-start';
+    ed.dispatchEvent(new Event('input', { bubbles: true }));
+    toast(`Align text: ${pos}`);
+  }
+
+  function convertToSmartArt(kind) {
+    restoreSel((ed, sel) => {
+      const raw = (sel && !sel.isCollapsed ? sel.toString() : '') || prompt('Items (comma or newline separated):', 'Plan, Build, Test, Launch') || '';
+      const items = raw.split(/[\n,]+/).map(s => s.trim()).filter(Boolean).slice(0, 6);
+      if (!items.length) return;
+      const palette = ['#2563eb','#0891b2','#059669','#7c3aed','#ea580c','#db2777'];
+      const html = `<div class="kth1-sa ${kind}">${items.map((it, i) => `<div class="kth1-sa-card" style="background:${palette[i % palette.length]}">${kind === 'process' && i > 0 ? '→ ' : ''}${esc(it)}</div>`).join('')}</div>`;
+      if (sel && !sel.isCollapsed) document.execCommand('insertHTML', false, html);
+      else ed.insertAdjacentHTML('beforeend', html);
+      toast(`Converted to SmartArt (${kind})`);
+    });
+  }
+
+  /* Dropdown Menu Helper */
+  function closeMenu() {
+    const m = document.getElementById('kth1-menu');
+    if (m) m.classList.remove('open');
+    activeMenuBtn = null;
+  }
+
+  function openMenu(anchor, builder) {
+    let m = document.getElementById('kth1-menu');
+    if (!m) { m = document.createElement('div'); m.id = 'kth1-menu'; document.body.appendChild(m); }
+    if (activeMenuBtn === anchor && m.classList.contains('open')) { closeMenu(); return; }
+    m.innerHTML = '';
+    builder(m);
+    const r = anchor.getBoundingClientRect();
+    m.style.left = Math.min(window.innerWidth - 215, Math.max(8, r.left)) + 'px';
+    m.style.top = Math.min(window.innerHeight - 80, r.bottom + 4) + 'px';
+    m.classList.add('open');
+    activeMenuBtn = anchor;
+  }
+
+  function addMi(menu, label, fn, extra = '') {
     const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'kt-x-btn' + (cls ? ' ' + cls : '');
-    b.textContent = label;
+    b.type = 'button'; b.className = 'kth1-mi';
+    b.innerHTML = `<span>${esc(label)}</span>${extra ? `<span style="font-size:10px;color:#64748b">${esc(extra)}</span>` : ''}`;
+    b.onmousedown = e => e.preventDefault();
+    b.onclick = () => { closeMenu(); fn(); };
+    menu.appendChild(b);
+  }
+  const addMsep = menu => { const d = document.createElement('div'); d.className = 'kth1-msep'; menu.appendChild(d); };
+  const addMhdr = (menu, t) => { const d = document.createElement('div'); d.className = 'kth1-mhdr'; d.textContent = t; menu.appendChild(d); };
+
+  document.addEventListener('mousedown', e => {
+    if (!e.target.closest('#kth1-menu, #kth1-bar')) closeMenu();
+  });
+
+  /* Drawing Shapes Gallery */
+  const SHAPES = [
+    ['textbox','Text Box', `<rect x="10" y="15" width="80" height="70" fill="none" stroke="#334155" stroke-width="6" stroke-dasharray="12 6"/><text x="50" y="64" font-size="48" font-weight="800" text-anchor="middle" fill="#0f172a">A</text>`],
+    ['line','Line', `<line x1="10" y1="88" x2="90" y2="12" stroke="#1e293b" stroke-width="8" stroke-linecap="round"/>`],
+    ['arrowline','Arrow Line', `<polygon points="8,84 72,20 56,20 56,8 92,8 92,44 80,44 80,28 16,92" fill="#1e293b"/>`],
+    ['rect','Rectangle', `<rect x="8" y="18" width="84" height="64" fill="FILL" stroke="STROKE" stroke-width="6"/>`],
+    ['roundrect','Rounded Rect', `<rect x="8" y="18" width="84" height="64" rx="16" fill="FILL" stroke="STROKE" stroke-width="6"/>`],
+    ['oval','Oval', `<ellipse cx="50" cy="50" rx="42" ry="34" fill="FILL" stroke="STROKE" stroke-width="6"/>`],
+    ['triangle','Triangle', `<polygon points="50,10 92,88 8,88" fill="FILL" stroke="STROKE" stroke-width="6"/>`],
+    ['rarrow','Right Arrow', `<polygon points="6,32 58,32 58,12 94,50 58,88 58,68 6,68" fill="FILL" stroke="STROKE" stroke-width="6"/>`],
+    ['darrow','Down Arrow', `<polygon points="32,6 68,6 68,58 88,58 50,94 12,58 32,58" fill="FILL" stroke="STROKE" stroke-width="6"/>`],
+    ['chevron','Chevron', `<polygon points="8,18 68,18 94,50 68,82 8,82 34,50" fill="FILL" stroke="STROKE" stroke-width="6"/>`],
+    ['elbow','Connector', `<path d="M10,20 H50 V80 H90" fill="none" stroke="STROKE" stroke-width="8" stroke-linejoin="round"/>`],
+    ['callout','Callout', `<path d="M8,10 H92 V68 H44 L22,92 L28,68 H8 Z" fill="FILL" stroke="STROKE" stroke-width="6"/>`],
+    ['brace','Brace {', `<path d="M68,8 C48,8 48,22 48,36 C48,46 38,50 28,50 C38,50 48,54 48,64 C48,78 48,92 68,92" fill="none" stroke="STROKE" stroke-width="7" stroke-linecap="round"/>`],
+    ['arc','Arc', `<path d="M10,82 A40,40 0 0,1 90,82" fill="none" stroke="STROKE" stroke-width="8" stroke-linecap="round"/>`],
+    ['star','Star', `<polygon points="50,6 62,36 95,38 70,59 78,92 50,74 22,92 30,59 5,38 38,36" fill="FILL" stroke="STROKE" stroke-width="5"/>`],
+    ['diamond','Diamond', `<polygon points="50,6 94,50 50,94 6,50" fill="FILL" stroke="STROKE" stroke-width="6"/>`],
+    ['plus','Plus', `<path d="M36,10 H64 V36 H90 V64 H64 V90 H36 V64 H10 V36 H36 Z" fill="FILL" stroke="STROKE" stroke-width="5"/>`],
+    ['scribble','Freeform / Scribble', `<path d="M12,72 C24,18 44,86 58,28 C68,60 78,40 90,62" fill="none" stroke="#1e293b" stroke-width="7" stroke-linecap="round"/>`]
+  ];
+
+  function selectObjs(list, append = false) {
+    if (!append) selectedObjs.forEach(o => o.classList.remove('kth1-selected'));
+    selectedObjs = append ? Array.from(new Set([...selectedObjs, ...list])) : [...list];
+    selectedObjs.forEach(o => o.classList.add('kth1-selected'));
+    refreshSelectionPane();
+  }
+
+  function wireObj(obj) {
+    if (obj.dataset.kth1Wired) return;
+    obj.dataset.kth1Wired = '1';
+    const rz = obj.querySelector('.kth1-rz');
+    obj.addEventListener('mousedown', e => {
+      if (e.target === rz) return;
+      if (e.target.isContentEditable && document.activeElement === e.target) return;
+      e.stopPropagation();
+      selectObjs([obj], e.shiftKey);
+      const starts = selectedObjs.map(o => ({ o, x: parseFloat(o.style.left) || 0, y: parseFloat(o.style.top) || 0 }));
+      const sx = e.clientX, sy = e.clientY;
+      const move = ev => {
+        const dx = ev.clientX - sx, dy = ev.clientY - sy;
+        starts.forEach(it => { it.o.style.left = Math.round(it.x + dx) + 'px'; it.o.style.top = Math.round(it.y + dy) + 'px'; });
+      };
+      const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); };
+      window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+    });
+    obj.addEventListener('dblclick', e => {
+      e.stopPropagation();
+      const tx = obj.querySelector('.kth1-obj-text');
+      if (tx) { tx.contentEditable = 'true'; tx.focus(); }
+    });
+    if (rz) {
+      rz.addEventListener('mousedown', e => {
+        e.stopPropagation(); e.preventDefault();
+        const sx = e.clientX, sy = e.clientY, ow = obj.offsetWidth, oh = obj.offsetHeight;
+        const move = ev => {
+          obj.style.width = Math.max(28, Math.round(ow + (ev.clientX - sx))) + 'px';
+          obj.style.height = Math.max(24, Math.round(oh + (ev.clientY - sy))) + 'px';
+        };
+        const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); };
+        window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+      });
+    }
+  }
+
+  function insertShape(type, label) {
+    if (type === 'scribble') { toggleFreeform(); return; }
+    const card = getActiveSlideCard();
+    if (!card) { toast('Open a slide first.'); return; }
+    const obj = document.createElement('div');
+    obj.className = 'kth1-obj';
+    obj.id = uid('kth1o');
+    obj.dataset.kth1Type = type;
+    obj.dataset.kth1Name = label;
+    obj.dataset.kth1Rot = '0';
+    obj.dataset.kth1FlipX = '1';
+    obj.dataset.kth1FlipY = '1';
+    const w = type === 'line' || type === 'arrowline' ? 180 : type === 'textbox' ? 220 : 140;
+    const h = type === 'line' || type === 'arrowline' ? 36 : type === 'textbox' ? 70 : 110;
+    obj.style.left = Math.max(24, Math.round((card.clientWidth - w) / 2)) + 'px';
+    obj.style.top = Math.max(24, Math.round((card.clientHeight - h) / 2)) + 'px';
+    obj.style.width = w + 'px';
+    obj.style.height = h + 'px';
+
+    if (type === 'textbox') {
+      obj.innerHTML = `<div class="kth1-obj-text" contenteditable="true">Double-click to edit</div><div class="kth1-rz"></div>`;
+    } else {
+      const def = SHAPES.find(s => s[0] === type) || SHAPES[3];
+      const inner = def[2].replace(/FILL/g, fillColor).replace(/STROKE/g, strokeColor);
+      obj.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none" data-kth1-shape="1">${inner}</svg><div class="kth1-obj-text" contenteditable="false"></div><div class="kth1-rz"></div>`;
+    }
+    card.appendChild(obj);
+    wireObj(obj);
+    selectObjs([obj]);
+    toast(`Inserted ${label}`);
+  }
+
+  function toggleFreeform() {
+    freeformMode = !freeformMode;
+    const card = getActiveSlideCard();
+    if (!card) { freeformMode = false; return; }
+    document.querySelectorAll('.kth1-sh-btn[data-sh="scribble"]').forEach(b => b.classList.toggle('kth1-active', freeformMode));
+    if (!freeformMode) { card.style.cursor = ''; return; }
+    card.style.cursor = 'crosshair';
+    toast('Drag on the slide to draw a freeform line');
+
+    const startDraw = e => {
+      if (!freeformMode) return;
+      e.preventDefault(); e.stopPropagation();
+      const rect = card.getBoundingClientRect();
+      const pts = [{ x: e.clientX - rect.left, y: e.clientY - rect.top }];
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:25';
+      const pl = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+      pl.setAttribute('fill', 'none'); pl.setAttribute('stroke', strokeColor); pl.setAttribute('stroke-width', String(strokeWidth + 1)); pl.setAttribute('stroke-linecap', 'round'); pl.setAttribute('stroke-linejoin', 'round');
+      svg.appendChild(pl); card.appendChild(svg);
+
+      const move = ev => {
+        pts.push({ x: ev.clientX - rect.left, y: ev.clientY - rect.top });
+        pl.setAttribute('points', pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+      };
+      const up = () => {
+        window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up);
+        card.removeEventListener('mousedown', startDraw);
+        card.style.cursor = ''; freeformMode = false;
+        document.querySelectorAll('.kth1-sh-btn[data-sh="scribble"]').forEach(b => b.classList.remove('kth1-active'));
+        svg.remove();
+        if (pts.length < 3) return;
+        const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+        const minX = Math.min(...xs) - 6, minY = Math.min(...ys) - 6;
+        const w = Math.max(24, Math.max(...xs) - minX + 6), h = Math.max(24, Math.max(...ys) - minY + 6);
+        const rel = pts.map(p => `${(p.x - minX).toFixed(1)},${(p.y - minY).toFixed(1)}`).join(' ');
+        const obj = document.createElement('div');
+        obj.className = 'kth1-obj'; obj.id = uid('kth1o');
+        obj.dataset.kth1Type = 'scribble'; obj.dataset.kth1Name = 'Freeform';
+        obj.dataset.kth1Rot = '0'; obj.dataset.kth1FlipX = '1'; obj.dataset.kth1FlipY = '1';
+        obj.style.cssText = `left:${Math.round(minX)}px;top:${Math.round(minY)}px;width:${Math.round(w)}px;height:${Math.round(h)}px;`;
+        obj.innerHTML = `<svg viewBox="0 0 ${w.toFixed(0)} ${h.toFixed(0)}" data-kth1-shape="1"><polyline points="${rel}" fill="none" stroke="${esc(strokeColor)}" stroke-width="${strokeWidth + 1}" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="kth1-rz"></div>`;
+        card.appendChild(obj); wireObj(obj); selectObjs([obj]);
+      };
+      window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+    };
+    card.addEventListener('mousedown', startDraw);
+  }
+
+  function applyShapeFill(val) {
+    if (!selectedObjs.length) return toast('Select a shape first.');
+    selectedObjs.forEach(o => {
+      if (o.dataset.kth1Type === 'textbox') { o.style.background = val === 'none' ? 'transparent' : val; return; }
+      o.querySelectorAll('svg [fill]').forEach(el => {
+        if (el.getAttribute('fill') !== 'none') el.setAttribute('fill', val === 'none' ? 'transparent' : val);
+      });
+    });
+  }
+
+  function applyShapeOutline(color, width = strokeWidth, dash = strokeDash) {
+    if (!selectedObjs.length) return toast('Select a shape first.');
+    strokeColor = color || strokeColor; strokeWidth = width; strokeDash = dash;
+    selectedObjs.forEach(o => {
+      if (o.dataset.kth1Type === 'textbox') {
+        o.style.border = color === 'none' ? 'none' : `${width}px ${dash ? 'dashed' : 'solid'} ${strokeColor}`;
+        return;
+      }
+      o.querySelectorAll('svg [stroke]').forEach(el => {
+        el.setAttribute('stroke', color === 'none' ? 'none' : strokeColor);
+        el.setAttribute('stroke-width', String(width * 2.5));
+        if (dash) el.setAttribute('stroke-dasharray', dash); else el.removeAttribute('stroke-dasharray');
+      });
+    });
+  }
+
+  function applyShapeEffect(eff) {
+    if (!selectedObjs.length) return toast('Select a shape first.');
+    selectedObjs.forEach(o => {
+      o.style.filter = ''; o.style.boxShadow = ''; o.style.webkitBoxReflect = '';
+      if (eff === 'shadow-sm') o.style.filter = 'drop-shadow(0 4px 6px rgba(15,23,42,.28))';
+      else if (eff === 'shadow-lg') o.style.filter = 'drop-shadow(0 12px 18px rgba(15,23,42,.42))';
+      else if (eff === 'glow-blue') o.style.filter = 'drop-shadow(0 0 10px rgba(37,99,235,.85))';
+      else if (eff === 'glow-orange') o.style.filter = 'drop-shadow(0 0 10px rgba(234,88,12,.85))';
+      else if (eff === 'soft') o.style.filter = 'blur(1.2px)';
+      else if (eff === 'bevel') o.style.filter = 'drop-shadow(-2px -2px 2px rgba(255,255,255,.7)) drop-shadow(3px 3px 4px rgba(15,23,42,.38))';
+      else if (eff === 'reflect') o.style.webkitBoxReflect = 'below 2px linear-gradient(transparent, rgba(255,255,255,.35))';
+    });
+  }
+
+  function applyQuickStyle(name) {
+    const map = {
+      blue:   ['#2563eb', '#1e3a8a', '#ffffff'],
+      orange: ['#ea580c', '#9a3412', '#ffffff'],
+      slate:  ['#0f172a', '#334155', '#ffffff'],
+      soft:   ['#dbeafe', '#2563eb', '#1e3a8a'],
+      amber:  ['#fef3c7', '#d97706', '#78350f'],
+      green:  ['#059669', '#065f46', '#ffffff'],
+      glass:  ['rgba(255,255,255,.65)', '#94a3b8', '#0f172a'],
+      outline:['none', '#1e293b', '#0f172a']
+    };
+    const [f, st, tx] = map[name] || map.blue;
+    if (!selectedObjs.length) return toast('Select a shape first.');
+    applyShapeFill(f); applyShapeOutline(st, 2, '');
+    selectedObjs.forEach(o => { const t = o.querySelector('.kth1-obj-text'); if (t) t.style.color = tx; });
+  }
+
+  function arrange(act) {
+    const card = getActiveSlideCard();
+    if (!card) return;
+    if (!selectedObjs.length) return toast('Select a shape first.');
+    const o = selectedObjs[0];
+    const z = parseInt(getComputedStyle(o).zIndex, 10) || 15;
+    if (act === 'front') o.style.zIndex = '40';
+    else if (act === 'back') o.style.zIndex = '2';
+    else if (act === 'fwd') o.style.zIndex = String(z + 2);
+    else if (act === 'bwd') o.style.zIndex = String(Math.max(1, z - 2));
+    else if (act === 'left') o.style.left = '24px';
+    else if (act === 'hcenter') o.style.left = Math.round((card.clientWidth - o.offsetWidth) / 2) + 'px';
+    else if (act === 'right') o.style.left = Math.max(0, card.clientWidth - o.offsetWidth - 24) + 'px';
+    else if (act === 'top') o.style.top = '24px';
+    else if (act === 'vcenter') o.style.top = Math.round((card.clientHeight - o.offsetHeight) / 2) + 'px';
+    else if (act === 'bottom') o.style.top = Math.max(0, card.clientHeight - o.offsetHeight - 24) + 'px';
+    else if (act === 'rot90' || act === 'rot-90' || act === 'fliph' || act === 'flipv') {
+      let r = Number(o.dataset.kth1Rot || 0), fx = Number(o.dataset.kth1FlipX || 1), fy = Number(o.dataset.kth1FlipY || 1);
+      if (act === 'rot90') r += 90;
+      if (act === 'rot-90') r -= 90;
+      if (act === 'fliph') fx *= -1;
+      if (act === 'flipv') fy *= -1;
+      o.dataset.kth1Rot = String(r); o.dataset.kth1FlipX = String(fx); o.dataset.kth1FlipY = String(fy);
+      o.style.transform = `rotate(${r}deg) scale(${fx}, ${fy})`;
+    } else if (act === 'group') {
+      if (selectedObjs.length < 2) return toast('Hold Shift + click 2+ shapes to group.');
+      const gid = uid('grp');
+      selectedObjs.forEach(x => { x.dataset.kth1Group = gid; });
+      toast(`Grouped ${selectedObjs.length} objects`);
+    } else if (act === 'ungroup') {
+      selectedObjs.forEach(x => delete x.dataset.kth1Group);
+      toast('Ungrouped');
+    } else if (act === 'delete') {
+      selectedObjs.forEach(x => x.remove());
+      selectedObjs = [];
+      refreshSelectionPane();
+    }
+  }
+
+  /* Sections */
+  function saveSections() {
+    try { localStorage.setItem(SECTIONS_KEY, JSON.stringify(sections)); } catch {}
+    renderSectionBadge();
+  }
+  function renderSectionBadge() {
+    const card = getActiveSlideCard();
+    if (!card) return;
+    card.querySelectorAll('.kth1-sec-badge').forEach(b => b.remove());
+    const idx = getSlideIdx();
+    if (sections[idx]) {
+      const b = document.createElement('div');
+      b.className = 'kth1-sec-badge';
+      b.textContent = '§ ' + sections[idx];
+      b.title = 'Click to rename/remove section';
+      b.onclick = () => {
+        const n = prompt('Rename section (leave blank to remove):', sections[idx]);
+        if (n === null) return;
+        if (n.trim()) sections[idx] = n.trim(); else delete sections[idx];
+        saveSections();
+      };
+      card.appendChild(b);
+    }
+  }
+
+  /* Find & Replace Panel */
+  let findMatches = [], findCursor = -1;
+  function clearHighlights() {
+    document.querySelectorAll('mark.kth1-hit').forEach(m => {
+      const parent = m.parentNode;
+      parent.replaceChild(document.createTextNode(m.textContent), m);
+      parent.normalize();
+    });
+    findMatches = []; findCursor = -1;
+  }
+  function openFindPanel(showReplace = false) {
+    let p = document.getElementById('kth1-find-panel');
+    if (!p) {
+      p = document.createElement('div'); p.id = 'kth1-find-panel'; p.className = 'kth1-panel';
+      p.innerHTML = `
+        <div class="kth1-phdr"><span>Find &amp; Replace</span><button class="kth1-btn" id="kth1FClose">✕</button></div>
+        <div class="kth1-pbody">
+          <input class="kth1-pinput" id="kth1FindIn" placeholder="Find what..." />
+          <input class="kth1-pinput" id="kth1RepIn" placeholder="Replace with..." />
+          <div class="kth1-prow" style="font-size:11px">
+            <label style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="kth1FCase"/> Match case</label>
+            <label style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="kth1FAllSlides"/> All slides</label>
+          </div>
+          <div class="kth1-prow">
+            <button class="kth1-pbtn" id="kth1FPrev">◀ Prev</button>
+            <button class="kth1-pbtn primary" id="kth1FNext">Find Next ▶</button>
+          </div>
+          <div class="kth1-prow">
+            <button class="kth1-pbtn" id="kth1RCurr">Replace</button>
+            <button class="kth1-pbtn" id="kth1RAll">Replace All</button>
+          </div>
+          <div id="kth1FStatus" style="font-size:11px;color:#64748b"></div>
+        </div>`;
+      document.body.appendChild(p);
+      document.getElementById('kth1FClose').onclick = () => { clearHighlights(); p.classList.remove('open'); };
+      const status = document.getElementById('kth1FStatus');
+
+      const runHighlight = () => {
+        clearHighlights();
+        const q = document.getElementById('kth1FindIn').value;
+        if (!q) { status.textContent = ''; return; }
+        const cs = document.getElementById('kth1FCase').checked;
+        const all = document.getElementById('kth1FAllSlides').checked;
+        const scopes = all ? Array.from(document.querySelectorAll('.page-editable')) : [getActiveEditable()].filter(Boolean);
+        const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), cs ? 'g' : 'gi');
+        scopes.forEach(ed => {
+          const w = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+          const nodes = []; let n;
+          while ((n = w.nextNode())) { if (n.nodeValue && rx.test(n.nodeValue)) { rx.lastIndex = 0; nodes.push(n); } }
+          nodes.forEach(tn => {
+            const frag = document.createDocumentFragment();
+            let last = 0, m; rx.lastIndex = 0;
+            while ((m = rx.exec(tn.nodeValue))) {
+              if (m.index > last) frag.appendChild(document.createTextNode(tn.nodeValue.slice(last, m.index)));
+              const mk = document.createElement('mark'); mk.className = 'kth1-hit'; mk.textContent = m[0];
+              frag.appendChild(mk); findMatches.push(mk);
+              last = m.index + m[0].length;
+            }
+            if (last < tn.nodeValue.length) frag.appendChild(document.createTextNode(tn.nodeValue.slice(last)));
+            tn.parentNode.replaceChild(frag, tn);
+          });
+        });
+        status.textContent = findMatches.length ? `Found ${findMatches.length} match(es)` : 'No matches found';
+      };
+
+      const jump = dir => {
+        if (!findMatches.length) runHighlight();
+        if (!findMatches.length) return;
+        findMatches.forEach(m => m.classList.remove('cur'));
+        findCursor = (findCursor + dir + findMatches.length) % findMatches.length;
+        const cur = findMatches[findCursor]; cur.classList.add('cur');
+        cur.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        status.textContent = `Match ${findCursor + 1} of ${findMatches.length}`;
+      };
+      document.getElementById('kth1FNext').onclick = () => jump(1);
+      document.getElementById('kth1FPrev').onclick = () => jump(-1);
+      document.getElementById('kth1FindIn').oninput = runHighlight;
+      document.getElementById('kth1RCurr').onclick = () => {
+        if (findCursor < 0 || !findMatches[findCursor]) { jump(1); return; }
+        const rep = document.getElementById('kth1RepIn').value;
+        const m = findMatches[findCursor];
+        const ed = m.closest('.page-editable');
+        m.parentNode.replaceChild(document.createTextNode(rep), m);
+        if (ed) ed.dispatchEvent(new Event('input', { bubbles: true }));
+        runHighlight();
+      };
+      document.getElementById('kth1RAll').onclick = () => {
+        runHighlight();
+        const rep = document.getElementById('kth1RepIn').value;
+        const count = findMatches.length;
+        const touched = new Set();
+        findMatches.forEach(m => {
+          const ed = m.closest('.page-editable'); if (ed) touched.add(ed);
+          m.parentNode.replaceChild(document.createTextNode(rep), m);
+        });
+        touched.forEach(ed => ed.dispatchEvent(new Event('input', { bubbles: true })));
+        clearHighlights();
+        status.textContent = `Replaced ${count} occurrence(s)`;
+      };
+    }
+    p.classList.add('open');
+    setTimeout(() => document.getElementById(showReplace ? 'kth1RepIn' : 'kth1FindIn').focus(), 40);
+  }
+
+  /* Selection Pane */
+  function refreshSelectionPane() {
+    const p = document.getElementById('kth1-sel-panel');
+    if (!p || !p.classList.contains('open')) return;
+    const body = document.getElementById('kth1SelList');
+    body.innerHTML = '';
+    const card = getActiveSlideCard();
+    if (!card) return;
+    const items = Array.from(card.querySelectorAll('.kth1-obj, .floating-box'));
+    if (!items.length) { body.innerHTML = '<div style="color:#64748b">No overlay objects on this slide yet.</div>'; return; }
+    items.forEach((el, i) => {
+      const row = document.createElement('div');
+      row.className = 'kth1-sel-item' + (selectedObjs.includes(el) ? ' selected' : '');
+      const name = document.createElement('span');
+      name.textContent = el.dataset.kth1Name || `Object ${i + 1}`;
+      name.onclick = () => selectObjs([el]);
+      const eye = document.createElement('button');
+      eye.className = 'kth1-btn'; eye.textContent = el.style.visibility === 'hidden' ? '🚫' : '👁';
+      eye.onclick = () => { el.style.visibility = el.style.visibility === 'hidden' ? '' : 'hidden'; refreshSelectionPane(); };
+      const del = document.createElement('button');
+      del.className = 'kth1-btn'; del.textContent = '🗑';
+      del.onclick = () => { el.remove(); selectedObjs = selectedObjs.filter(x => x !== el); refreshSelectionPane(); };
+      row.append(name, eye, del);
+      body.appendChild(row);
+    });
+  }
+  function openSelectionPane() {
+    let p = document.getElementById('kth1-sel-panel');
+    if (!p) {
+      p = document.createElement('div'); p.id = 'kth1-sel-panel'; p.className = 'kth1-panel';
+      p.innerHTML = `<div class="kth1-phdr"><span>Selection Pane</span><button class="kth1-btn" id="kth1SClose">✕</button></div><div class="kth1-pbody" id="kth1SelList"></div>`;
+      document.body.appendChild(p);
+      document.getElementById('kth1SClose').onclick = () => p.classList.remove('open');
+    }
+    p.classList.add('open');
+    refreshSelectionPane();
+  }
+
+  /* Build Ribbon DOM */
+  function mkBtn(label, title, onClick, cls = '') {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'kth1-btn' + (cls ? ' ' + cls : '');
+    b.innerHTML = label; b.title = title;
+    b.onmousedown = e => e.preventDefault();
     b.onclick = onClick;
     return b;
   }
-
-  function sep() {
-    const d = document.createElement('div'); d.className = 'kt-x-sep'; return d;
+  function mkGrp(label, rows) {
+    const g = document.createElement('div'); g.className = 'kth1-grp';
+    const r = document.createElement('div'); r.className = 'kth1-rows';
+    rows.forEach(x => r.appendChild(x));
+    const l = document.createElement('div'); l.className = 'kth1-lbl'; l.textContent = label;
+    g.append(r, l);
+    return g;
+  }
+  function mkRow(items) {
+    const r = document.createElement('div'); r.className = 'kth1-row';
+    items.forEach(x => r.appendChild(x));
+    return r;
   }
 
-  function findTabBar() {
-    const candidates = Array.from(document.querySelectorAll('nav, div, header')).filter(el => {
-      if (el.closest('#kt-ppt-extra-bar') || el.offsetParent === null) return false;
-      const directBtns = Array.from(el.querySelectorAll(':scope > button, :scope > [role="tab"]'));
-      const hits = directBtns.filter(b => TAB_NAMES.includes(b.textContent.trim()));
-      return hits.length >= 4;
+  function buildBar() {
+    const bar = document.createElement('div'); bar.id = 'kth1-bar';
+
+    // 1. CLIPBOARD
+    const pasteBtn = mkBtn('<span style="font-size:16px">📋</span><span>Paste ▾</span>', 'Paste options', () => {
+      openMenu(pasteBtn, m => {
+        addMi(m, 'Paste (Keep Formatting)', async () => {
+          try { const t = await navigator.clipboard.readText(); restoreSel(() => document.execCommand('insertText', false, t)); }
+          catch { document.execCommand('paste'); }
+        }, 'Ctrl+V');
+        addMi(m, 'Paste Plain Text', async () => {
+          try { const t = await navigator.clipboard.readText(); restoreSel(() => document.execCommand('insertText', false, t)); }
+          catch { toast('Press Ctrl+Shift+V to paste plain text.'); }
+        });
+      });
+    }, 'kth1-tall');
+    const painterBtn = mkBtn('🖌 Painter', 'Format Painter (click text to copy style, click target to apply)', () => {
+      if (!painterStyle) {
+        const sel = window.getSelection();
+        const node = sel && sel.anchorNode ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement) : null;
+        if (!node) return toast('Click styled text first.');
+        const cs = getComputedStyle(node);
+        painterStyle = { color: cs.color, fontFamily: cs.fontFamily, fontSize: cs.fontSize, fontWeight: cs.fontWeight, fontStyle: cs.fontStyle, textDecoration: cs.textDecoration, letterSpacing: cs.letterSpacing, textShadow: cs.textShadow, backgroundColor: cs.backgroundColor };
+        painterBtn.classList.add('kth1-active');
+        toast('Format copied — select target text & click Painter');
+      } else {
+        applyTextStyle(painterStyle);
+        painterStyle = null;
+        painterBtn.classList.remove('kth1-active');
+        toast('Format applied');
+      }
     });
-    return candidates[0] || null;
+    const clipRows = document.createElement('div'); clipRows.className = 'kth1-row';
+    clipRows.append(pasteBtn, mkRow([
+      mkBtn('✂ Cut', 'Cut', () => { document.execCommand('cut'); toast('Cut'); }),
+      mkBtn('⧉ Copy', 'Copy', () => { document.execCommand('copy'); toast('Copied'); }),
+      painterBtn
+    ]));
+    clipRows.lastChild.style.flexDirection = 'column';
+    clipRows.lastChild.style.alignItems = 'stretch';
+    bar.appendChild(mkGrp('Clipboard', [clipRows]));
+
+    // 2. SLIDES (Section)
+    const secBtn = mkBtn('▤ Section ▾', 'Manage slide sections', () => {
+      openMenu(secBtn, m => {
+        const idx = getSlideIdx();
+        addMi(m, 'Add Section Here', () => {
+          const name = prompt('Section name:', `Section ${Object.keys(sections).length + 1}`);
+          if (!name) return;
+          sections[idx] = name.trim(); saveSections(); toast(`Added section: ${name}`);
+        });
+        if (sections[idx]) {
+          addMi(m, 'Rename Current Section', () => {
+            const name = prompt('New name:', sections[idx]);
+            if (name && name.trim()) { sections[idx] = name.trim(); saveSections(); }
+          });
+          addMi(m, 'Remove Section', () => { delete sections[idx]; saveSections(); });
+        }
+        const keys = Object.keys(sections).map(Number).sort((a, b) => a - b);
+        if (keys.length) {
+          addMsep(m); addMhdr(m, 'Existing Sections');
+          keys.forEach(k => addMi(m, `§ ${sections[k]}`, () => {
+            const thumbs = document.querySelectorAll('.slide-thumb, .thumb, [data-slide-idx]');
+            if (thumbs[k]) thumbs[k].click();
+          }, `Slide ${k + 1}`));
+          addMsep(m);
+          addMi(m, 'Remove All Sections', () => { sections = {}; saveSections(); });
+        }
+      });
+    }, 'kth1-tall');
+    bar.appendChild(mkGrp('Slides', [secBtn]));
+
+    // 3. FONT EXTRAS
+    const spBtn = mkBtn('AV↔ ▾', 'Character spacing', () => {
+      openMenu(spBtn, m => {
+        [['Very Tight','-1px'],['Tight','-0.5px'],['Normal','0px'],['Loose','1.5px'],['Very Loose','3.5px']].forEach(([n, v]) =>
+          addMi(m, n, () => applyTextStyle({ letterSpacing: v }), v));
+      });
+    });
+    const caseBtn = mkBtn('Aa ▾', 'Change case', () => {
+      openMenu(caseBtn, m => {
+        addMi(m, 'Sentence case.', () => changeCase('sentence'));
+        addMi(m, 'lowercase', () => changeCase('lower'));
+        addMi(m, 'UPPERCASE', () => changeCase('upper'));
+        addMi(m, 'Capitalize Each Word', () => changeCase('title'));
+        addMi(m, 'tOGGLE cASE', () => changeCase('toggle'));
+      });
+    });
+    const hlBtn = mkBtn('🖍 ▾', 'Text Highlight Color', () => {
+      openMenu(hlBtn, m => {
+        addMhdr(m, 'Highlight Color');
+        const row = document.createElement('div'); row.className = 'kth1-swatch-row';
+        ['#fef08a','#bbf7d0','#bae6fd','#fbcfe8','#fed7aa','#e9d5ff','transparent'].forEach(c => {
+          const s = document.createElement('div'); s.className = 'kth1-sw';
+          s.style.background = c === 'transparent' ? 'linear-gradient(135deg,#fff 45%,#ef4444 48%,#ef4444 52%,#fff 55%)' : c;
+          s.title = c === 'transparent' ? 'No Highlight' : c;
+          s.onmousedown = e => e.preventDefault();
+          s.onclick = () => { closeMenu(); applyTextStyle({ backgroundColor: c }); };
+          row.appendChild(s);
+        });
+        m.appendChild(row);
+      });
+    });
+    const fClr = document.createElement('input');
+    fClr.type = 'color'; fClr.className = 'kth1-color'; fClr.value = '#ea580c'; fClr.title = 'Font Color';
+    fClr.oninput = () => applyTextStyle({ color: fClr.value });
+
+    bar.appendChild(mkGrp('Font', [
+      mkRow([
+        mkBtn('<b>A<sup>+</sup></b>', 'Increase Font Size', () => stepFontSize(2), 'kth1-boxed'),
+        mkBtn('<b>A<sub>−</sub></b>', 'Decrease Font Size', () => stepFontSize(-2), 'kth1-boxed'),
+        mkBtn('A⌫', 'Clear All Formatting', clearFormatting, 'kth1-boxed'),
+        hlBtn, fClr
+      ]),
+      mkRow([
+        mkBtn('<s>ab</s>', 'Strikethrough', () => restoreSel(() => document.execCommand('strikeThrough', false, null))),
+        mkBtn('<span style="text-shadow:1px 1px 2px rgba(0,0,0,.45)">S</span>', 'Text Shadow', () => applyTextStyle({ textShadow: '1px 2px 4px rgba(15,23,42,0.38)' })),
+        spBtn, caseBtn
+      ])
+    ]));
+
+    // 4. PARAGRAPH EXTRAS
+    const bulBtn = mkBtn('•≡ ▾', 'Bullet styles', () => {
+      openMenu(bulBtn, m => {
+        [['• Solid Disc','disc'],['◦ Hollow Circle','circle'],['▪ Square','square'],['None','none']].forEach(([l, v]) => addMi(m, l, () => setListStyle(false, v)));
+      });
+    });
+    const numBtn = mkBtn('1≡ ▾', 'Numbering styles', () => {
+      openMenu(numBtn, m => {
+        [['1, 2, 3','decimal'],['a, b, c','lower-alpha'],['A, B, C','upper-alpha'],['i, ii, iii','lower-roman'],['I, II, III','upper-roman'],['None','none']].forEach(([l, v]) => addMi(m, l, () => setListStyle(true, v)));
+      });
+    });
+    const lspBtn = mkBtn('↕ ▾', 'Line Spacing', () => {
+      openMenu(lspBtn, m => [1.0, 1.15, 1.5, 2.0, 2.5, 3.0].forEach(v => addMi(m, `${v.toFixed(2).replace(/\.00$/, '.0')}`, () => setLineSpacing(v))));
+    });
+    const colBtn = mkBtn('⫴ ▾', 'Columns', () => {
+      openMenu(colBtn, m => [1, 2, 3].forEach(n => addMi(m, `${n} Column${n > 1 ? 's' : ''}`, () => setColumns(n))));
+    });
+    const dirBtn = mkBtn('⇅ Dir ▾', 'Text Direction', () => {
+      openMenu(dirBtn, m => {
+        addMi(m, 'Horizontal', () => setTextDir('horiz'));
+        addMi(m, 'Rotate 90°', () => setTextDir('90'));
+        addMi(m, 'Rotate 270°', () => setTextDir('270'));
+        addMi(m, 'Stacked', () => setTextDir('stacked'));
+      });
+    });
+    const alvBtn = mkBtn('⊞ Align ▾', 'Align Text Vertically', () => {
+      openMenu(alvBtn, m => {
+        addMi(m, 'Top', () => setAlignTextV('top'));
+        addMi(m, 'Middle', () => setAlignTextV('middle'));
+        addMi(m, 'Bottom', () => setAlignTextV('bottom'));
+      });
+    });
+    const saBtn = mkBtn('❖ SmartArt ▾', 'Convert to SmartArt', () => {
+      openMenu(saBtn, m => {
+        addMi(m, 'Process Flow', () => convertToSmartArt('process'));
+        addMi(m, 'Accent Cards', () => convertToSmartArt('cards'));
+        addMi(m, 'Cycle Pills', () => convertToSmartArt('cycle'));
+        addMi(m, 'Vertical List', () => convertToSmartArt('list'));
+      });
+    });
+
+    bar.appendChild(mkGrp('Paragraph', [
+      mkRow([
+        bulBtn, numBtn,
+        mkBtn('⇤', 'Decrease List Level (Outdent)', () => restoreSel(() => document.execCommand('outdent', false, null))),
+        mkBtn('⇥', 'Increase List Level (Indent)', () => restoreSel(() => document.execCommand('indent', false, null))),
+        lspBtn, colBtn
+      ]),
+      mkRow([
+        mkBtn('≣', 'Justify', () => restoreSel(() => document.execCommand('justifyFull', false, null))),
+        dirBtn, alvBtn, saBtn
+      ])
+    ]));
+
+    // 5. DRAWING (Shapes Gallery + Arrange + Quick Styles + Fill/Outline/Effects)
+    const sg = document.createElement('div'); sg.className = 'kth1-shapes-grid';
+    SHAPES.forEach(([key, label, svgInner]) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'kth1-sh-btn'; b.title = label; b.dataset.sh = key;
+      b.innerHTML = `<svg viewBox="0 0 100 100">${svgInner.replace(/FILL/g, '#dbeafe').replace(/STROKE/g, '#1e3a8a')}</svg>`;
+      b.onmousedown = e => e.preventDefault();
+      b.onclick = () => insertShape(key, label);
+      sg.appendChild(b);
+    });
+
+    const arrBtn = mkBtn('▤ Arrange ▾', 'Order, align, rotate, group', () => {
+      openMenu(arrBtn, m => {
+        addMhdr(m, 'Order');
+        addMi(m, 'Bring to Front', () => arrange('front'));
+        addMi(m, 'Send to Back', () => arrange('back'));
+        addMi(m, 'Bring Forward', () => arrange('fwd'));
+        addMi(m, 'Send Backward', () => arrange('bwd'));
+        addMsep(m); addMhdr(m, 'Align');
+        addMi(m, 'Align Left', () => arrange('left'));
+        addMi(m, 'Center Horizontally', () => arrange('hcenter'));
+        addMi(m, 'Align Right', () => arrange('right'));
+        addMi(m, 'Align Top', () => arrange('top'));
+        addMi(m, 'Middle Vertically', () => arrange('vcenter'));
+        addMi(m, 'Align Bottom', () => arrange('bottom'));
+        addMsep(m); addMhdr(m, 'Group & Rotate');
+        addMi(m, 'Group Selected (Shift+Click)', () => arrange('group'));
+        addMi(m, 'Ungroup', () => arrange('ungroup'));
+        addMi(m, 'Rotate Right 90°', () => arrange('rot90'));
+        addMi(m, 'Rotate Left 90°', () => arrange('rot-90'));
+        addMi(m, 'Flip Horizontal', () => arrange('fliph'));
+        addMi(m, 'Flip Vertical', () => arrange('flipv'));
+        addMsep(m);
+        addMi(m, 'Selection Pane...', openSelectionPane);
+        addMi(m, 'Delete Selected Object', () => arrange('delete'));
+      });
+    }, 'kth1-tall');
+
+    const qsBtn = mkBtn('✦ Styles ▾', 'Quick Styles', () => {
+      openMenu(qsBtn, m => {
+        [['Blue Accent','blue'],['Orange Brand','orange'],['Dark Slate','slate'],['Soft Blue','soft'],['Warm Amber','amber'],['Emerald','green'],['Glass Card','glass'],['Outline Only','outline']].forEach(([l, k]) => addMi(m, l, () => applyQuickStyle(k)));
+      });
+    }, 'kth1-tall');
+
+    const fillBtn = mkBtn('◼ Fill ▾', 'Shape Fill', () => {
+      openMenu(fillBtn, m => {
+        addMhdr(m, 'Shape Fill');
+        const row = document.createElement('div'); row.className = 'kth1-swatch-row';
+        ['#2563eb','#ea580c','#059669','#7c3aed','#0f172a','#fef08a','#dbeafe','#ffffff','none'].forEach(c => {
+          const s = document.createElement('div'); s.className = 'kth1-sw';
+          s.style.background = c === 'none' ? 'linear-gradient(135deg,#fff 45%,#ef4444 48%,#ef4444 52%,#fff 55%)' : c;
+          s.onclick = () => { fillColor = c === 'none' ? '#ffffff' : c; applyShapeFill(c); closeMenu(); };
+          row.appendChild(s);
+        });
+        m.appendChild(row);
+        const cp = document.createElement('input'); cp.type = 'color'; cp.value = fillColor; cp.style.cssText = 'width:calc(100% - 16px);margin:4px 8px;height:28px';
+        cp.oninput = () => { fillColor = cp.value; applyShapeFill(cp.value); };
+        m.appendChild(cp);
+      });
+    });
+
+    const outBtn = mkBtn('▢ Outline ▾', 'Shape Outline', () => {
+      openMenu(outBtn, m => {
+        addMhdr(m, 'Outline Color');
+        const row = document.createElement('div'); row.className = 'kth1-swatch-row';
+        ['#1e3a8a','#ea580c','#0f172a','#059669','#64748b','#ffffff','none'].forEach(c => {
+          const s = document.createElement('div'); s.className = 'kth1-sw';
+          s.style.background = c === 'none' ? 'linear-gradient(135deg,#fff 45%,#ef4444 48%,#ef4444 52%,#fff 55%)' : c;
+          s.onclick = () => { applyShapeOutline(c, strokeWidth, strokeDash); closeMenu(); };
+          row.appendChild(s);
+        });
+        m.appendChild(row);
+        addMsep(m); addMhdr(m, 'Weight & Dashes');
+        addMi(m, 'Thin (1px)', () => applyShapeOutline(strokeColor, 1, ''));
+        addMi(m, 'Medium (2px)', () => applyShapeOutline(strokeColor, 2, ''));
+        addMi(m, 'Thick (4px)', () => applyShapeOutline(strokeColor, 4, ''));
+        addMi(m, 'Dashed', () => applyShapeOutline(strokeColor, strokeWidth, '6,4'));
+        addMi(m, 'Dotted', () => applyShapeOutline(strokeColor, strokeWidth, '2,3'));
+      });
+    });
+
+    const fxBtn = mkBtn('◈ Effects ▾', 'Shape Effects', () => {
+      openMenu(fxBtn, m => {
+        addMi(m, 'Subtle Shadow', () => applyShapeEffect('shadow-sm'));
+        addMi(m, 'Heavy Shadow', () => applyShapeEffect('shadow-lg'));
+        addMi(m, 'Reflection', () => applyShapeEffect('reflect'));
+        addMi(m, 'Glow (Blue)', () => applyShapeEffect('glow-blue'));
+        addMi(m, 'Glow (Orange)', () => applyShapeEffect('glow-orange'));
+        addMi(m, 'Soft Edges', () => applyShapeEffect('soft'));
+        addMi(m, 'Bevel / 3D', () => applyShapeEffect('bevel'));
+        addMsep(m);
+        addMi(m, 'Clear Effects', () => applyShapeEffect('none'));
+      });
+    });
+
+    const drawCol = document.createElement('div'); drawCol.className = 'kth1-rows';
+    drawCol.append(fillBtn, outBtn);
+    const drawRow = mkRow([sg, arrBtn, qsBtn, drawCol]);
+    const drawFxWrap = document.createElement('div'); drawFxWrap.className = 'kth1-rows';
+    drawFxWrap.append(fxBtn);
+    drawRow.appendChild(drawFxWrap);
+    bar.appendChild(mkGrp('Drawing', [drawRow]));
+
+    // 6. EDITING
+    const selMenuBtn = mkBtn('↖ Select ▾', 'Select tools', () => {
+      openMenu(selMenuBtn, m => {
+        addMi(m, 'Select All Slide Text', () => {
+          const ed = getActiveEditable(); if (!ed) return;
+          const r = document.createRange(); r.selectNodeContents(ed);
+          const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+        });
+        addMi(m, 'Select All Drawing Objects', () => {
+          const card = getActiveSlideCard(); if (!card) return;
+          selectObjs(Array.from(card.querySelectorAll('.kth1-obj')));
+        });
+        addMi(m, 'Selection Pane...', openSelectionPane);
+      });
+    });
+    bar.appendChild(mkGrp('Editing', [
+      mkRow([
+        mkBtn('🔎 Find', 'Find text', () => openFindPanel(false)),
+        mkBtn('⇄ Replace', 'Find & Replace', () => openFindPanel(true))
+      ]),
+      mkRow([selMenuBtn])
+    ]));
+
+    // 7. ADD-INS
+    const addinBtn = mkBtn('<span style="font-size:15px">⊞</span><span>Add-ins ▾</span>', 'Kaakitham Add-ins', () => {
+      openMenu(addinBtn, m => {
+        addMhdr(m, 'Kaakitham Extensions');
+        addMi(m, 'Open Smart-Scan QR Studio', () => window.open('./scan.html', '_blank', 'noopener'));
+        addMi(m, 'Insert Date / Time Stamp', () => restoreSel(() => document.execCommand('insertText', false, new Date().toLocaleString())));
+        addMi(m, 'Insert Quick Badge (New)', () => insertShape('roundrect', 'Badge'));
+        addMi(m, 'Copy Active Slide HTML', async () => {
+          const ed = getActiveEditable(); if (!ed) return;
+          try { await navigator.clipboard.writeText(ed.innerHTML); toast('Slide HTML copied'); }
+          catch { toast('Clipboard blocked by browser'); }
+        });
+      });
+    }, 'kth1-tall');
+    bar.appendChild(mkGrp('Add-ins', [addinBtn]));
+
+    return bar;
   }
 
-  function detectActiveTab(tabBar) {
-    const btns = Array.from(tabBar.querySelectorAll('button, [role="tab"]')).filter(b => TAB_NAMES.includes(b.textContent.trim()));
-    const byAttr = btns.find(b => b.getAttribute('aria-selected') === 'true' || /\bactive\b/i.test(b.className));
-    if (byAttr) return byAttr.textContent.trim();
-    const byBorder = btns.find(b => /234,\s*88,\s*12|249,\s*115,\s*22/.test(getComputedStyle(b).borderBottomColor + getComputedStyle(b).color));
-    return byBorder ? byBorder.textContent.trim() : currentTab;
+  /* Mount directly below Kaakitham's native Home PPT ribbon strip */
+  function findHomeRibbonAnchor() {
+    const newSlideBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'New Slide' && isVis(b));
+    if (!newSlideBtn) return null;
+    // Walk up to the horizontal ribbon container that holds New Slide, Duplicate, Delete, Layout, Font, Paragraph
+    let cur = newSlideBtn.parentElement;
+    while (cur && cur !== document.body) {
+      const txt = cur.textContent || '';
+      if (txt.includes('Duplicate') && txt.includes('Reset Slide') && txt.includes('Bullets')) {
+        return cur;
+      }
+      cur = cur.parentElement;
+    }
+    return newSlideBtn.parentElement;
   }
 
-  function renderBar() {
-    let bar = document.getElementById('kt-ppt-extra-bar');
-    const tabBar = findTabBar();
-    if (!tabBar) {
-      if (bar) bar.classList.remove('visible');
+  function syncBar() {
+    const anchor = findHomeRibbonAnchor();
+    let bar = document.getElementById('kth1-bar');
+    if (!anchor) {
+      if (bar) bar.classList.remove('kth1-show');
       return;
     }
-    if (!bar) {
-      bar = document.createElement('div');
-      bar.id = 'kt-ppt-extra-bar';
-      const anchor = tabBar.parentElement && tabBar.nextElementSibling ? tabBar.nextElementSibling : tabBar;
+    if (!bar) bar = buildBar();
+    if (bar.previousElementSibling !== anchor) {
       anchor.insertAdjacentElement('afterend', bar);
     }
-    bar.classList.add('visible');
-    bar.innerHTML = '';
-
-    const toggle = btn(barCollapsed ? '+ PPT Power Tools' : '−', () => { barCollapsed = !barCollapsed; renderBar(); });
-    toggle.title = 'Collapse or expand extra PowerPoint tools';
-    bar.appendChild(toggle);
-    if (barCollapsed) return;
-
-    const lbl = document.createElement('span');
-    lbl.className = 'kt-x-label';
-    lbl.textContent = `${currentTab} Extras`;
-    bar.appendChild(lbl);
-
-    if (currentTab === 'Home') {
-      bar.append(
-        btn('Cut', () => { document.execCommand('cut'); toast('Cut'); }),
-        btn('Copy', () => { document.execCommand('copy'); toast('Copied'); }),
-        btn('Paste', async () => {
-          try { const txt = await navigator.clipboard.readText(); restoreRangeAndInsertHtml(esc(txt)); }
-          catch { document.execCommand('paste'); }
-        }),
-        btn('Format Painter', () => {
-          const sel = window.getSelection();
-          if (!copiedStyle) {
-            const el = sel && sel.anchorNode ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement) : null;
-            if (!el) return toast('Click formatted text first.');
-            const cs = getComputedStyle(el);
-            copiedStyle = { color: cs.color, fontWeight: cs.fontWeight, fontStyle: cs.fontStyle, fontSize: cs.fontSize, fontFamily: cs.fontFamily };
-            toast('Style copied — select target text & click again');
-          } else {
-            const el = sel && sel.anchorNode ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement) : null;
-            if (el) Object.assign(el.style, copiedStyle);
-            copiedStyle = null;
-            toast('Style applied');
-          }
-        }),
-        sep(),
-        btn('A+', () => wrapOrStepFont(3)),
-        btn('A−', () => wrapOrStepFont(-3)),
-        btn('Aa Case', cycleCase),
-        btn('LTR/RTL', () => {
-          const ed = getActiveEditable(); if (!ed) return;
-          ed.dir = ed.dir === 'rtl' ? 'ltr' : 'rtl';
-          toast(`Direction: ${ed.dir.toUpperCase()}`);
-        }),
-        sep(),
-        btn('→ SmartArt', () => {
-          const txt = (window.getSelection() || '').toString().trim() || prompt('Items separated by commas:', 'Plan, Build, Test, Launch') || '';
-          const parts = txt.split(/[\n,]+/).map(s => s.trim()).filter(Boolean).slice(0, 5);
-          if (!parts.length) return;
-          const colors = ['#2563eb','#0891b2','#059669','#7c3aed','#ea580c'];
-          restoreRangeAndInsertHtml(`<div class="kt-sa-row">${parts.map((p,i)=>`<div class="kt-sa-chip" style="background:${colors[i%colors.length]}">${esc(p)}</div>`).join('')}</div>`);
-        }),
-        btn('Find & Replace', () => {
-          const find = prompt('Find text on active slide:'); if (!find) return;
-          const rep = prompt('Replace with:', '') ?? '';
-          const ed = getActiveEditable(); if (!ed) return;
-          const walk = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
-          let n; while ((n = walk.nextNode())) { if (n.nodeValue.includes(find)) n.nodeValue = n.nodeValue.split(find).join(rep); }
-          ed.dispatchEvent(new Event('input', { bubbles: true }));
-          toast('Replaced matching text');
-        })
-      );
-    } else if (currentTab === 'Insert') {
-      bar.append(
-        btn('✨ Text-Mask Art', () => {
-          const w = (prompt('Display word:', 'KAAKITHAM') || 'KAAKITHAM').trim().toUpperCase();
-          const u = safeUrl(prompt('Photo URL inside letters:', DEFAULT_PHOTO) || DEFAULT_PHOTO, true) || DEFAULT_PHOTO;
-          restoreRangeAndInsertHtml(`<div data-morph-key="mask-word" class="kt-mask-word" style="font-size:84px;background-image:url('${esc(u)}');">${esc(w)}</div>`);
-        }, 'magic'),
-        btn('WordArt', () => {
-          const w = prompt('WordArt text:', 'BIG IDEA') || 'BIG IDEA';
-          restoreRangeAndInsertHtml(`<span style="font-size:46px;font-weight:900;background:linear-gradient(135deg,#ea580c,#2563eb);-webkit-background-clip:text;background-clip:text;color:transparent;">${esc(w)}</span>`);
-        }),
-        btn('Icons', () => openPicker('Insert Icon', ICONS, ic => restoreRangeAndInsertHtml(`<span style="font-size:32px">${esc(ic)}</span>`))),
-        btn('Link', () => {
-          const u = safeUrl(prompt('URL:', 'https://vishnu212007.github.io/kaakitham/')); if (!u) return;
-          const label = (window.getSelection() || '').toString() || u;
-          restoreRangeAndInsertHtml(`<a href="${esc(u)}" target="_blank" rel="noopener" style="color:#2563eb;text-decoration:underline;">${esc(label)}</a>`);
-        }),
-        btn('Comment', () => {
-          const t = prompt('Slide comment:', 'Review this section'); if (!t) return;
-          restoreRangeAndInsertHtml(`<div class="kt-comment-box">💬 ${esc(t)}</div>`);
-        }),
-        btn('Footer / #', () => {
-          const f = prompt('Footer text:', `Kaakitham · Slide ${getActiveSlideIndex() + 1}`); if (!f) return;
-          restoreRangeAndInsertHtml(`<div style="margin-top:24px;font-size:11px;color:#64748b;border-top:1px solid #e2e8f0;padding-top:4px;text-align:right;">${esc(f)}</div>`);
-        }),
-        btn('Date', () => restoreRangeAndInsertHtml(`<span>${esc(new Date().toLocaleDateString())}</span>`)),
-        btn('Equation', () => {
-          const eq = prompt('Math expression:', 'E = mc²   |   ∑(xᵢ - μ)² / N'); if (!eq) return;
-          restoreRangeAndInsertHtml(`<span style="font-family:Georgia,serif;font-style:italic;font-size:24px;">${esc(eq)}</span>`);
-        }),
-        btn('Symbol', () => openPicker('Insert Symbol', SYMBOLS, s => restoreRangeAndInsertHtml(`<span>${esc(s)}</span>`))),
-        btn('Video/Audio', () => {
-          const u = safeUrl(prompt('Media URL:', 'https://youtube.com/shorts/C0GPZgncTnc')); if (!u) return;
-          restoreRangeAndInsertHtml(`<a href="${esc(u)}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:8px;padding:10px 14px;border-radius:10px;background:#0f172a;color:#fff;text-decoration:none;font-weight:700;">🎬 Play Media</a>`);
-        }),
-        btn('Screenshot', async () => {
-          try {
-            const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
-            const v = document.createElement('video'); v.srcObject = stream; await v.play();
-            const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
-            c.getContext('2d').drawImage(v, 0, 0);
-            stream.getTracks().forEach(tr => tr.stop());
-            restoreRangeAndInsertHtml(`<img src="${c.toDataURL('image/png')}" style="max-width:100%;border-radius:8px;" alt="Captured slide screenshot"/>`);
-          } catch { toast('Screen capture cancelled or blocked.'); }
-        })
-      );
-    } else if (currentTab === 'Design') {
-      const variants = [
-        ['Light', '#ffffff', '#0f172a'],
-        ['Slate', '#0f172a', '#f8fafc'],
-        ['Warm', '#fff7ed', '#431407'],
-        ['Indigo Grad', 'linear-gradient(135deg,#1e1b4b,#3730a3)', '#ffffff'],
-        ['Sunset Grad', 'linear-gradient(135deg,#fb923c,#db2777)', '#ffffff']
-      ];
-      variants.forEach(([name, bg, fg]) => {
-        bar.appendChild(btn(name, () => {
-          const ed = getActiveEditable(); if (!ed) return;
-          const card = ed.closest('.page, .page-card, .slide') || ed;
-          card.style.background = bg; card.style.color = fg;
-          toast(`Applied variant: ${name}`);
-        }));
-      });
-      bar.append(
-        sep(),
-        btn('16:9', () => {
-          const ed = getActiveEditable(); const card = ed && (ed.closest('.page, .page-card, .slide') || ed);
-          if (card) { card.style.aspectRatio = '16 / 9'; toast('Slide ratio set: 16:9'); }
-        }),
-        btn('4:3', () => {
-          const ed = getActiveEditable(); const card = ed && (ed.closest('.page, .page-card, .slide') || ed);
-          if (card) { card.style.aspectRatio = '4 / 3'; toast('Slide ratio set: 4:3'); }
-        })
-      );
-    } else if (currentTab === 'Transitions') {
-      bar.appendChild(btn('✨ Text-Mask Morph Pair', addTextMaskMorphPair, 'magic'));
-      bar.appendChild(sep());
-      EXTRA_TRANSITIONS.forEach(([val, label]) => {
-        bar.appendChild(btn(label, () => applyTransitionValue(val), val === 'morph' ? 'active' : ''));
-      });
-      bar.appendChild(sep());
-      const snd = document.createElement('select'); snd.className = 'kt-x-sel';
-      [['none','Sound: None'],['chime','Sound: Chime'],['click','Sound: Click'],['whoosh','Sound: Whoosh']].forEach(([v,t]) => {
-        const o = document.createElement('option'); o.value = v; o.textContent = t; snd.appendChild(o);
-      });
-      snd.value = currentTrSound;
-      snd.onchange = () => { currentTrSound = snd.value; playSound(currentTrSound); };
-      bar.appendChild(snd);
-
-      const eff = document.createElement('select'); eff.className = 'kt-x-sel';
-      ['Effect: Objects','Effect: Words','Effect: Smooth Left','Effect: Smooth Bottom'].forEach(t => {
-        const o = document.createElement('option'); o.textContent = t; eff.appendChild(o);
-      });
-      bar.appendChild(eff);
-
-      const chk = document.createElement('label'); chk.className = 'kt-x-chk';
-      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = true;
-      chk.append(cb, ' On Mouse Click');
-      bar.appendChild(chk);
-    } else if (currentTab === 'Animations') {
-      bar.append(
-        btn('!! Morph Key', () => {
-          const ed = getActiveEditable(); if (!ed) return toast('Click a slide element first.');
-          const sel = window.getSelection();
-          const target = (sel && sel.anchorNode && ed.contains(sel.anchorNode))
-            ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement)
-            : ed;
-          const k = prompt('Object Morph Key (same name on next slide animates smoothly):', target.dataset.morphKey || '!!hero');
-          if (!k) return;
-          target.dataset.morphKey = k;
-          toast(`Tagged Morph key: ${k}`);
-        }, 'magic'),
-        btn('Preview Morph Demo', () => openMorphPreview('PARIS', DEFAULT_PHOTO))
-      );
-    } else if (currentTab === 'Slide Show') {
-      bar.append(
-        btn('▶ Morph Reveal Preview', () => openMorphPreview('PARIS', DEFAULT_PHOTO), 'magic')
-      );
-    }
+    bar.classList.add('kth1-show');
+    renderSectionBadge();
   }
 
-  document.addEventListener('click', e => {
-    const b = e.target.closest('button, [role="tab"]');
-    if (!b || b.closest('#kt-ppt-extra-bar')) return;
-    const txt = b.textContent.trim();
-    if (TAB_NAMES.includes(txt)) {
-      currentTab = txt;
-      setTimeout(() => { upgradeTransitionSelects(); renderBar(); }, 60);
+  /* Deselect / Delete key for drawing objects */
+  document.addEventListener('mousedown', e => {
+    if (!e.target.closest('.kth1-obj, #kth1-bar, #kth1-menu, .kth1-panel')) {
+      selectObjs([]);
     }
-  }, true);
+  });
+  document.addEventListener('keydown', e => {
+    const tag = (document.activeElement && document.activeElement.tagName) || '';
+    if ((e.key === 'Delete' || e.key === 'Backspace') && selectedObjs.length && tag !== 'INPUT' && tag !== 'TEXTAREA' && !(document.activeElement && document.activeElement.isContentEditable)) {
+      e.preventDefault();
+      selectedObjs.forEach(o => o.remove());
+      selectedObjs = [];
+      refreshSelectionPane();
+    }
+    if (e.ctrlKey && e.key.toLowerCase() === 'f') {
+      const bar = document.getElementById('kth1-bar');
+      if (bar && bar.classList.contains('kth1-show')) { e.preventDefault(); openFindPanel(false); }
+    }
+    if (e.ctrlKey && e.key.toLowerCase() === 'h') {
+      const bar = document.getElementById('kth1-bar');
+      if (bar && bar.classList.contains('kth1-show')) { e.preventDefault(); openFindPanel(true); }
+    }
+  });
 
-  const boot = () => {
-    upgradeTransitionSelects();
-    const tb = findTabBar();
-    if (tb) currentTab = detectActiveTab(tb);
-    renderBar();
-  };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-  else boot();
-  setInterval(() => { upgradeTransitionSelects(); }, 2000);
+  // Wire any pre-existing .kth1-obj elements after reload/render
+  const wireExisting = () => document.querySelectorAll('.kth1-obj').forEach(wireObj);
+
+  document.addEventListener('click', () => setTimeout(() => { syncBar(); wireExisting(); }, 50), true);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { syncBar(); wireExisting(); });
+  else { syncBar(); wireExisting(); }
+  setInterval(() => { syncBar(); wireExisting(); }, 1000);
 })();
 </script>
-<!-- KT-PPT-UPGRADE-END -->
+<!-- KT-PPT-HOME-PHASE1-END -->
 </body>
 </html>
