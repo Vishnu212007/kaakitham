@@ -167,7 +167,7 @@
       if (canSizeBox) {
         box.style.width = `${Math.floor(natW * scale)}px`;
         box.style.height = `${Math.floor(natH * scale)}px`;
-        box.style.overflow = 'hidden';
+        box.style.overflow = 'visible';
       }
     });
   }

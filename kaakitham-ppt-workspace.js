@@ -1297,7 +1297,10 @@
 
         const startX = ev.clientX;
         const startY = ev.clientY;
-        const scale = state.currentScale || 1;
+        const _fitInner = el.closest && el.closest(".kkt-ppt-fit-inner");
+        const _fitTf = _fitInner ? getComputedStyle(_fitInner).transform : "none";
+        const _fitSc = (_fitTf && _fitTf !== "none") ? (new DOMMatrixReadOnly(_fitTf).a || 1) : 1;
+        const scale = (_fitSc && _fitSc !== 1) ? _fitSc : (state.currentScale || 1);
         const origL = Number.isFinite(parseFloat(el.style.left)) ? parseFloat(el.style.left) : el.offsetLeft || 0;
         const origT = Number.isFinite(parseFloat(el.style.top)) ? parseFloat(el.style.top) : el.offsetTop || 0;
         const origW = Math.max(20, parseFloat(el.style.width) || el.offsetWidth || 120);
@@ -3265,7 +3268,10 @@
         const origT = parseFloat(el.style.top) || el.offsetTop || 0;
         const origW = parseFloat(el.style.width) || el.offsetWidth || 200;
         const origH = parseFloat(el.style.height) || el.offsetHeight || 140;
-        const scale = state.currentScale || 1;
+        const _fitInner = el.closest && el.closest(".kkt-ppt-fit-inner");
+        const _fitTf = _fitInner ? getComputedStyle(_fitInner).transform : "none";
+        const _fitSc = (_fitTf && _fitTf !== "none") ? (new DOMMatrixReadOnly(_fitTf).a || 1) : 1;
+        const scale = (_fitSc && _fitSc !== 1) ? _fitSc : (state.currentScale || 1);
 
         const ratio = origH > 0 ? origW / origH : 1;
         const isCorner = mx !== 0 && my !== 0;
@@ -3694,7 +3700,7 @@
       };
 
       const onMove = (m) => {
-        const _inner = target.closest && target.closest(".kkt-ppt-fit-inner");
+        const _inner = box.closest && box.closest(".kkt-ppt-fit-inner");
         const _tf = _inner ? getComputedStyle(_inner).transform : "none";
         const _sc = (_tf && _tf !== "none") ? (new DOMMatrixReadOnly(_tf).a || 1) : 1;
         curX = Math.round(baseX + (m.clientX - startX) / _sc);
@@ -3838,7 +3844,7 @@
       };
 
       const onMove = (m) => {
-        const _inner = target.closest && target.closest(".kkt-ppt-fit-inner");
+        const _inner = box.closest && box.closest(".kkt-ppt-fit-inner");
         const _tf = _inner ? getComputedStyle(_inner).transform : "none";
         const _sc = (_tf && _tf !== "none") ? (new DOMMatrixReadOnly(_tf).a || 1) : 1;
         curX = Math.round(baseX + (m.clientX - startX) / _sc);
@@ -3980,7 +3986,7 @@
       };
 
       const onMove = (m) => {
-        const _inner = target.closest && target.closest(".kkt-ppt-fit-inner");
+        const _inner = box.closest && box.closest(".kkt-ppt-fit-inner");
         const _tf = _inner ? getComputedStyle(_inner).transform : "none";
         const _sc = (_tf && _tf !== "none") ? (new DOMMatrixReadOnly(_tf).a || 1) : 1;
         curX = Math.round(baseX + (m.clientX - startX) / _sc);
@@ -4148,7 +4154,7 @@
       };
 
       const onMove = (m) => {
-        const _inner = target.closest && target.closest(".kkt-ppt-fit-inner");
+        const _inner = box.closest && box.closest(".kkt-ppt-fit-inner");
         const _tf = _inner ? getComputedStyle(_inner).transform : "none";
         const _sc = (_tf && _tf !== "none") ? (new DOMMatrixReadOnly(_tf).a || 1) : 1;
         curX = Math.round(baseX + (m.clientX - startX) / _sc);

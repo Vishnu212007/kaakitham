@@ -1,5 +1,5 @@
-const STATIC_CACHE = 'kaakitham-static-v177';
-const RUNTIME_CACHE = 'kaakitham-runtime-v177';
+const STATIC_CACHE = 'kaakitham-static-v178';
+const RUNTIME_CACHE = 'kaakitham-runtime-v178';
 
 const CORE_ASSETS = [
   './',
@@ -123,7 +123,7 @@ self.addEventListener("fetch", (event) => { /* v88 localhost bypass */ if (self.
           caches.match(req, { ignoreSearch: true }).then((cached) => {
             if (cached) return cached;
             return req.mode === 'navigate'
-              ? caches.match('./index.html', { ignoreSearch: true }).then((cached) => cached || caches.match('./', { ignoreSearch: true })).then((c) => c || caches.match('./', { ignoreSearch: true }))
+              ? caches.match('./index.html', { ignoreSearch: true }).then((c) => c || caches.match('./', { ignoreSearch: true }))
               : undefined;
           })
         )
@@ -170,7 +170,7 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       if (clientList.length > 0) return clientList[0].focus();
-      return self.clients.openWindow('./index.html', "./js/kaakitham-core.js", './js/kaakitham-layout-fix.css', './js/kaakitham-layout-fix.js', './js/kt-ppt-home.js', './js/kt-ppt-insert.js', './js/kt-ppt-design.js', './js/kt-ppt-transitions.js', './js/kt-ppt-slideshow.js', './js/kt-ppt-animations.js', './js/kt-ai-studio.js', './js/kaakitham-addons.css');
+      return self.clients.openWindow('./index.html');
     })
   );
 });

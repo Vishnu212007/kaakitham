@@ -78,18 +78,13 @@
 
   let slideIdSeq = 0;
   function getStableSlideId(card) {
-    if (!card) return 'sl_0';
-    if (!card.dataset.ktSlideId) {
-      card.dataset.ktSlideId = 'sl_' + (++slideIdSeq) + '_' + Math.random().toString(36).slice(2, 6);
-    }
-    return card.dataset.ktSlideId;
-  }
-    function getStableSlideId(card) {
     if (!card) return 'slide_0';
-    if (!card.dataset.ktSlideId) {
+    const cur = card.dataset.ktSlideId;
+    const isDup = cur && Array.from(document.querySelectorAll('[data-kt-slide-id]')).some(el => el !== card && el.dataset.ktSlideId === cur);
+    if (!cur || isDup) {
       const uid = (typeof crypto !== 'undefined' && crypto.randomUUID)
         ? crypto.randomUUID()
-        : (Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10));
+        : (Date.now().toString(36) + '_' + (++slideIdSeq) + '_' + Math.random().toString(36).slice(2, 8));
       card.dataset.ktSlideId = 'slide_' + uid;
     }
     return card.dataset.ktSlideId;
@@ -129,6 +124,19 @@
     return { edHtml, shapes, sig };
   }
 
+  function pruneNodeCache() {
+    if (!nodeCache.size) return;
+    const referenced = new Set();
+    state.undoStacks.forEach(st => {
+      st.list.forEach(snap => snap.shapes.forEach(s => referenced.add(s.id)));
+    });
+    for (const [id, el] of nodeCache.entries()) {
+      if (!referenced.has(id) && (!el || !el.isConnected)) {
+        nodeCache.delete(id);
+      }
+    }
+  }
+
   function pushUndo(card) {
     if (!card || isApplying) return;
     if (!cardObservers.has(card)) wireCard(card);
@@ -142,6 +150,7 @@
     st.list.push(snap);
     if (st.list.length > MAX_UNDO) st.list.shift();
     st.idx = st.list.length - 1;
+    pruneNodeCache();
   }
 
   function applySnapshot(card, snap) {
@@ -157,10 +166,7 @@
       }
       const keepIds = new Set(snap.shapes.map(s => s.id));
       Array.from(card.querySelectorAll(SHAPE_SEL)).forEach(el => {
-        if (!keepIds.has(el.dataset.ktId)) {
-          if (el.dataset.ktId) nodeCache.delete(el.dataset.ktId);
-          el.remove();
-        }
+        if (!keepIds.has(el.dataset.ktId)) el.remove();
       });
       snap.shapes.forEach(s => {
         let el = card.querySelector(`[data-kt-id="${s.id}"]`) || nodeCache.get(s.id);
@@ -321,6 +327,18 @@
     });
   }
 
+  function normalizeRelTarget(target) {
+    const raw = String(target || '').trim().replace(/\\/g, '/');
+    if (!raw) return '';
+    const baseParts = raw.startsWith('/') ? [] : ['ppt'];
+    for (const seg of raw.replace(/^\/+/, '').split('/')) {
+      if (!seg || seg === '.') continue;
+      if (seg === '..') baseParts.pop();
+      else baseParts.push(seg);
+    }
+    return baseParts.join('/');
+  }
+
   async function resolveOrderedSlidePaths(zip) {
     const presFile = zip.file('ppt/presentation.xml');
     const relsFile = zip.file('ppt/_rels/presentation.xml.rels');
@@ -329,11 +347,13 @@
         const presXml = await presFile.async('string');
         const relsXml = await relsFile.async('string');
         const relMap = new Map();
-        const relRe = /<Relationship\b[^>]*\bId="([^"]+)"[^>]*\bTarget="([^"]+)"/gi;
-        let rm;
-        while ((rm = relRe.exec(relsXml)) !== null) {
-          const target = rm[2].replace(/^\/+/, '');
-          relMap.set(rm[1], target.startsWith('ppt/') ? target : 'ppt/' + target);
+        const tagRe = /<Relationship\b([^>]*?)\/?>/gi;
+        let tm;
+        while ((tm = tagRe.exec(relsXml)) !== null) {
+          const attrs = tm[1];
+          const idM = attrs.match(/\bId="([^"]+)"/i);
+          const tgtM = attrs.match(/\bTarget="([^"]+)"/i);
+          if (idM && tgtM) relMap.set(idM[1], normalizeRelTarget(tgtM[1]));
         }
         const ordered = [];
         const sldRe = /<p:sldId\b[^>]*\br:id="([^"]+)"/gi;
