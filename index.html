@@ -211,12 +211,18 @@
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
+    html {
+      height: 100%;
+      overflow: hidden !important;
+    }
+
     body {
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
       background: var(--bg-app);
       color: var(--text-main);
-      height: 100vh;
-      overflow: hidden;
+      height: 100dvh;
+      max-height: 100dvh;
+      overflow: hidden !important;
       display: flex;
       flex-direction: column;
       user-select: none;
@@ -620,6 +626,7 @@
     /* MAIN 3-COLUMN WORKSPACE */
     .workspace {
       flex: 1;
+      min-height: 0;
       display: flex;
       overflow: hidden;
       position: relative;
@@ -5397,6 +5404,10 @@
     document.getElementById('sigModal').addEventListener('click', (e) => {
       if (e.target === e.currentTarget) closeSignatureModal();
     });
+
+    window.addEventListener('scroll', () => {
+      if (window.scrollY || window.scrollX) window.scrollTo(0, 0);
+    }, { passive: true });
 
     window.addEventListener('resize', () => {
       if (document.getElementById('presentOverlay').classList.contains('open')) renderPresentSlide();
