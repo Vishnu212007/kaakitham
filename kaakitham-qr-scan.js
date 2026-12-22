@@ -1,0 +1,725 @@
+/* Kaakitham QR Scanner & Smart Document QR Studio:
+   Scan any QR code by live camera or image file to directly open Word (.docx), PowerPoint (.pptx),
+   PDF, ZIP archives, or Smart-Scan links inside Kaakitham — plus generate & download GPay-style
+   QR Posters or insert QR codes directly into active pages/slides.
+   Load before </body>:
+   <script src="kaakitham-qr-scan.js"></script> */
+(function () {
+  'use strict';
+
+  const $ = id => document.getElementById(id);
+  const JSQR_CDN = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js';
+  const QRCODE_CDN = 'https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js';
+  const FILE_EXT_RE = /\.(docx?|pdf|pptx?|zip|png|jpe?g|webp|txt|md)(?:$|[?#])/i;
+
+  let modal = null;
+  let stream = null;
+  let facingMode = 'environment';
+  let scanTimer = null;
+  let scanningBusy = false;
+  let lastScannedValue = '';
+  let jsqrPromise = null;
+  let qrcodePromise = null;
+  let detector = null;
+  let detectorChecked = false;
+
+  function notify(msg) {
+    if (typeof showToast === 'function') showToast(msg);
+  }
+
+  function esc(str) {
+    if (typeof escapeHtml === 'function') return escapeHtml(str);
+    return String(str || '').replace(/[&<>"']/g, ch => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[ch]));
+  }
+
+  function safeHttpUrl(raw) {
+    try {
+      const u = new URL(String(raw || '').trim(), location.href);
+      if (u.protocol === 'http:' || u.protocol === 'https:') return u;
+    } catch (_) {}
+    return null;
+  }
+
+  function sanitizeFragmentHtml(raw) {
+    const div = document.createElement('div');
+    div.innerHTML = String(raw || '');
+    div.querySelectorAll('script,iframe,object,embed,link,meta,style').forEach(n => n.remove());
+    div.querySelectorAll('*').forEach(el => {
+      Array.from(el.attributes).forEach(attr => {
+        if (/^on/i.test(attr.name) || /^javascript:/i.test(attr.value || '')) {
+          el.removeAttribute(attr.name);
+        }
+      });
+    });
+    return div.innerHTML;
+  }
+
+  function encodePayloadBase64Url(obj) {
+    const json = JSON.stringify(obj);
+    const bytes = new TextEncoder().encode(json);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  }
+
+  function decodePayloadBase64Url(b64u) {
+    const pad = b64u.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = pad + '==='.slice((pad.length + 3) % 4);
+    const bin = atob(padded);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+
+  /* =================== STYLES =================== */
+  const style = document.createElement('style');
+  style.textContent = [
+    '.kt-qr-card{width:min(560px,96vw);max-height:92vh;overflow-y:auto;display:flex;flex-direction:column;gap:12px;}',
+    '.kt-qr-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--bg-subtle);padding:4px;border-radius:var(--radius-md);border:1px solid var(--border);}',
+    '.kt-qr-tab{border:0;background:transparent;color:var(--text-secondary);font:700 0.8rem inherit;padding:8px 10px;border-radius:var(--radius-sm);cursor:pointer;}',
+    '.kt-qr-tab.active{background:var(--brand);color:#fff;}',
+    '.kt-qr-stage{position:relative;width:100%;min-height:240px;max-height:42vh;background:#0f172a;border-radius:var(--radius-md);overflow:hidden;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);}',
+    '.kt-qr-video{width:100%;max-height:42vh;object-fit:cover;display:block;}',
+    '.kt-qr-reticle{position:absolute;width:188px;height:188px;border:2.5px solid #38bdf8;border-radius:16px;box-shadow:0 0 0 9999px rgba(15,23,42,0.38);pointer-events:none;}',
+    '.kt-qr-result{display:none;flex-direction:column;gap:8px;padding:10px 12px;background:var(--bg-subtle);border:1px solid var(--border-strong);border-radius:var(--radius-md);}',
+    '.kt-qr-result.open{display:flex;}',
+    '.kt-qr-form{display:grid;gap:9px;}',
+    '.kt-qr-row2{display:grid;grid-template-columns:1fr 1fr;gap:8px;}',
+    '.kt-qr-field{display:flex;flex-direction:column;gap:4px;font-size:0.75rem;font-weight:600;color:var(--text-secondary);}',
+    '.kt-qr-poster{background:#ffffff;color:#0f172a;border:1px solid #cbd5e1;border-radius:14px;overflow:hidden;text-align:center;max-width:300px;margin:2px auto 0;box-shadow:var(--shadow-sm);}',
+    '.kt-qr-poster-hdr{background:#1b244d;color:#fff;padding:8px 12px;font:800 0.72rem/1.2 inherit;letter-spacing:0.08em;display:flex;justify-content:space-between;}',
+    '.kt-qr-poster-body{padding:12px;}',
+    '.kt-qr-canvas-box{display:inline-flex;padding:8px;border:2px solid #e2e8f0;border-radius:12px;background:#fff;}',
+    '@media(max-width:520px){.kt-qr-row2{grid-template-columns:1fr;}}'
+  ].join('');
+  document.head.appendChild(style);
+
+  /* =================== LIBRARIES (LAZY) =================== */
+  function loadScriptOnce(url, globalName) {
+    if (window[globalName]) return Promise.resolve(window[globalName]);
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = url;
+      s.onload = () => (window[globalName] ? resolve(window[globalName]) : reject(new Error(`${globalName} unavailable`)));
+      s.onerror = () => reject(new Error(`Failed to load ${globalName}`));
+      document.head.appendChild(s);
+    });
+  }
+
+  function ensureJsQr() {
+    if (window.jsQR) return Promise.resolve(window.jsQR);
+    if (!jsqrPromise) jsqrPromise = loadScriptOnce(JSQR_CDN, 'jsQR').catch(err => { jsqrPromise = null; throw err; });
+    return jsqrPromise;
+  }
+
+  function ensureQrCodeLib() {
+    if (window.QRCode) return Promise.resolve(window.QRCode);
+    if (!qrcodePromise) qrcodePromise = loadScriptOnce(QRCODE_CDN, 'QRCode').catch(err => { qrcodePromise = null; throw err; });
+    return qrcodePromise;
+  }
+
+  async function getDetector() {
+    if (detectorChecked) return detector;
+    detectorChecked = true;
+    if ('BarcodeDetector' in window) {
+      try {
+        const supported = typeof window.BarcodeDetector.getSupportedFormats === 'function'
+          ? await window.BarcodeDetector.getSupportedFormats()
+          : ['qr_code'];
+        if (supported.includes('qr_code')) {
+          detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+        }
+      } catch (_) { detector = null; }
+    }
+    return detector;
+  }
+
+  async function decodeQrFromSource(source, width, height) {
+    const det = await getDetector();
+    if (det) {
+      try {
+        const codes = await det.detect(source);
+        if (codes && codes.length && codes[0].rawValue) return codes[0].rawValue;
+      } catch (_) {}
+    }
+    const jsQR = await ensureJsQr();
+    const w = Math.max(64, Math.min(960, Math.round(width || 640)));
+    const h = Math.max(64, Math.min(960, Math.round(height || 480)));
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(source, 0, 0, w, h);
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const decoded = jsQR(imgData.data, w, h, { inversionAttempts: 'attemptBoth' });
+    return decoded && decoded.data ? decoded.data : null;
+  }
+
+  /* =================== DOCUMENT OPENING / DISPATCH =================== */
+  function openStructuredDocument(docData) {
+    if (!docData || !Array.isArray(docData.pages) || !docData.pages.length) return false;
+    const mode = docData.docMode === 'ppt' ? 'ppt' : (docData.docMode === 'pdf' ? 'pdf' : 'word');
+    if (typeof flushAutosave === 'function') flushAutosave();
+    if (typeof pages !== 'undefined') {
+      pages = docData.pages.slice(0, 60).map(p => ({
+        html: sanitizeFragmentHtml(p && p.html ? p.html : '<p></p>') || '<p></p>',
+        isSlide: mode === 'ppt' ? true : !!(p && p.isSlide),
+        theme: (p && p.theme) || 'clean',
+        drawing: null,
+        boxes: [],
+        pageSetup: !p?.isSlide ? (p?.pageSetup || { size: 'A4', orientation: 'portrait' }) : undefined
+      }));
+    }
+    if (typeof docMode !== 'undefined') docMode = mode;
+    if (typeof activePageIndex !== 'undefined') activePageIndex = 0;
+    if (typeof currentDocId !== 'undefined' && typeof generateId === 'function') currentDocId = generateId();
+    if ($('docTitle')) $('docTitle').value = String(docData.title || `Kaakitham_${mode.toUpperCase()}`).slice(0, 90);
+    if (typeof setViewMode === 'function') setViewMode('editor');
+    if (typeof setEditRibbon === 'function') setEditRibbon(true);
+    if (typeof renderPages === 'function') renderPages();
+    if (typeof autoFitOnNarrowViewport === 'function') autoFitOnNarrowViewport();
+    if (typeof resetHistory === 'function') resetHistory();
+    if (typeof scheduleAutosave === 'function') scheduleAutosave();
+    notify(`Opened ${mode.toUpperCase()}: ${docData.title || 'QR Document'}`);
+    return true;
+  }
+
+  async function openRemoteFileUrl(urlObj) {
+    if (!urlObj || typeof handleSingleOpen !== 'function') return false;
+    notify(`Fetching ${urlObj.pathname.split('/').pop() || 'document'}...`);
+    try {
+      const res = await fetch(urlObj.href);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const rawName = decodeURIComponent((urlObj.pathname.split('/').pop() || '').trim());
+      const extFromMime = blob.type.includes('pdf') ? 'pdf'
+        : blob.type.includes('wordprocessingml') ? 'docx'
+          : blob.type.includes('presentationml') ? 'pptx'
+            : blob.type.includes('zip') ? 'zip' : '';
+      const name = rawName && FILE_EXT_RE.test(rawName) ? rawName : (`Kaakitham_QR.${extFromMime || 'pdf'}`);
+      const file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
+      await handleSingleOpen(file);
+      return true;
+    } catch (err) {
+      if (typeof window.openKaakithamWebBrowser === 'function') {
+        window.openKaakithamWebBrowser(urlObj.href);
+        notify('Opened file link in Online Browser (remote host blocked direct CORS read)');
+        return true;
+      }
+      window.open(urlObj.href, '_blank', 'noopener');
+      return true;
+    }
+  }
+
+  function createStarterDocFromQr(mode, title, bodyText) {
+    const validMode = mode === 'ppt' ? 'ppt' : (mode === 'pdf' ? 'pdf' : 'word');
+    if (typeof createNewDocument === 'function') {
+      createNewDocument(validMode);
+    }
+    const cleanTitle = String(title || `Scanned_${validMode.toUpperCase()}`).trim().slice(0, 90);
+    if ($('docTitle')) $('docTitle').value = cleanTitle;
+    if (Array.isArray(pages) && pages[0]) {
+      const safeBody = bodyText
+        ? bodyText.split(/\n+/).map(l => `<p>${esc(l)}</p>`).join('')
+        : (validMode === 'ppt' ? '<p>Opened via Kaakitham QR Scan.</p>' : '<p>Opened via Kaakitham QR Scan. Start editing here.</p>');
+      pages[0].html = `<h1>${esc(cleanTitle)}</h1>${safeBody}`;
+      if (typeof renderPages === 'function') renderPages();
+      if (typeof resetHistory === 'function') resetHistory();
+      if (typeof scheduleAutosave === 'function') scheduleAutosave();
+    }
+    notify(`Opened ${validMode.toUpperCase()}: ${cleanTitle}`);
+    return true;
+  }
+
+  async function dispatchQrPayload(rawText) {
+    const trimmed = String(rawText || '').trim();
+    if (!trimmed) return false;
+
+    // 1. Direct prefixed Kaakitham doc JSON
+    if (trimmed.startsWith('KAAKITHAM_DOC:')) {
+      try {
+        const docObj = decodePayloadBase64Url(trimmed.slice('KAAKITHAM_DOC:'.length));
+        if (openStructuredDocument(docObj)) return true;
+      } catch (_) {}
+    }
+    if (trimmed.startsWith('KAAKITHAM_ID:')) {
+      const id = trimmed.slice('KAAKITHAM_ID:'.length).trim();
+      if (id && typeof loadSavedDoc === 'function') {
+        const lib = typeof getLibrary === 'function' ? getLibrary() : [];
+        if (lib.some(d => d.id === id)) {
+          await loadSavedDoc(id);
+          return true;
+        }
+      }
+    }
+
+    // 2. HTTP(S) URL or web+kaakitham link
+    if (/^web\+kaakitham:/i.test(trimmed)) {
+      const act = trimmed.replace(/^web\+kaakitham:\/*/i, '').toLowerCase();
+      if (act === 'word' || act === 'pdf' || act === 'ppt') {
+        return createStarterDocFromQr(act, `New ${act.toUpperCase()}`, '');
+      }
+      if ((act === 'compress' || act === 'combine' || act === 'zip') && typeof openStudioTool === 'function') {
+        openStudioTool(act);
+        return true;
+      }
+    }
+
+    const urlObj = safeHttpUrl(trimmed);
+    if (urlObj) {
+      const p = urlObj.searchParams;
+      // Direct embedded serialized doc (?kt=...)
+      if (p.get('kt')) {
+        try {
+          const docObj = decodePayloadBase64Url(p.get('kt'));
+          if (openStructuredDocument(docObj)) return true;
+        } catch (_) {}
+      }
+      // Saved doc ID (?docId=...)
+      if (p.get('docId') && typeof loadSavedDoc === 'function') {
+        const lib = typeof getLibrary === 'function' ? getLibrary() : [];
+        if (lib.some(d => d.id === p.get('docId'))) {
+          await loadSavedDoc(p.get('docId'));
+          return true;
+        }
+      }
+      // Linked downloadable document file (?file=... or direct .docx/.pdf/.pptx/.zip URL)
+      const linkedFile = p.get('file') ? safeHttpUrl(p.get('file')) : null;
+      if (linkedFile) return await openRemoteFileUrl(linkedFile);
+      if (FILE_EXT_RE.test(urlObj.pathname)) return await openRemoteFileUrl(urlObj);
+
+      // Kaakitham / Smart-Scan parameter route (?action= / ?t= / ?w= / ?m= / ?open=)
+      const modeRaw = (p.get('action') || p.get('t') || p.get('type') || '').toLowerCase();
+      const normalizedMode = modeRaw === 'pptx' ? 'ppt' : (modeRaw === 'docx' ? 'word' : modeRaw);
+      const openParam = p.get('open') ? safeHttpUrl(p.get('open')) : null;
+      if (openParam && FILE_EXT_RE.test(openParam.pathname)) {
+        return await openRemoteFileUrl(openParam);
+      }
+      if (normalizedMode === 'compress' || normalizedMode === 'combine' || normalizedMode === 'zip') {
+        if (typeof openStudioTool === 'function') {
+          openStudioTool(normalizedMode);
+          return true;
+        }
+      }
+      if (normalizedMode === 'word' || normalizedMode === 'pdf' || normalizedMode === 'ppt' || p.has('w')) {
+        const wordTitle = p.get('w') || 'QR Document';
+        const wordMsg = p.get('m') || '';
+        return createStarterDocFromQr(normalizedMode || 'word', wordTitle, wordMsg);
+      }
+
+      // Generic web link -> open in Online Browser or new tab
+      if (openParam && openParam.origin !== location.origin) {
+        if (typeof window.openKaakithamWebBrowser === 'function') {
+          window.openKaakithamWebBrowser(openParam.href);
+          return true;
+        }
+        window.open(openParam.href, '_blank', 'noopener');
+        return true;
+      }
+      return false;
+    }
+
+    return false;
+  }
+
+  /* =================== CAMERA SCANNER LOOP =================== */
+  function stopCamera() {
+    if (scanTimer) {
+      clearInterval(scanTimer);
+      scanTimer = null;
+    }
+    if (stream) {
+      stream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
+      stream = null;
+    }
+    const v = $('ktQrVideo');
+    if (v) v.srcObject = null;
+  }
+
+  async function startCamera() {
+    const v = $('ktQrVideo');
+    const st = $('ktQrStatus');
+    if (!v) return;
+    stopCamera();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (st) st.textContent = 'Camera stream unavailable here. Use "Scan QR Image" below.';
+      return;
+    }
+    if (st) st.textContent = 'Starting camera... Point at any Kaakitham or document QR code.';
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+      });
+      v.srcObject = stream;
+      await v.play().catch(() => {});
+      if (st) st.textContent = 'Scanning live... Hold QR steady inside the frame.';
+      scanTimer = setInterval(async () => {
+        if (scanningBusy || !v.videoWidth || !v.videoHeight) return;
+        scanningBusy = true;
+        try {
+          const val = await decodeQrFromSource(v, v.videoWidth, v.videoHeight);
+          if (val) {
+            await handleDecodedText(val);
+          }
+        } catch (_) {}
+        finally { scanningBusy = false; }
+      }, 280);
+    } catch (_) {
+      if (st) st.textContent = 'Camera access blocked. Choose a QR screenshot image below.';
+    }
+  }
+
+  async function handleDecodedText(raw) {
+    lastScannedValue = String(raw || '').trim();
+    if (!lastScannedValue) return;
+    stopCamera();
+
+    const handled = await dispatchQrPayload(lastScannedValue);
+    if (handled) {
+      closeQrModal();
+      return;
+    }
+
+    // Not an auto-launch Kaakitham doc: let user pick Word / PPT / PDF / Link directly!
+    const box = $('ktQrResultBox');
+    const valEl = $('ktQrResultText');
+    const linkBtn = $('ktQrOpenUrlBtn');
+    const st = $('ktQrStatus');
+    if (st) st.textContent = 'QR decoded! Choose how to open it:';
+    if (valEl) valEl.textContent = lastScannedValue;
+    if (linkBtn) {
+      const u = safeHttpUrl(lastScannedValue);
+      linkBtn.hidden = !u;
+      linkBtn.onclick = () => {
+        if (!u) return;
+        closeQrModal();
+        if (typeof window.openKaakithamWebBrowser === 'function') window.openKaakithamWebBrowser(u.href);
+        else window.open(u.href, '_blank', 'noopener');
+      };
+    }
+    if (box) box.classList.add('open');
+  }
+
+  /* =================== QR GENERATOR & POSTER =================== */
+  function buildCurrentShareQrData() {
+    const typeVal = ($('ktQrGenType') && $('ktQrGenType').value) || 'word';
+    const titleVal = (($('ktQrGenTitle') && $('ktQrGenTitle').value) || 'Kaakitham Document').trim();
+    const msgVal = (($('ktQrGenMsg') && $('ktQrGenMsg').value) || '').trim();
+    const fileUrlRaw = (($('ktQrGenFileUrl') && $('ktQrGenFileUrl').value) || '').trim();
+    const useCur = !!($('ktQrGenUseCurrent') && $('ktQrGenUseCurrent').checked);
+
+    const baseAppUrl = location.protocol.startsWith('http')
+      ? new URL('./index.html', location.href)
+      : new URL('https://vishnu212007.github.io/kaakitham/index.html');
+
+    if (useCur && Array.isArray(pages) && pages.length > 0) {
+      const compactPages = pages.slice(0, 12).map(p => ({
+        html: String(p.html || '<p></p>').replace(/<img[^>]+src=["']data:[^"']+["'][^>]*>/gi, '[Image]'),
+        isSlide: !!p.isSlide,
+        theme: p.theme || 'clean'
+      }));
+      const encoded = encodePayloadBase64Url({
+        title: titleVal,
+        docMode: typeof docMode !== 'undefined' ? docMode : typeVal,
+        pages: compactPages
+      });
+      if (encoded.length <= 1650) {
+        baseAppUrl.searchParams.set('kt', encoded);
+        return { url: baseAppUrl.toString(), note: 'Full document embedded directly in QR (opens anywhere offline/online).' };
+      }
+      if (typeof currentDocId === 'string' && currentDocId) {
+        baseAppUrl.searchParams.set('docId', currentDocId);
+        baseAppUrl.searchParams.set('action', typeVal);
+        baseAppUrl.searchParams.set('w', titleVal);
+        if (msgVal) baseAppUrl.searchParams.set('m', msgVal);
+        return { url: baseAppUrl.toString(), note: 'Document was too large to embed directly; QR links saved local doc ID + title.' };
+      }
+    }
+
+    const scanUrl = new URL('./scan.html', baseAppUrl);
+    scanUrl.searchParams.set('t', typeVal);
+    scanUrl.searchParams.set('w', titleVal);
+    scanUrl.searchParams.set('m', msgVal || `Open ${titleVal} in Kaakitham`);
+    scanUrl.searchParams.set('open', baseAppUrl.href);
+    const validFile = safeHttpUrl(fileUrlRaw);
+    if (validFile) scanUrl.searchParams.set('file', validFile.href);
+    scanUrl.hash = 'kk=1';
+    return {
+      url: scanUrl.toString(),
+      note: validFile ? 'QR links directly to hosted file and opens in Kaakitham.' : 'Smart-Scan QR launches Kaakitham Studio + WhatsApp/SMS poster actions.'
+    };
+  }
+
+  async function renderGeneratedQr() {
+    const canvas = $('ktQrGenCanvas');
+    const urlOut = $('ktQrGenUrlOut');
+    const wordOut = $('ktQrPosterWord');
+    const typeOut = $('ktQrPosterType');
+    if (!canvas) return;
+    const typeVal = ($('ktQrGenType') && $('ktQrGenType').value) || 'word';
+    const titleVal = (($('ktQrGenTitle') && $('ktQrGenTitle').value) || 'Kaakitham').trim();
+    const built = buildCurrentShareQrData();
+    if (wordOut) wordOut.textContent = titleVal;
+    if (typeOut) typeOut.textContent = `${typeVal.toUpperCase()} QR`;
+    if (urlOut) urlOut.textContent = `${built.note} (${built.url.length} chars)`;
+    try {
+      const QRCode = await ensureQrCodeLib();
+      await QRCode.toCanvas(canvas, built.url, { width: 200, margin: 1, errorCorrectionLevel: 'M' });
+    } catch (err) {
+      if (urlOut) urlOut.textContent = err && err.message ? err.message : 'Could not render QR canvas.';
+    }
+  }
+
+  function downloadQrPosterPng() {
+    const qrCanvas = $('ktQrGenCanvas');
+    if (!qrCanvas) return;
+    const titleVal = (($('ktQrGenTitle') && $('ktQrGenTitle').value) || 'Kaakitham').trim();
+    const typeVal = (($('ktQrGenType') && $('ktQrGenType').value) || 'word').toUpperCase();
+    const out = document.createElement('canvas');
+    out.width = 680;
+    out.height = 860;
+    const ctx = out.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.fillStyle = '#1b244d';
+    ctx.fillRect(0, 0, out.width, 130);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 36px system-ui, sans-serif';
+    ctx.fillText('KAAKITHAM', 36, 78);
+    ctx.font = '700 26px system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${typeVal} QR`, out.width - 36, 78);
+    ctx.textAlign = 'left';
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(110, 175, 460, 460);
+    ctx.drawImage(qrCanvas, 125, 190, 430, 430);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '800 40px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(titleVal.slice(0, 28), out.width / 2, 712);
+    ctx.fillStyle = '#475569';
+    ctx.font = '600 22px system-ui, sans-serif';
+    ctx.fillText('Scan with Kaakitham or any camera QR scanner', out.width / 2, 770);
+    const a = document.createElement('a');
+    a.download = `kaakitham-qr-${titleVal.toLowerCase().replace(/\W+/g, '-') || 'doc'}.png`;
+    a.href = out.toDataURL('image/png');
+    a.click();
+  }
+
+  function insertQrIntoCurrentPage() {
+    const qrCanvas = $('ktQrGenCanvas');
+    if (!qrCanvas) return;
+    if (!Array.isArray(pages) || pages.length === 0) {
+      if (typeof createNewDocument === 'function') createNewDocument('word');
+    }
+    if (typeof viewMode !== 'undefined' && viewMode !== 'editor' && typeof setViewMode === 'function') {
+      setViewMode('editor');
+    }
+    const dataUrl = qrCanvas.toDataURL('image/png');
+    if (typeof execCmd === 'function') {
+      execCmd('insertHTML', `<img src="${dataUrl}" alt="Document QR Code" style="width:160px;max-width:100%;height:auto;border:1px solid #cbd5e1;border-radius:8px;padding:6px;background:#fff;" />`);
+      closeQrModal();
+      notify('Inserted QR code into active document');
+    }
+  }
+
+  /* =================== MODAL SETUP =================== */
+  function setQrTab(mode) {
+    const isScan = mode === 'scan';
+    $('ktQrTabScan').classList.toggle('active', isScan);
+    $('ktQrTabGen').classList.toggle('active', !isScan);
+    $('ktQrScanPane').style.display = isScan ? 'flex' : 'none';
+    $('ktQrGenPane').style.display = isScan ? 'none' : 'flex';
+    if (isScan) {
+      $('ktQrResultBox').classList.remove('open');
+      startCamera();
+    } else {
+      stopCamera();
+      renderGeneratedQr();
+    }
+  }
+
+  function ensureModal() {
+    if (modal) return modal;
+    modal = document.createElement('div');
+    modal.className = 'modal-backdrop';
+    modal.id = 'qrScanModal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', 'Kaakitham QR Scanner and Generator');
+    modal.innerHTML = [
+      '<div class="modal-card kt-qr-card">',
+      '  <div style="display:flex;justify-content:space-between;align-items:center;">',
+      '    <strong>Kaakitham Smart QR (Word · PPT · PDF)</strong>',
+      '    <button type="button" class="tool-btn" id="ktQrCloseBtn" aria-label="Close">✕</button>',
+      '  </div>',
+      '  <div class="kt-qr-tabs">',
+      '    <button type="button" class="kt-qr-tab active" id="ktQrTabScan">Scan QR to Open</button>',
+      '    <button type="button" class="kt-qr-tab" id="ktQrTabGen">Create Doc QR Poster</button>',
+      '  </div>',
+      '  <div id="ktQrScanPane" style="display:flex;flex-direction:column;gap:10px;">',
+      '    <div class="kt-qr-stage">',
+      '      <video id="ktQrVideo" class="kt-qr-video" autoplay playsinline muted></video>',
+      '      <div class="kt-qr-reticle"></div>',
+      '    </div>',
+      '    <div id="ktQrStatus" style="font-size:0.76rem;color:var(--text-muted);">Initializing QR scanner...</div>',
+      '    <div style="display:flex;gap:8px;flex-wrap:wrap;">',
+      '      <button type="button" class="btn btn-sm" id="ktQrFlipBtn">Switch Camera</button>',
+      '      <button type="button" class="btn btn-sm" id="ktQrPickImgBtn">Scan QR Image File</button>',
+      '      <button type="button" class="btn btn-sm" id="ktQrRetryBtn">Scan Again</button>',
+      '    </div>',
+      '    <div class="kt-qr-result" id="ktQrResultBox">',
+      '      <div style="font-size:0.72rem;font-weight:700;color:var(--text-muted);">Decoded QR Data:</div>',
+      '      <div id="ktQrResultText" style="font-size:0.78rem;word-break:break-all;font-family:\'JetBrains Mono\',monospace;"></div>',
+      '      <div style="display:flex;gap:6px;flex-wrap:wrap;">',
+      '        <button type="button" class="btn btn-sm btn-primary" id="ktQrOpenWordBtn">Open as Word</button>',
+      '        <button type="button" class="btn btn-sm" id="ktQrOpenPptBtn">Open as PPT</button>',
+      '        <button type="button" class="btn btn-sm" id="ktQrOpenPdfBtn">Open as PDF</button>',
+      '        <button type="button" class="btn btn-sm" id="ktQrOpenUrlBtn" hidden>Open Link</button>',
+      '      </div>',
+      '    </div>',
+      '    <input type="file" id="ktQrImageInput" accept="image/*" hidden />',
+      '  </div>',
+      '  <div id="ktQrGenPane" style="display:none;flex-direction:column;gap:10px;">',
+      '    <div class="kt-qr-form">',
+      '      <div class="kt-qr-row2">',
+      '        <label class="kt-qr-field">Open Type<select class="input-sm" id="ktQrGenType"><option value="word">Word (.docx)</option><option value="ppt">PowerPoint (.pptx)</option><option value="pdf">PDF Document</option><option value="zip">ZIP Studio</option></select></label>',
+      '        <label class="kt-qr-field">Document Title<input class="input-sm" id="ktQrGenTitle" value="My Document" /></label>',
+      '      </div>',
+      '      <label class="kt-qr-field">Prefilled Content / Message<input class="input-sm" id="ktQrGenMsg" placeholder="Optional note or opening body text..." /></label>',
+      '      <label class="kt-qr-field">Hosted File URL (optional direct .docx / .pdf / .pptx link)<input class="input-sm" id="ktQrGenFileUrl" placeholder="https://example.com/report.docx" /></label>',
+      '      <label style="display:flex;align-items:center;gap:7px;font-size:0.76rem;font-weight:600;color:var(--text-secondary);">',
+      '        <input type="checkbox" id="ktQrGenUseCurrent" checked /> Embed currently open document into QR (when size allows)',
+      '      </label>',
+      '    </div>',
+      '    <div class="kt-qr-poster">',
+      '      <div class="kt-qr-poster-hdr"><span>KAAKITHAM</span><span id="ktQrPosterType">WORD QR</span></div>',
+      '      <div class="kt-qr-poster-body">',
+      '        <div class="kt-qr-canvas-box"><canvas id="ktQrGenCanvas" width="200" height="200"></canvas></div>',
+      '        <div id="ktQrPosterWord" style="margin-top:8px;font-weight:800;font-size:0.95rem;">My Document</div>',
+      '        <div style="font-size:0.68rem;color:#64748b;margin-top:2px;">Scan with Kaakitham or camera scanner</div>',
+      '      </div>',
+      '    </div>',
+      '    <div id="ktQrGenUrlOut" style="font-size:0.7rem;color:var(--text-muted);text-align:center;"></div>',
+      '    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">',
+      '      <button type="button" class="btn btn-sm" id="ktQrInsertDocBtn">Insert QR on Page</button>',
+      '      <button type="button" class="btn btn-sm btn-primary" id="ktQrDownloadPosterBtn">Save QR Poster PNG</button>',
+      '    </div>',
+      '  </div>',
+      '</div>'
+    ].join('');
+
+    document.body.appendChild(modal);
+
+    $('ktQrCloseBtn').addEventListener('click', closeQrModal);
+    modal.addEventListener('click', e => { if (e.target === modal) closeQrModal(); });
+    $('ktQrTabScan').addEventListener('click', () => setQrTab('scan'));
+    $('ktQrTabGen').addEventListener('click', () => setQrTab('gen'));
+
+    $('ktQrFlipBtn').addEventListener('click', () => {
+      facingMode = facingMode === 'environment' ? 'user' : 'environment';
+      startCamera();
+    });
+    $('ktQrRetryBtn').addEventListener('click', () => {
+      $('ktQrResultBox').classList.remove('open');
+      startCamera();
+    });
+    $('ktQrPickImgBtn').addEventListener('click', () => $('ktQrImageInput').click());
+    $('ktQrImageInput').addEventListener('change', e => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = async () => {
+          try {
+            const val = await decodeQrFromSource(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
+            if (!val) {
+              $('ktQrStatus').textContent = 'No QR code detected in that image.';
+              return notify('No QR code found in image');
+            }
+            await handleDecodedText(val);
+          } catch (_) {
+            $('ktQrStatus').textContent = 'Could not decode QR image.';
+          }
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(f);
+    });
+
+    $('ktQrOpenWordBtn').addEventListener('click', () => {
+      closeQrModal();
+      createStarterDocFromQr('word', 'QR Content', lastScannedValue);
+    });
+    $('ktQrOpenPptBtn').addEventListener('click', () => {
+      closeQrModal();
+      createStarterDocFromQr('ppt', 'QR Slide', lastScannedValue);
+    });
+    $('ktQrOpenPdfBtn').addEventListener('click', () => {
+      closeQrModal();
+      createStarterDocFromQr('pdf', 'QR PDF', lastScannedValue);
+    });
+
+    ['ktQrGenType', 'ktQrGenTitle', 'ktQrGenMsg', 'ktQrGenFileUrl', 'ktQrGenUseCurrent'].forEach(id => {
+      const el = $(id);
+      if (el) el.addEventListener(el.tagName === 'INPUT' && el.type !== 'checkbox' ? 'input' : 'change', renderGeneratedQr);
+    });
+    $('ktQrInsertDocBtn').addEventListener('click', insertQrIntoCurrentPage);
+    $('ktQrDownloadPosterBtn').addEventListener('click', downloadQrPosterPng);
+
+    return modal;
+  }
+
+  function closeQrModal() {
+    stopCamera();
+    if (modal) modal.classList.remove('open');
+  }
+
+  function openQrModal(initialTab = 'scan') {
+    ensureModal();
+    if (initialTab === 'gen' && Array.isArray(pages) && pages.length > 0) {
+      $('ktQrGenType').value = typeof docMode !== 'undefined' && (docMode === 'ppt' || docMode === 'pdf') ? docMode : 'word';
+      if ($('docTitle') && $('docTitle').value.trim()) $('ktQrGenTitle').value = $('docTitle').value.trim();
+    }
+    modal.classList.add('open');
+    setQrTab(initialTab === 'gen' ? 'gen' : 'scan');
+  }
+
+  if (typeof window.buildPaletteCommands === 'function') {
+    const prevPalette = window.buildPaletteCommands;
+    window.buildPaletteCommands = function () {
+      prevPalette.apply(this, arguments);
+      [
+        { label: 'QR Scanner (Scan to Open Word / PPT / PDF)', run: () => openQrModal('scan') },
+        { label: 'Create Smart QR Poster for Document', run: () => openQrModal('gen') }
+      ].forEach(cmd => {
+        if (!paletteItems.some(i => i && i.label === cmd.label)) paletteItems.push({ kbd: '', ...cmd });
+      });
+    };
+  }
+
+  window.openKaakithamQrModal = openQrModal;
+  window.openKaakithamQrPayload = dispatchQrPayload;
+  window.createKaakithamStarterFromQr = createStarterDocFromQr;
+
+  // Handle QR deep-link launch params after all importer/editor scripts finish initializing
+  document.addEventListener('DOMContentLoaded', () => {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      const qrTab = (p.get('qr') || '').toLowerCase();
+      if (qrTab === 'scan' || qrTab === 'gen') {
+        openQrModal(qrTab);
+        return;
+      }
+      if (p.has('kt') || p.has('docId') || p.has('file') || p.has('t') || p.has('w') || p.has('m')) {
+        dispatchQrPayload(window.location.href);
+      }
+    } catch (_) {}
+  });
+})();

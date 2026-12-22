@@ -1931,6 +1931,7 @@
               <button class="btn" onclick="openStudioTool('combine')"><i data-lucide="layers" size="14"></i> Combine Files</button>
               <button class="btn" onclick="document.getElementById('convertWordInput').click()" title="Convert PowerPoint slides or images into a Word document"><i data-lucide="file-symlink" size="14"></i> Convert to Word</button>
               <button class="btn" onclick="window.openKaakithamWebBrowser && window.openKaakithamWebBrowser()" title="Browse, search, read & clip web pages into Kaakitham"><i data-lucide="globe" size="14"></i> Online Browser</button>
+              <button class="btn" onclick="window.openKaakithamQrModal && window.openKaakithamQrModal('scan')" title="Scan a QR code to open a Word, PPT, or PDF document"><i data-lucide="qr-code" size="14"></i> QR Scan</button>
             </div>
           </div>
 
@@ -2004,6 +2005,10 @@
             <button class="popular-tool-card" style="--tool-accent:#0d9488;--tool-soft:#ccfbf1;" onclick="if (typeof window.openKaakithamCameraScan === 'function') window.openKaakithamCameraScan()">
               <span class="popular-tool-icon"><i data-lucide="camera" size="18"></i></span>
               <span class="popular-tool-copy"><strong>Camera Doc Scan</strong><span>Capture paper docs by camera with A4 crop &amp; clean scan filters.</span></span>
+            </button>
+            <button class="popular-tool-card" style="--tool-accent:#1d4ed8;--tool-soft:#dbeafe;" onclick="if (typeof window.openKaakithamQrModal === 'function') window.openKaakithamQrModal('scan')">
+              <span class="popular-tool-icon"><i data-lucide="qr-code" size="18"></i></span>
+              <span class="popular-tool-copy"><strong>Smart QR Scanner</strong><span>Scan a QR to open Word, PPT, or PDF &amp; build QR posters.</span></span>
             </button>
           </div>
         </div>
@@ -2208,6 +2213,9 @@
           </button>
           <button class="btn btn-sm" style="justify-content:center;" onclick="if (typeof window.openKaakithamCameraScan === 'function') window.openKaakithamCameraScan()">
             <i data-lucide="camera" size="13"></i> Camera Scan (A4)
+          </button>
+          <button class="btn btn-sm" style="justify-content:center;" onclick="if (typeof window.openKaakithamQrModal === 'function') window.openKaakithamQrModal('scan')">
+            <i data-lucide="qr-code" size="13"></i> QR Scan / Poster
           </button>
         </div>
       </div>
@@ -5305,6 +5313,7 @@
   <script src="kaakitham-ai-studio.js"></script>
   <script src="kaakitham-web-browser.js"></script>
   <script src="kaakitham-camera-scan.js"></script>
+  <script src="kaakitham-qr-scan.js"></script>
   <script src="kaakitham-docx-import.js?v=20261219n"></script>
   <script src="kaakitham-pptx-import.js?v=20261219n"></script>
   <script src="kaakitham-pdf-fidelity.js?v=20261219n"></script>

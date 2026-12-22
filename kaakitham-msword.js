@@ -2531,6 +2531,7 @@
     const insertOther = group(insert, 'Other');
     insertOther.append(
       makeButton('Camera Scan', 'mswInsertCamera', 'Scan a paper document with camera and fit to exact A4/Letter size'),
+      makeButton('QR Scan', 'mswInsertQr', 'Scan a QR code to open Word/PPT/PDF or create a QR poster'),
       makeButton('Horizontal Line', 'mswHorizontalLine', 'Insert horizontal line'),
       makeButton('Date & Time', 'mswDateTime', 'Insert current date and time')
     );
@@ -2681,6 +2682,7 @@
     pdfBorderSelect.innerHTML = '<option value="none">Border: None</option><option value="classic">Border: Classic</option><option value="double">Border: Double</option><option value="accent">Border: Accent Top</option>';
     pdfDesign.append(
       makeButton('Camera Scan', 'mswPdfCamera', 'Capture document with camera and fit to A4/Letter page'),
+      makeButton('Smart QR', 'mswPdfQr', 'Scan or generate a Smart QR code for this document'),
       makeButton('Watermark', 'mswPdfWm', 'Add watermark'),
       makeButton('Header / Footer', 'mswPdfHf', 'Header, footer & page numbers'),
       makeButton('Rotate 90°', 'mswPdfRotate', 'Rotate active page 90°'),
@@ -2972,6 +2974,12 @@
     };
     if ($('mswInsertCamera')) $('mswInsertCamera').addEventListener('click', openCameraAction);
     if ($('mswPdfCamera')) $('mswPdfCamera').addEventListener('click', openCameraAction);
+    const openQrAction = () => {
+      if (typeof window.openKaakithamQrModal === 'function') window.openKaakithamQrModal('scan');
+      else notify('QR scanner is unavailable');
+    };
+    if ($('mswInsertQr')) $('mswInsertQr').addEventListener('click', openQrAction);
+    if ($('mswPdfQr')) $('mswPdfQr').addEventListener('click', openQrAction);
     wireProxyClick('mswPdfBatch', 'batchOpenModalBtn', 'Batch converter is unavailable');
     wireProxyClick('mswPdfReader', 'annotReaderModeBtn', 'Reader mode is unavailable');
     wireProxyClick('mswPdfToggleAnnots', 'toggleAnnotationsBtn', 'Annotations toggle is unavailable');
