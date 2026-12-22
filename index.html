@@ -5325,5 +5325,694 @@
   <script src="./kaakitham-docx-import-fix.js"></script>
     <script src="./kaakitham-word-workspace.js?v=v88"></script>
 <script src="./kaakitham-docx-autohook.js"></script>
+
+<!-- KT-PPT-UPGRADE-START -->
+<style id="kt-ppt-upgrade-style">
+  #kt-ppt-extra-bar {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 5px 12px;
+    background: #f8fafc;
+    border-top: 1px solid #e2e8f0;
+    border-bottom: 1px solid #e2e8f0;
+    font-family: inherit;
+    font-size: 12px;
+    color: #1e293b;
+    scrollbar-width: thin;
+  }
+  #kt-ppt-extra-bar.visible { display: flex; }
+  .kt-x-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #64748b;
+    padding-right: 6px;
+    border-right: 1px solid #cbd5e1;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .kt-x-btn, .kt-x-sel {
+    height: 28px;
+    padding: 0 9px;
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    background: #ffffff;
+    color: #0f172a;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .kt-x-btn:hover { background: #fff7ed; border-color: #fb923c; color: #c2410c; }
+  .kt-x-btn.active { background: #ffedd5; border-color: #f97316; color: #c2410c; }
+  .kt-x-btn.magic {
+    background: linear-gradient(135deg, #f97316, #ea580c);
+    color: #ffffff;
+    border-color: #ea580c;
+  }
+  .kt-x-btn.magic:hover { filter: brightness(1.06); color: #ffffff; }
+  .kt-x-sep { width: 1px; height: 20px; background: #cbd5e1; flex-shrink: 0; margin: 0 2px; }
+  .kt-x-chk {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 11px; color: #334155; white-space: nowrap; flex-shrink: 0;
+  }
+  .kt-mask-word {
+    font-weight: 900;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    line-height: 1.02;
+    background-size: cover;
+    background-position: center;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-stroke: 1.5px rgba(255,255,255,0.22);
+    display: inline-block;
+    user-select: text;
+  }
+  .kt-comment-box {
+    display: inline-block;
+    background: #fef9c3;
+    border: 1px solid #facc15;
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 13px;
+    color: #713f12;
+    margin: 6px 0;
+  }
+  .kt-sa-row {
+    display: flex; gap: 8px; margin: 10px 0; flex-wrap: nowrap;
+  }
+  .kt-sa-chip {
+    flex: 1; padding: 10px; border-radius: 10px; color: #fff; font-weight: 700;
+    font-size: 13px; text-align: center;
+  }
+  /* Full-screen Morph Reveal Preview Overlay */
+  #kt-morph-modal {
+    position: fixed; inset: 0; z-index: 99999;
+    background: #020617; color: #fff;
+    display: none; place-items: center; overflow: hidden;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  #kt-morph-modal.open { display: grid; }
+  .kt-morph-stage {
+    position: relative;
+    width: min(94vw, 960px);
+    aspect-ratio: 16 / 9;
+    background: #0f172a;
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 24px 64px rgba(0,0,0,0.65);
+  }
+  .kt-morph-bg {
+    position: absolute; inset: 0;
+    background-size: cover; background-position: center;
+    transition: opacity 1s cubic-bezier(.22,1,.36,1), transform 1.1s cubic-bezier(.22,1,.36,1);
+  }
+  .kt-morph-title {
+    position: absolute;
+    display: grid; place-items: center;
+    font-family: Impact, "Arial Black", system-ui, sans-serif;
+    font-weight: 900; text-transform: uppercase; letter-spacing: 0.05em;
+    background-size: cover; background-position: center;
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    transition: all 1.05s cubic-bezier(.22,1,.36,1);
+    pointer-events: none;
+  }
+  .kt-morph-cap {
+    position: absolute; left: 48px; bottom: 44px; max-width: 68%;
+    transition: all 0.9s cubic-bezier(.22,1,.36,1);
+  }
+  .kt-morph-hud {
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 10px;
+    background: rgba(15,23,42,0.88); border: 1px solid rgba(255,255,255,0.2);
+    padding: 7px 14px; border-radius: 999px; font-size: 13px;
+  }
+  .kt-morph-hud button {
+    background: rgba(255,255,255,0.14); color: #fff; border: 0;
+    padding: 5px 12px; border-radius: 999px; font-weight: 700; cursor: pointer;
+  }
+  .kt-morph-hud button:hover { background: #ea580c; }
+  /* Toast */
+  #kt-x-toast {
+    position: fixed; bottom: 20px; right: 20px; z-index: 99998;
+    background: #0f172a; color: #fff; padding: 9px 14px; border-radius: 10px;
+    font-size: 12px; font-weight: 600; opacity: 0; pointer-events: none;
+    transition: opacity 0.2s ease; box-shadow: 0 10px 24px rgba(0,0,0,0.3);
+  }
+  #kt-x-toast.show { opacity: 1; }
+  /* Picker Modal */
+  #kt-x-picker {
+    position: fixed; inset: 0; z-index: 99998; display: none; place-items: center;
+    background: rgba(15,23,42,0.45);
+  }
+  #kt-x-picker.open { display: grid; }
+  .kt-x-picker-card {
+    background: #fff; color: #0f172a; border-radius: 14px; padding: 16px;
+    width: min(92vw, 380px); box-shadow: 0 20px 50px rgba(0,0,0,0.25);
+  }
+  .kt-x-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 10px; }
+  .kt-x-grid button {
+    height: 40px; font-size: 18px; border: 1px solid #e2e8f0; border-radius: 8px;
+    background: #f8fafc; cursor: pointer;
+  }
+  .kt-x-grid button:hover { background: #ffedd5; border-color: #f97316; }
+</style>
+
+<script id="kt-ppt-upgrade-script">
+(() => {
+  if (window.__ktPptUpgradeLoaded) return;
+  window.__ktPptUpgradeLoaded = true;
+
+  const EXTRA_TRANSITIONS = [
+    ['none', 'None'], ['morph', 'Morph (Objects)'], ['fade', 'Fade'],
+    ['push', 'Push'], ['wipe', 'Wipe'], ['split', 'Split'],
+    ['reveal', 'Reveal'], ['cut', 'Cut'], ['randomBars', 'Random Bars'],
+    ['shape', 'Shape'], ['uncover', 'Uncover'], ['cover', 'Cover']
+  ];
+  const DEFAULT_PHOTO = 'https://images.unsplash.com/photo-1502602898657-3e91760cbb34?w=1200';
+  const ICONS = ['🚀','💡','⭐','📊','✅','🔥','🌍','⚙️','🎯','📌','🔒','⚡','💬','📈','🏆','🧠','📎','🕒'];
+  const SYMBOLS = ['∑','π','√','∞','≠','≤','≥','Δ','±','Ω','μ','°','©','™','→','↔','≈','÷'];
+  const TAB_NAMES = ['Home','Insert','Design','Transitions','Animations','Slide Show'];
+
+  let currentTab = 'Home';
+  let lastEditable = null;
+  let lastRange = null;
+  let copiedStyle = null;
+  let currentTrSound = 'none';
+  let barCollapsed = false;
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&','<':'<','>':'>','"':'"',"'":'''}[c]));
+  const safeUrl = (raw, allowDataImg = false) => {
+    const v = String(raw || '').trim();
+    if (!v) return '';
+    if (allowDataImg && /^data:image\/(png|jpe?g|webp|gif|svg\+xml);base64,/i.test(v)) return v;
+    try {
+      const u = new URL(v, location.href);
+      return (u.protocol === 'https:' || u.protocol === 'http:' || (!allowDataImg && u.protocol === 'mailto:')) ? u.href : '';
+    } catch { return ''; }
+  };
+
+  function toast(msg) {
+    let t = document.getElementById('kt-x-toast');
+    if (!t) {
+      t = document.createElement('div'); t.id = 'kt-x-toast';
+      document.body.appendChild(t);
+    }
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(t._tm);
+    t._tm = setTimeout(() => t.classList.remove('show'), 2200);
+  }
+
+  function playSound(kind) {
+    if (!kind || kind === 'none') return;
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.connect(g); g.connect(ctx.destination);
+      const t = ctx.currentTime;
+      if (kind === 'click') { osc.frequency.setValueAtTime(640, t); g.gain.setValueAtTime(0.08, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.06); osc.start(t); osc.stop(t + 0.07); }
+      else if (kind === 'chime') { osc.type = 'sine'; osc.frequency.setValueAtTime(523, t); osc.frequency.setValueAtTime(784, t + 0.12); g.gain.setValueAtTime(0.08, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.45); osc.start(t); osc.stop(t + 0.48); }
+      else if (kind === 'whoosh') { osc.type = 'triangle'; osc.frequency.setValueAtTime(140, t); osc.frequency.exponentialRampToValueAtTime(420, t + 0.25); g.gain.setValueAtTime(0.07, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3); osc.start(t); osc.stop(t + 0.32); }
+    } catch {}
+  }
+
+  // Track active slide editable & selection so toolbar clicks act on the right spot
+  document.addEventListener('selectionchange', () => {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return;
+    const node = sel.anchorNode;
+    const ed = node && (node.nodeType === 1 ? node : node.parentElement)?.closest('.page-editable, [contenteditable="true"]');
+    if (ed && !ed.closest('#kt-ppt-extra-bar')) {
+      lastEditable = ed;
+      try { lastRange = sel.getRangeAt(0).cloneRange(); } catch {}
+    }
+  });
+
+  function getActiveEditable() {
+    if (lastEditable && document.body.contains(lastEditable)) return lastEditable;
+    return document.querySelector('.page-card.active .page-editable, .slide.active .page-editable, .page.active .page-editable, .page-editable');
+  }
+
+  function restoreRangeAndInsertHtml(html) {
+    const ed = getActiveEditable();
+    if (!ed) { toast('Click inside a slide first.'); return; }
+    ed.focus();
+    const sel = window.getSelection();
+    if (lastRange && ed.contains(lastRange.commonAncestorContainer)) {
+      sel.removeAllRanges();
+      sel.addRange(lastRange);
+    }
+    try {
+      if (!document.execCommand('insertHTML', false, html)) {
+        const div = document.createElement('div'); div.innerHTML = html;
+        ed.appendChild(div);
+      }
+    } catch {
+      const div = document.createElement('div'); div.innerHTML = html;
+      ed.appendChild(div);
+    }
+    ed.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  function wrapOrStepFont(delta) {
+    const ed = getActiveEditable(); if (!ed) return;
+    const sel = window.getSelection();
+    const target = (sel && sel.rangeCount && ed.contains(sel.anchorNode))
+      ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement)
+      : ed;
+    const cur = parseFloat(getComputedStyle(target).fontSize) || 20;
+    target.style.fontSize = Math.max(10, Math.min(160, cur + delta)) + 'px';
+    ed.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  function cycleCase() {
+    const sel = window.getSelection();
+    if (!sel || !sel.toString().trim()) { toast('Select text on the slide first.'); return; }
+    const txt = sel.toString();
+    let out = txt.toUpperCase();
+    if (txt === txt.toUpperCase()) out = txt.toLowerCase();
+    else if (txt === txt.toLowerCase()) out = txt.replace(/\b\w/g, c => c.toUpperCase());
+    document.execCommand('insertText', false, out);
+  }
+
+  function openPicker(title, items, onPick) {
+    let m = document.getElementById('kt-x-picker');
+    if (!m) {
+      m = document.createElement('div'); m.id = 'kt-x-picker';
+      document.body.appendChild(m);
+    }
+    m.innerHTML = '';
+    const card = document.createElement('div'); card.className = 'kt-x-picker-card';
+    const hdr = document.createElement('div');
+    hdr.style.cssText = 'display:flex;justify-content:space-between;align-items:center;font-weight:700';
+    hdr.textContent = title;
+    const close = document.createElement('button'); close.className = 'kt-x-btn'; close.textContent = '✕';
+    close.onclick = () => m.classList.remove('open');
+    hdr.appendChild(close);
+    const grid = document.createElement('div'); grid.className = 'kt-x-grid';
+    items.forEach(it => {
+      const b = document.createElement('button'); b.textContent = it;
+      b.onclick = () => { m.classList.remove('open'); onPick(it); };
+      grid.appendChild(b);
+    });
+    card.appendChild(hdr); card.appendChild(grid); m.appendChild(card);
+    m.onclick = e => { if (e.target === m) m.classList.remove('open'); };
+    m.classList.add('open');
+  }
+
+  // Upgrade existing Transition <select> dropdowns (top ribbon + right sidebar)
+  function upgradeTransitionSelects() {
+    document.querySelectorAll('select').forEach(sel => {
+      if (sel.closest('#kt-ppt-extra-bar')) return;
+      const opts = Array.from(sel.options).map(o => (o.value + ' ' + o.text).toLowerCase());
+      const looksLikeTransition = opts.some(t => t.includes('fade')) || opts.some(t => t.includes('transition: none'));
+      const looksLikeAnim = opts.some(t => t.includes('stagger') || t.includes('bounce') || t.includes('anim:'));
+      if (!looksLikeTransition || looksLikeAnim) return;
+      const existing = new Set(Array.from(sel.options).map(o => o.value.toLowerCase()));
+      const existingText = new Set(Array.from(sel.options).map(o => o.text.trim().toLowerCase().replace(/^transition:\s*/, '')));
+      EXTRA_TRANSITIONS.forEach(([val, label]) => {
+        if (!existing.has(val.toLowerCase()) && !existingText.has(label.toLowerCase()) && !existingText.has(val.toLowerCase())) {
+          const o = document.createElement('option');
+          o.value = val;
+          o.textContent = opts.some(t => t.includes('transition:')) ? `Transition: ${label}` : label;
+          sel.appendChild(o);
+        }
+      });
+      sel.dataset.ktTrSelect = '1';
+    });
+  }
+
+  function applyTransitionValue(val) {
+    upgradeTransitionSelects();
+    let count = 0;
+    document.querySelectorAll('select[data-kt-tr-select="1"]').forEach(sel => {
+      const match = Array.from(sel.options).find(o => o.value.toLowerCase() === val.toLowerCase() || o.text.toLowerCase().includes(val.toLowerCase()));
+      if (match) {
+        sel.value = match.value;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        count++;
+      }
+    });
+    if (typeof pages !== 'undefined' && Array.isArray(pages)) {
+      const activeIdx = getActiveSlideIndex();
+      if (pages[activeIdx]) pages[activeIdx].transition = val;
+    }
+    playSound(currentTrSound);
+    toast(count ? `Transition set: ${val}` : `Transition queued: ${val}`);
+    renderBar();
+  }
+
+  function getActiveSlideIndex() {
+    if (typeof currentPageIndex === 'number') return currentPageIndex;
+    const cards = Array.from(document.querySelectorAll('.page-editable'));
+    const ed = getActiveEditable();
+    const idx = cards.indexOf(ed);
+    return idx >= 0 ? idx : 0;
+  }
+
+  // Full-screen Morph Reveal Preview (YouTube Short PARIS effect)
+  function openMorphPreview(word, imgUrl) {
+    const safeImg = safeUrl(imgUrl, true) || DEFAULT_PHOTO;
+    const label = String(word || 'PARIS').trim().toUpperCase();
+    let modal = document.getElementById('kt-morph-modal');
+    if (!modal) {
+      modal = document.createElement('div'); modal.id = 'kt-morph-modal';
+      modal.innerHTML = `
+        <div class="kt-morph-stage">
+          <div class="kt-morph-bg" id="ktmBg"></div>
+          <div class="kt-morph-title" id="ktmTitle"></div>
+          <div class="kt-morph-cap" id="ktmCap"></div>
+        </div>
+        <div class="kt-morph-hud">
+          <button id="ktmS1">1. Mask Cutout</button>
+          <button id="ktmS2">2. Morph Reveal ▶</button>
+          <button id="ktmClose">✕ Close</button>
+        </div>`;
+      document.body.appendChild(modal);
+      document.getElementById('ktmClose').onclick = () => modal.classList.remove('open');
+      modal.addEventListener('click', e => { if (e.target === modal) modal.classList.remove('open'); });
+    }
+    const bg = document.getElementById('ktmBg');
+    const ttl = document.getElementById('ktmTitle');
+    const cap = document.getElementById('ktmCap');
+    bg.style.backgroundImage = `url("${safeImg}")`;
+    ttl.style.backgroundImage = `url("${safeImg}")`;
+    ttl.textContent = label;
+
+    const setStep = step => {
+      if (step === 1) {
+        bg.style.opacity = '0.10';
+        bg.style.transform = 'scale(1.12)';
+        ttl.style.cssText = `background-image:url("${safeImg}");left:0;top:0;width:100%;height:100%;font-size:clamp(72px,15vw,165px);-webkit-text-stroke:2px rgba(255,255,255,0.28);opacity:1;`;
+        cap.style.opacity = '0.85';
+        cap.style.transform = 'translateY(0)';
+        cap.innerHTML = `<div style="font-size:14px;letter-spacing:0.14em;text-transform:uppercase;color:#cbd5e1">Slide 1 · Text-Mask Cutout — Click “2. Morph Reveal”</div>`;
+      } else {
+        playSound(currentTrSound === 'none' ? 'whoosh' : currentTrSound);
+        bg.style.opacity = '1';
+        bg.style.transform = 'scale(1)';
+        ttl.style.cssText = `background-image:url("${safeImg}");left:44px;top:24px;width:42%;height:96px;font-size:clamp(34px,5vw,58px);place-items:start center;-webkit-text-stroke:1.5px rgba(255,255,255,0.92);opacity:0.96;`;
+        cap.style.opacity = '1';
+        cap.style.transform = 'translateY(0)';
+        cap.innerHTML = `<div style="font-size:clamp(22px,3vw,36px);font-weight:800;text-shadow:0 4px 18px rgba(0,0,0,.75)">${esc(label)}</div><div style="font-size:15px;opacity:.92;margin-top:4px;text-shadow:0 2px 10px rgba(0,0,0,.8)">Slide 2 · Full-bleed Morph Reveal (matched by object key)</div>`;
+      }
+    };
+    document.getElementById('ktmS1').onclick = () => setStep(1);
+    document.getElementById('ktmS2').onclick = () => setStep(2);
+    modal.classList.add('open');
+    setStep(1);
+  }
+
+  function addTextMaskMorphPair() {
+    const word = (prompt('Hero Reveal Word (e.g. PARIS, KAAKITHAM):', 'PARIS') || 'PARIS').trim().toUpperCase();
+    const rawImg = prompt('Background Photo URL:', DEFAULT_PHOTO) || DEFAULT_PHOTO;
+    const imgUrl = safeUrl(rawImg, true) || DEFAULT_PHOTO;
+
+    const s1Html = `<div data-morph-key="hero-bg" style="background:#0f172a;padding:36px 24px;border-radius:12px;text-align:center;position:relative;overflow:hidden;min-height:300px;display:flex;flex-direction:column;justify-content:center;align-items:center;"><div data-morph-key="mask-word" class="kt-mask-word" style="font-size:112px;background-image:url('${esc(imgUrl)}');">${esc(word)}</div><p data-morph-key="hero-cap" style="color:#94a3b8;font-size:13px;letter-spacing:.12em;text-transform:uppercase;margin-top:14px;">Slide 1 · Text-Mask Cutout → Morph to Slide 2</p></div>`;
+    const s2Html = `<div data-morph-key="hero-bg" style="background:linear-gradient(to top,rgba(2,6,23,.82),rgba(2,6,23,.15)),url('${esc(imgUrl)}') center/cover no-repeat;padding:28px 34px;border-radius:12px;min-height:300px;display:flex;flex-direction:column;justify-content:space-between;color:#fff;"><div data-morph-key="mask-word" style="font-size:38px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;">${esc(word)}</div><div data-morph-key="hero-cap"><h2 style="margin:0;color:#fff;font-size:30px;">${esc(word)} — Morph Reveal</h2><p style="margin:6px 0 0;color:#e2e8f0;font-size:15px;">Matched object keys animate smoothly in PowerPoint Morph and Kaakitham Preview.</p></div></div>`;
+
+    if (typeof pages !== 'undefined' && Array.isArray(pages)) {
+      const idx = getActiveSlideIndex();
+      const base = pages[idx] || {};
+      const makeSlideObj = (html, transition) => ({
+        ...base,
+        id: 'slide_' + Math.random().toString(36).slice(2, 9),
+        isSlide: true,
+        transition,
+        html
+      });
+      pages.splice(idx + 1, 0, makeSlideObj(s1Html, 'fade'), makeSlideObj(s2Html, 'morph'));
+      if (typeof renderPages === 'function') renderPages();
+      else if (typeof renderAll === 'function') renderAll();
+      else if (typeof render === 'function') render();
+      else restoreRangeAndInsertHtml(s1Html);
+      toast(`Added 2-slide Morph pair for "${word}"`);
+    } else {
+      restoreRangeAndInsertHtml(s1Html);
+      toast(`Inserted "${word}" Text-Mask on current slide`);
+    }
+    openMorphPreview(word, imgUrl);
+  }
+
+  function btn(label, onClick, cls = '') {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'kt-x-btn' + (cls ? ' ' + cls : '');
+    b.textContent = label;
+    b.onclick = onClick;
+    return b;
+  }
+
+  function sep() {
+    const d = document.createElement('div'); d.className = 'kt-x-sep'; return d;
+  }
+
+  function findTabBar() {
+    const candidates = Array.from(document.querySelectorAll('nav, div, header')).filter(el => {
+      if (el.closest('#kt-ppt-extra-bar') || el.offsetParent === null) return false;
+      const directBtns = Array.from(el.querySelectorAll(':scope > button, :scope > [role="tab"]'));
+      const hits = directBtns.filter(b => TAB_NAMES.includes(b.textContent.trim()));
+      return hits.length >= 4;
+    });
+    return candidates[0] || null;
+  }
+
+  function detectActiveTab(tabBar) {
+    const btns = Array.from(tabBar.querySelectorAll('button, [role="tab"]')).filter(b => TAB_NAMES.includes(b.textContent.trim()));
+    const byAttr = btns.find(b => b.getAttribute('aria-selected') === 'true' || /\bactive\b/i.test(b.className));
+    if (byAttr) return byAttr.textContent.trim();
+    const byBorder = btns.find(b => /234,\s*88,\s*12|249,\s*115,\s*22/.test(getComputedStyle(b).borderBottomColor + getComputedStyle(b).color));
+    return byBorder ? byBorder.textContent.trim() : currentTab;
+  }
+
+  function renderBar() {
+    let bar = document.getElementById('kt-ppt-extra-bar');
+    const tabBar = findTabBar();
+    if (!tabBar) {
+      if (bar) bar.classList.remove('visible');
+      return;
+    }
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'kt-ppt-extra-bar';
+      const anchor = tabBar.parentElement && tabBar.nextElementSibling ? tabBar.nextElementSibling : tabBar;
+      anchor.insertAdjacentElement('afterend', bar);
+    }
+    bar.classList.add('visible');
+    bar.innerHTML = '';
+
+    const toggle = btn(barCollapsed ? '+ PPT Power Tools' : '−', () => { barCollapsed = !barCollapsed; renderBar(); });
+    toggle.title = 'Collapse or expand extra PowerPoint tools';
+    bar.appendChild(toggle);
+    if (barCollapsed) return;
+
+    const lbl = document.createElement('span');
+    lbl.className = 'kt-x-label';
+    lbl.textContent = `${currentTab} Extras`;
+    bar.appendChild(lbl);
+
+    if (currentTab === 'Home') {
+      bar.append(
+        btn('Cut', () => { document.execCommand('cut'); toast('Cut'); }),
+        btn('Copy', () => { document.execCommand('copy'); toast('Copied'); }),
+        btn('Paste', async () => {
+          try { const txt = await navigator.clipboard.readText(); restoreRangeAndInsertHtml(esc(txt)); }
+          catch { document.execCommand('paste'); }
+        }),
+        btn('Format Painter', () => {
+          const sel = window.getSelection();
+          if (!copiedStyle) {
+            const el = sel && sel.anchorNode ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement) : null;
+            if (!el) return toast('Click formatted text first.');
+            const cs = getComputedStyle(el);
+            copiedStyle = { color: cs.color, fontWeight: cs.fontWeight, fontStyle: cs.fontStyle, fontSize: cs.fontSize, fontFamily: cs.fontFamily };
+            toast('Style copied — select target text & click again');
+          } else {
+            const el = sel && sel.anchorNode ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement) : null;
+            if (el) Object.assign(el.style, copiedStyle);
+            copiedStyle = null;
+            toast('Style applied');
+          }
+        }),
+        sep(),
+        btn('A+', () => wrapOrStepFont(3)),
+        btn('A−', () => wrapOrStepFont(-3)),
+        btn('Aa Case', cycleCase),
+        btn('LTR/RTL', () => {
+          const ed = getActiveEditable(); if (!ed) return;
+          ed.dir = ed.dir === 'rtl' ? 'ltr' : 'rtl';
+          toast(`Direction: ${ed.dir.toUpperCase()}`);
+        }),
+        sep(),
+        btn('→ SmartArt', () => {
+          const txt = (window.getSelection() || '').toString().trim() || prompt('Items separated by commas:', 'Plan, Build, Test, Launch') || '';
+          const parts = txt.split(/[\n,]+/).map(s => s.trim()).filter(Boolean).slice(0, 5);
+          if (!parts.length) return;
+          const colors = ['#2563eb','#0891b2','#059669','#7c3aed','#ea580c'];
+          restoreRangeAndInsertHtml(`<div class="kt-sa-row">${parts.map((p,i)=>`<div class="kt-sa-chip" style="background:${colors[i%colors.length]}">${esc(p)}</div>`).join('')}</div>`);
+        }),
+        btn('Find & Replace', () => {
+          const find = prompt('Find text on active slide:'); if (!find) return;
+          const rep = prompt('Replace with:', '') ?? '';
+          const ed = getActiveEditable(); if (!ed) return;
+          const walk = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+          let n; while ((n = walk.nextNode())) { if (n.nodeValue.includes(find)) n.nodeValue = n.nodeValue.split(find).join(rep); }
+          ed.dispatchEvent(new Event('input', { bubbles: true }));
+          toast('Replaced matching text');
+        })
+      );
+    } else if (currentTab === 'Insert') {
+      bar.append(
+        btn('✨ Text-Mask Art', () => {
+          const w = (prompt('Display word:', 'KAAKITHAM') || 'KAAKITHAM').trim().toUpperCase();
+          const u = safeUrl(prompt('Photo URL inside letters:', DEFAULT_PHOTO) || DEFAULT_PHOTO, true) || DEFAULT_PHOTO;
+          restoreRangeAndInsertHtml(`<div data-morph-key="mask-word" class="kt-mask-word" style="font-size:84px;background-image:url('${esc(u)}');">${esc(w)}</div>`);
+        }, 'magic'),
+        btn('WordArt', () => {
+          const w = prompt('WordArt text:', 'BIG IDEA') || 'BIG IDEA';
+          restoreRangeAndInsertHtml(`<span style="font-size:46px;font-weight:900;background:linear-gradient(135deg,#ea580c,#2563eb);-webkit-background-clip:text;background-clip:text;color:transparent;">${esc(w)}</span>`);
+        }),
+        btn('Icons', () => openPicker('Insert Icon', ICONS, ic => restoreRangeAndInsertHtml(`<span style="font-size:32px">${esc(ic)}</span>`))),
+        btn('Link', () => {
+          const u = safeUrl(prompt('URL:', 'https://vishnu212007.github.io/kaakitham/')); if (!u) return;
+          const label = (window.getSelection() || '').toString() || u;
+          restoreRangeAndInsertHtml(`<a href="${esc(u)}" target="_blank" rel="noopener" style="color:#2563eb;text-decoration:underline;">${esc(label)}</a>`);
+        }),
+        btn('Comment', () => {
+          const t = prompt('Slide comment:', 'Review this section'); if (!t) return;
+          restoreRangeAndInsertHtml(`<div class="kt-comment-box">💬 ${esc(t)}</div>`);
+        }),
+        btn('Footer / #', () => {
+          const f = prompt('Footer text:', `Kaakitham · Slide ${getActiveSlideIndex() + 1}`); if (!f) return;
+          restoreRangeAndInsertHtml(`<div style="margin-top:24px;font-size:11px;color:#64748b;border-top:1px solid #e2e8f0;padding-top:4px;text-align:right;">${esc(f)}</div>`);
+        }),
+        btn('Date', () => restoreRangeAndInsertHtml(`<span>${esc(new Date().toLocaleDateString())}</span>`)),
+        btn('Equation', () => {
+          const eq = prompt('Math expression:', 'E = mc²   |   ∑(xᵢ - μ)² / N'); if (!eq) return;
+          restoreRangeAndInsertHtml(`<span style="font-family:Georgia,serif;font-style:italic;font-size:24px;">${esc(eq)}</span>`);
+        }),
+        btn('Symbol', () => openPicker('Insert Symbol', SYMBOLS, s => restoreRangeAndInsertHtml(`<span>${esc(s)}</span>`))),
+        btn('Video/Audio', () => {
+          const u = safeUrl(prompt('Media URL:', 'https://youtube.com/shorts/C0GPZgncTnc')); if (!u) return;
+          restoreRangeAndInsertHtml(`<a href="${esc(u)}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:8px;padding:10px 14px;border-radius:10px;background:#0f172a;color:#fff;text-decoration:none;font-weight:700;">🎬 Play Media</a>`);
+        }),
+        btn('Screenshot', async () => {
+          try {
+            const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+            const v = document.createElement('video'); v.srcObject = stream; await v.play();
+            const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+            c.getContext('2d').drawImage(v, 0, 0);
+            stream.getTracks().forEach(tr => tr.stop());
+            restoreRangeAndInsertHtml(`<img src="${c.toDataURL('image/png')}" style="max-width:100%;border-radius:8px;" alt="Captured slide screenshot"/>`);
+          } catch { toast('Screen capture cancelled or blocked.'); }
+        })
+      );
+    } else if (currentTab === 'Design') {
+      const variants = [
+        ['Light', '#ffffff', '#0f172a'],
+        ['Slate', '#0f172a', '#f8fafc'],
+        ['Warm', '#fff7ed', '#431407'],
+        ['Indigo Grad', 'linear-gradient(135deg,#1e1b4b,#3730a3)', '#ffffff'],
+        ['Sunset Grad', 'linear-gradient(135deg,#fb923c,#db2777)', '#ffffff']
+      ];
+      variants.forEach(([name, bg, fg]) => {
+        bar.appendChild(btn(name, () => {
+          const ed = getActiveEditable(); if (!ed) return;
+          const card = ed.closest('.page, .page-card, .slide') || ed;
+          card.style.background = bg; card.style.color = fg;
+          toast(`Applied variant: ${name}`);
+        }));
+      });
+      bar.append(
+        sep(),
+        btn('16:9', () => {
+          const ed = getActiveEditable(); const card = ed && (ed.closest('.page, .page-card, .slide') || ed);
+          if (card) { card.style.aspectRatio = '16 / 9'; toast('Slide ratio set: 16:9'); }
+        }),
+        btn('4:3', () => {
+          const ed = getActiveEditable(); const card = ed && (ed.closest('.page, .page-card, .slide') || ed);
+          if (card) { card.style.aspectRatio = '4 / 3'; toast('Slide ratio set: 4:3'); }
+        })
+      );
+    } else if (currentTab === 'Transitions') {
+      bar.appendChild(btn('✨ Text-Mask Morph Pair', addTextMaskMorphPair, 'magic'));
+      bar.appendChild(sep());
+      EXTRA_TRANSITIONS.forEach(([val, label]) => {
+        bar.appendChild(btn(label, () => applyTransitionValue(val), val === 'morph' ? 'active' : ''));
+      });
+      bar.appendChild(sep());
+      const snd = document.createElement('select'); snd.className = 'kt-x-sel';
+      [['none','Sound: None'],['chime','Sound: Chime'],['click','Sound: Click'],['whoosh','Sound: Whoosh']].forEach(([v,t]) => {
+        const o = document.createElement('option'); o.value = v; o.textContent = t; snd.appendChild(o);
+      });
+      snd.value = currentTrSound;
+      snd.onchange = () => { currentTrSound = snd.value; playSound(currentTrSound); };
+      bar.appendChild(snd);
+
+      const eff = document.createElement('select'); eff.className = 'kt-x-sel';
+      ['Effect: Objects','Effect: Words','Effect: Smooth Left','Effect: Smooth Bottom'].forEach(t => {
+        const o = document.createElement('option'); o.textContent = t; eff.appendChild(o);
+      });
+      bar.appendChild(eff);
+
+      const chk = document.createElement('label'); chk.className = 'kt-x-chk';
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = true;
+      chk.append(cb, ' On Mouse Click');
+      bar.appendChild(chk);
+    } else if (currentTab === 'Animations') {
+      bar.append(
+        btn('!! Morph Key', () => {
+          const ed = getActiveEditable(); if (!ed) return toast('Click a slide element first.');
+          const sel = window.getSelection();
+          const target = (sel && sel.anchorNode && ed.contains(sel.anchorNode))
+            ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement)
+            : ed;
+          const k = prompt('Object Morph Key (same name on next slide animates smoothly):', target.dataset.morphKey || '!!hero');
+          if (!k) return;
+          target.dataset.morphKey = k;
+          toast(`Tagged Morph key: ${k}`);
+        }, 'magic'),
+        btn('Preview Morph Demo', () => openMorphPreview('PARIS', DEFAULT_PHOTO))
+      );
+    } else if (currentTab === 'Slide Show') {
+      bar.append(
+        btn('▶ Morph Reveal Preview', () => openMorphPreview('PARIS', DEFAULT_PHOTO), 'magic')
+      );
+    }
+  }
+
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button, [role="tab"]');
+    if (!b || b.closest('#kt-ppt-extra-bar')) return;
+    const txt = b.textContent.trim();
+    if (TAB_NAMES.includes(txt)) {
+      currentTab = txt;
+      setTimeout(() => { upgradeTransitionSelects(); renderBar(); }, 60);
+    }
+  }, true);
+
+  const boot = () => {
+    upgradeTransitionSelects();
+    const tb = findTabBar();
+    if (tb) currentTab = detectActiveTab(tb);
+    renderBar();
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+  setInterval(() => { upgradeTransitionSelects(); }, 2000);
+})();
+</script>
+<!-- KT-PPT-UPGRADE-END -->
 </body>
 </html>
