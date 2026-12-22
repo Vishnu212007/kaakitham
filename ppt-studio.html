@@ -1221,7 +1221,7 @@
       const path = `ppt/slides/slide${i + 1}.xml`;
       if (xml && zip.file(path)) {
         const txt = await zip.file(path).async('string');
-        zip.file(path, txt.replace('</p:cSld>', `</p:cSld>${xml}`));
+        zip.file(path, txt.includes('</p:clrMapOvr>') ? txt.replace('</p:clrMapOvr>', `</p:clrMapOvr>${xml}`) : (/<p:timing[\s>]/.test(txt) ? txt.replace(/<p:timing[\s>]/, m => `${xml}${m}`) : txt.replace('</p:sld>', `${xml}</p:sld>`)));
       }
     }
     const finalBlob = await zip.generateAsync({ type: 'blob' });
