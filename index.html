@@ -10262,722 +10262,6 @@
 </script>
 <!-- KT-PPT-DESIGN-END -->
 
-<!-- KT-PPT-ANIMATIONS-START -->
-<style id="kta-style">
-  #kta-bar {
-    display: none;
-    align-items: stretch;
-    gap: 0;
-    padding: 5px 10px 4px;
-    background: #ffffff;
-    border-bottom: 1px solid #e2e8f0;
-    overflow-x: auto;
-    overflow-y: visible;
-    font-family: inherit;
-    font-size: 11px;
-    color: #0f172a;
-    user-select: none;
-    scrollbar-width: thin;
-    position: relative;
-    z-index: 40;
-  }
-  #kta-bar.kta-show { display: flex; }
-  .kta-grp {
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    padding: 0 9px;
-    border-right: 1px solid #e2e8f0;
-    flex-shrink: 0;
-  }
-  .kta-grp:first-child { padding-left: 2px; }
-  .kta-grp:last-child { border-right: 0; }
-  .kta-rows {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    min-height: 54px;
-  }
-  .kta-col {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    justify-content: center;
-  }
-  .kta-lbl {
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    color: #64748b;
-    text-transform: uppercase;
-    text-align: center;
-    margin-top: 3px;
-    white-space: nowrap;
-  }
-  .kta-btn {
-    height: 24px;
-    min-width: 24px;
-    padding: 0 7px;
-    border: 1px solid transparent;
-    border-radius: 5px;
-    background: transparent;
-    color: #1e293b;
-    font-size: 11px;
-    font-weight: 600;
-    font-family: inherit;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    white-space: nowrap;
-    flex-shrink: 0;
-  }
-  .kta-btn:hover { background: #f1f5f9; border-color: #cbd5e1; }
-  .kta-btn.kta-active { background: #dcfce7; border-color: #16a34a; color: #15803d; }
-  .kta-btn.kta-tall {
-    height: 52px;
-    flex-direction: column;
-    padding: 3px 9px;
-    gap: 2px;
-    border-color: #e2e8f0;
-    background: #f8fafc;
-  }
-  .kta-btn.kta-tall:hover { background: #f0fdf4; border-color: #4ade80; color: #15803d; }
-  .kta-gallery {
-    display: flex;
-    align-items: center;
-    gap: 3px;
-    padding: 2px;
-    border: 1px solid #e2e8f0;
-    border-radius: 8px;
-    background: #f8fafc;
-  }
-  .kta-tile {
-    width: 52px;
-    height: 48px;
-    border: 1px solid transparent;
-    border-radius: 6px;
-    background: transparent;
-    color: #1e293b;
-    cursor: pointer;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 2px;
-    font-size: 9.5px;
-    font-weight: 600;
-    padding: 2px;
-    flex-shrink: 0;
-  }
-  .kta-tile:hover { background: #f0fdf4; border-color: #86efac; }
-  .kta-tile.kta-active { background: #dcfce7; border-color: #16a34a; color: #15803d; }
-  .kta-tile svg { width: 22px; height: 22px; display: block; }
-  .kta-field {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 11px;
-    color: #334155;
-    white-space: nowrap;
-  }
-  .kta-sel, .kta-num {
-    height: 23px;
-    padding: 0 5px;
-    border: 1px solid #cbd5e1;
-    border-radius: 5px;
-    background: #fff;
-    color: #0f172a;
-    font-size: 11px;
-  }
-  .kta-num { width: 58px; }
-  #kta-menu {
-    position: fixed;
-    z-index: 99990;
-    min-width: 190px;
-    max-height: 340px;
-    overflow-y: auto;
-    background: #ffffff;
-    border: 1px solid #cbd5e1;
-    border-radius: 10px;
-    box-shadow: 0 12px 30px rgba(15,23,42,0.16);
-    padding: 5px;
-    display: none;
-    font-size: 12px;
-    color: #0f172a;
-  }
-  #kta-menu.open { display: block; }
-  .kta-mi {
-    width: 100%;
-    padding: 6px 9px;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    color: #0f172a;
-    font-size: 12px;
-    text-align: left;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .kta-mi:hover { background: #f0fdf4; color: #15803d; }
-  .kta-mhdr { font-size: 10px; font-weight: 700; color: #64748b; padding: 4px 9px 2px; text-transform: uppercase; letter-spacing: .05em; }
-  .kta-msep { height: 1px; background: #e2e8f0; margin: 4px 2px; }
-
-  #kta-pane {
-    position: fixed;
-    top: 124px;
-    right: 16px;
-    z-index: 99985;
-    width: 280px;
-    max-height: 68vh;
-    background: #ffffff;
-    border: 1px solid #cbd5e1;
-    border-radius: 12px;
-    box-shadow: 0 18px 40px rgba(15,23,42,0.2);
-    font-size: 12px;
-    color: #0f172a;
-    display: none;
-    flex-direction: column;
-    overflow: hidden;
-  }
-  #kta-pane.open { display: flex; }
-  .kta-phdr {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 8px 12px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; font-weight: 700;
-  }
-  .kta-pbody { padding: 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
-  .kta-item {
-    display: flex; align-items: center; gap: 6px; padding: 6px 8px;
-    border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; cursor: pointer;
-  }
-  .kta-item.sel { border-color: #16a34a; background: #f0fdf4; }
-  .kta-badge {
-    width: 19px; height: 19px; border-radius: 5px; background: #16a34a; color: #fff;
-    font-size: 10px; font-weight: 800; display: grid; place-items: center; flex-shrink: 0;
-  }
-  .kta-order-badge {
-    position: absolute; top: -8px; left: -8px; z-index: 30;
-    min-width: 18px; height: 18px; padding: 0 4px; border-radius: 5px;
-    background: #ea580c; color: #fff; font-size: 10px; font-weight: 800;
-    display: grid; place-items: center; box-shadow: 0 2px 6px rgba(0,0,0,0.25); pointer-events: none;
-  }
-
-  /* Animation Keyframes */
-  @keyframes ktaAppear { from { opacity: 0; } to { opacity: 1; } }
-  @keyframes ktaFade { from { opacity: 0; } to { opacity: 1; } }
-  @keyframes ktaFlyBottom { from { opacity: 0; transform: translateY(70px); } to { opacity: 1; transform: translateY(0); } }
-  @keyframes ktaFlyLeft { from { opacity: 0; transform: translateX(-80px); } to { opacity: 1; transform: translateX(0); } }
-  @keyframes ktaFlyRight { from { opacity: 0; transform: translateX(80px); } to { opacity: 1; transform: translateX(0); } }
-  @keyframes ktaFlyTop { from { opacity: 0; transform: translateY(-70px); } to { opacity: 1; transform: translateY(0); } }
-  @keyframes ktaFloatIn { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: translateY(0); } }
-  @keyframes ktaFloatOut { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-28px); } }
-  @keyframes ktaSplit { from { opacity: 0; clip-path: inset(0 50% 0 50%); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
-  @keyframes ktaWipeRight { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
-  @keyframes ktaWipeLeft { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0 0 0 0); } }
-  @keyframes ktaWipeUp { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0 0 0 0); } }
-  @keyframes ktaShape { from { opacity: 0; clip-path: circle(0% at 50% 50%); } to { opacity: 1; clip-path: circle(100% at 50% 50%); } }
-  @keyframes ktaZoom { from { opacity: 0; transform: scale(0.35); } to { opacity: 1; transform: scale(1); } }
-  @keyframes ktaBounce { 0%{opacity:0;transform:scale(.4)} 55%{opacity:1;transform:scale(1.08)} 78%{transform:scale(.96)} 100%{transform:scale(1)} }
-  @keyframes ktaPulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.08)} }
-  @keyframes ktaSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-  @keyframes ktaRewind { from { transform: translateX(0); opacity: 1; } 50% { transform: translateX(-24px); opacity: .5; } to { transform: translateX(0); opacity: 1; } }
-
-  #kta-toast {
-    position: fixed; bottom: 18px; right: 18px; z-index: 99999;
-    background: #0f172a; color: #fff; padding: 8px 13px; border-radius: 9px;
-    font-size: 12px; font-weight: 600; opacity: 0; pointer-events: none;
-    transition: opacity 0.18s ease; box-shadow: 0 8px 24px rgba(0,0,0,0.28);
-  }
-  #kta-toast.show { opacity: 1; }
-</style>
-
-<script id="kta-script">
-(() => {
-  if (window.__ktaLoaded) return;
-  window.__ktaLoaded = true;
-
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const isVis = el => !!(el && el.offsetParent !== null && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0);
-
-  const ANIMS = [
-    { id: 'none', name: 'None', cat: 'None', opts: ['Default'], kf: '' },
-    { id: 'replay', name: 'Replay', cat: 'Replay', opts: ['Default'], kf: 'ktaFade' },
-    { id: 'rewind', name: 'Rewind', cat: 'Exit', opts: ['Default'], kf: 'ktaRewind' },
-    { id: 'appear', name: 'Appear', cat: 'Entrance', opts: ['Instant'], kf: 'ktaAppear' },
-    { id: 'fade', name: 'Fade', cat: 'Entrance', opts: ['Smoothly'], kf: 'ktaFade' },
-    { id: 'fly', name: 'Fly In', cat: 'Entrance', opts: ['From Bottom','From Left','From Right','From Top'], kf: 'ktaFlyBottom' },
-    { id: 'float', name: 'Float In', cat: 'Entrance', opts: ['Float Up','Float Down'], kf: 'ktaFloatIn' },
-    { id: 'split', name: 'Split', cat: 'Entrance', opts: ['Horizontal Out','Vertical Out'], kf: 'ktaSplit' },
-    { id: 'wipe', name: 'Wipe', cat: 'Entrance', opts: ['From Left','From Right','From Bottom'], kf: 'ktaWipeRight' },
-    { id: 'shape', name: 'Shape', cat: 'Entrance', opts: ['Circle','Diamond'], kf: 'ktaShape' }
-  ];
-  const EXTRA_ANIMS = [
-    { id: 'zoom', name: 'Zoom', cat: 'Entrance', opts: ['In'], kf: 'ktaZoom' },
-    { id: 'bounce', name: 'Bounce', cat: 'Entrance', opts: ['Default'], kf: 'ktaBounce' },
-    { id: 'pulse', name: 'Pulse', cat: 'Emphasis', opts: ['Default'], kf: 'ktaPulse' },
-    { id: 'spin', name: 'Spin', cat: 'Emphasis', opts: ['360°'], kf: 'ktaSpin' },
-    { id: 'floatOut', name: 'Float Out', cat: 'Exit', opts: ['Up'], kf: 'ktaFloatOut' }
-  ];
-  const ALL_ANIMS = [...ANIMS, ...EXTRA_ANIMS];
-  const getAnim = id => ALL_ANIMS.find(a => a.id === id) || ANIMS[0];
-
-  function starSvg(filled, extra = '') {
-    return `<svg viewBox="0 0 24 24" fill="${filled ? '#22c55e' : 'none'}" stroke="${filled ? '#15803d' : '#64748b'}" stroke-width="1.6"><polygon points="12,2 15,9 22,9.5 16.5,14 18.2,21 12,17.2 5.8,21 7.5,14 2,9.5 9,9"/>${extra}</svg>`;
-  }
-
-  let selectedEl = null;
-  let painterCfg = null;
-  let activeMenuBtn = null;
-  let paneOpen = false;
-  const seqStore = {}; // slideIdx -> [{ el, id, name, anim, effect, trigger, duration, delay }]
-
-  function toast(msg) {
-    let t = document.getElementById('kta-toast');
-    if (!t) { t = document.createElement('div'); t.id = 'kta-toast'; document.body.appendChild(t); }
-    t.textContent = msg; t.classList.add('show');
-    clearTimeout(t._tm); t._tm = setTimeout(() => t.classList.remove('show'), 2000);
-  }
-
-  function getSlideIdx() {
-    if (typeof activePageIndex === 'number') return activePageIndex;
-    if (typeof currentPageIndex === 'number') return currentPageIndex;
-    return 0;
-  }
-
-  function getList() {
-    const idx = getSlideIdx();
-    if (!Array.isArray(seqStore[idx])) seqStore[idx] = [];
-    seqStore[idx] = seqStore[idx].filter(it => it.el && it.el.isConnected);
-    return seqStore[idx];
-  }
-
-  function getAnimatableFromEventTarget(t) {
-    if (!t || t.closest('#kta-bar, #kta-menu, #kta-pane, header, nav, button')) return null;
-    return t.closest('.msppt-object, .kth1-obj, .kth2-obj, .floating-box, .doc-page.ppt-slide .page-editable');
-  }
-
-  document.addEventListener('pointerdown', e => {
-    const el = getAnimatableFromEventTarget(e.target);
-    if (!el) return;
-    selectedEl = el;
-    if (painterCfg) {
-      applyAnimation(el, painterCfg.anim, painterCfg.effect, painterCfg.trigger, painterCfg.duration, painterCfg.delay, true);
-      painterCfg = null;
-      document.getElementById('ktaPainterBtn')?.classList.remove('kta-active');
-      toast('Animation pasted!');
-    }
-    syncRibbonToSelected();
-  }, true);
-
-  function elementLabel(el) {
-    if (!el) return 'Element';
-    if (el.dataset && (el.dataset.kth1Name || el.dataset.kth2Name)) return el.dataset.kth1Name || el.dataset.kth2Name;
-    const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
-    if (txt) return txt.slice(0, 22);
-    return el.classList.contains('page-editable') ? 'Slide Content' : 'Slide Object';
-  }
-
-  function keyframeFor(animId, effect) {
-    if (animId === 'fly') {
-      if (effect === 'From Left') return 'ktaFlyLeft';
-      if (effect === 'From Right') return 'ktaFlyRight';
-      if (effect === 'From Top') return 'ktaFlyTop';
-      return 'ktaFlyBottom';
-    }
-    if (animId === 'wipe') {
-      if (effect === 'From Right') return 'ktaWipeLeft';
-      if (effect === 'From Bottom') return 'ktaWipeUp';
-      return 'ktaWipeRight';
-    }
-    return getAnim(animId).kf || 'ktaFade';
-  }
-
-  function playOne(item, extraDelay = 0) {
-    const el = item && item.el;
-    if (!el || !el.isConnected || item.anim === 'none') return;
-    const kf = keyframeFor(item.anim, item.effect);
-    const dur = Math.max(0.15, Number(item.duration) || 0.75);
-    const dly = Math.max(0, (Number(item.delay) || 0) + extraDelay);
-    el.style.animation = 'none';
-    void el.offsetWidth;
-    el.style.animation = `${kf} ${dur}s ease ${dly}s both`;
-  }
-
-  function previewAll() {
-    const list = getList();
-    if (!list.length) {
-      // Fallback: preview active slide editable if nothing added yet
-      const ed = document.querySelector('.doc-page.active-page .page-editable, .doc-page.ppt-slide .page-editable');
-      if (ed) playOne({ el: ed, anim: 'fade', effect: 'Smoothly', duration: 0.75, delay: 0 });
-      return toast('Select an object and pick an animation to build a sequence');
-    }
-    let acc = 0;
-    list.forEach((it, idx) => {
-      if (idx > 0 && it.trigger === 'after') {
-        const prev = list[idx - 1];
-        acc += (Number(prev.duration) || 0.75) + (Number(prev.delay) || 0);
-      } else if (idx > 0 && it.trigger === 'click') {
-        acc += 0.35;
-      }
-      playOne(it, acc);
-    });
-    toast(`Previewing ${list.length} animation${list.length === 1 ? '' : 's'}`);
-  }
-
-  function refreshBadges() {
-    document.querySelectorAll('.kta-order-badge').forEach(b => b.remove());
-    const list = getList();
-    list.forEach((it, i) => {
-      if (!it.el || !it.el.isConnected) return;
-      if (getComputedStyle(it.el).position === 'static') it.el.style.position = 'relative';
-      const b = document.createElement('span');
-      b.className = 'kta-order-badge';
-      b.textContent = String(i + 1);
-      it.el.appendChild(b);
-    });
-    renderPane();
-  }
-
-  function getSelectedItem() {
-    const list = getList();
-    return list.find(it => it.el === selectedEl) || null;
-  }
-
-  function applyAnimation(el, animId, effect, trigger, duration, delay, addNew = false) {
-    if (!el) return toast('Click a text box or shape on the slide first');
-    const list = getList();
-    if (animId === 'none') {
-      const idx = list.findIndex(it => it.el === el);
-      if (idx >= 0) list.splice(idx, 1);
-      el.style.animation = '';
-      if (el.dataset) delete el.dataset.mspptAnimation;
-      refreshBadges();
-      syncRibbonToSelected();
-      return toast('Animation removed');
-    }
-    const def = getAnim(animId);
-    const eff = effect || def.opts[0] || 'Default';
-    let item = !addNew ? list.find(it => it.el === el) : null;
-    if (!item) {
-      item = {
-        el,
-        id: 'kta_' + Math.random().toString(36).slice(2, 7),
-        name: elementLabel(el),
-        anim: animId,
-        effect: eff,
-        trigger: trigger || 'click',
-        duration: Number(duration) > 0 ? Number(duration) : 0.75,
-        delay: Number(delay) >= 0 ? Number(delay) : 0
-      };
-      list.push(item);
-    } else {
-      item.anim = animId;
-      item.effect = eff;
-      if (trigger) item.trigger = trigger;
-      if (duration !== undefined) item.duration = Number(duration) || 0.75;
-      if (delay !== undefined) item.delay = Math.max(0, Number(delay) || 0);
-    }
-    if (el.dataset) el.dataset.mspptAnimation = animId;
-    playOne(item, 0);
-    refreshBadges();
-    syncRibbonToSelected();
-    toast(`${def.name} applied (${item.duration.toFixed(2)}s)`);
-  }
-
-  function moveSelected(delta) {
-    const list = getList();
-    const idx = list.findIndex(it => it.el === selectedEl);
-    if (idx < 0) return toast('Select an animated object first');
-    const target = idx + delta;
-    if (target < 0 || target >= list.length) return;
-    const [it] = list.splice(idx, 1);
-    list.splice(target, 0, it);
-    refreshBadges();
-  }
-
-  function closeMenu() {
-    document.getElementById('kta-menu')?.classList.remove('open');
-    activeMenuBtn = null;
-  }
-
-  function openMenu(anchor, builder) {
-    let m = document.getElementById('kta-menu');
-    if (!m) { m = document.createElement('div'); m.id = 'kta-menu'; document.body.appendChild(m); }
-    if (activeMenuBtn === anchor && m.classList.contains('open')) return closeMenu();
-    m.innerHTML = '';
-    builder(m);
-    const r = anchor.getBoundingClientRect();
-    m.style.left = Math.min(window.innerWidth - 205, Math.max(8, r.left)) + 'px';
-    m.style.top = Math.min(window.innerHeight - 80, r.bottom + 4) + 'px';
-    m.classList.add('open');
-    activeMenuBtn = anchor;
-  }
-
-  function addMi(m, label, fn, extra = '') {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'kta-mi';
-    b.innerHTML = `<span>${esc(label)}</span>${extra ? `<span style="font-size:10px;color:#64748b">${esc(extra)}</span>` : ''}`;
-    b.onclick = () => { closeMenu(); fn(); };
-    m.appendChild(b);
-  }
-  const addMhdr = (m, t) => { const d = document.createElement('div'); d.className = 'kta-mhdr'; d.textContent = t; m.appendChild(d); };
-  const addMsep = m => { const d = document.createElement('div'); d.className = 'kta-msep'; m.appendChild(d); };
-
-  document.addEventListener('mousedown', e => {
-    if (!e.target.closest('#kta-menu, #kta-bar')) closeMenu();
-  });
-
-  function renderPane() {
-    const pane = document.getElementById('kta-pane');
-    if (!pane) return;
-    pane.classList.toggle('open', paneOpen);
-    const body = pane.querySelector('.kta-pbody');
-    if (!body) return;
-    const list = getList();
-    if (!list.length) {
-      body.innerHTML = '<div style="padding:10px;color:#64748b;font-size:11px;">No animations on this slide yet. Select an object and click an effect above.</div>';
-      return;
-    }
-    body.innerHTML = '';
-    list.forEach((it, i) => {
-      const row = document.createElement('div');
-      row.className = 'kta-item' + (it.el === selectedEl ? ' sel' : '');
-      row.innerHTML =
-        `<span class="kta-badge">${i + 1}</span>` +
-        `<div style="flex:1;min-width:0"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.name)}</div>` +
-        `<div style="font-size:10px;color:#64748b">${esc(getAnim(it.anim).name)} · ${esc(it.trigger)} · ${Number(it.duration).toFixed(2)}s</div></div>` +
-        `<button type="button" class="kta-btn" title="Play">▶</button>` +
-        `<button type="button" class="kta-btn" title="Remove">✕</button>`;
-      const btns = row.querySelectorAll('button');
-      btns[0].onclick = e => { e.stopPropagation(); playOne(it, 0); };
-      btns[1].onclick = e => {
-        e.stopPropagation();
-        list.splice(i, 1);
-        it.el.style.animation = '';
-        refreshBadges();
-      };
-      row.onclick = () => { selectedEl = it.el; syncRibbonToSelected(); renderPane(); playOne(it, 0); };
-      body.appendChild(row);
-    });
-  }
-
-  function ensurePane() {
-    if (document.getElementById('kta-pane')) return;
-    const p = document.createElement('div');
-    p.id = 'kta-pane';
-    p.innerHTML =
-      `<div class="kta-phdr"><span>Animation Pane</span><button type="button" class="kta-btn" id="ktaPaneClose">✕</button></div>` +
-      `<div class="kta-pbody"></div>`;
-    document.body.appendChild(p);
-    document.getElementById('ktaPaneClose').onclick = () => { paneOpen = false; renderPane(); };
-  }
-
-  function syncRibbonToSelected() {
-    const it = getSelectedItem();
-    const curAnim = it ? it.anim : 'none';
-    document.querySelectorAll('.kta-tile').forEach(t => t.classList.toggle('kta-active', t.dataset.anim === curAnim));
-    const startSel = document.getElementById('ktaStartSel');
-    const durIn = document.getElementById('ktaDurIn');
-    const dlyIn = document.getElementById('ktaDelayIn');
-    if (startSel) startSel.value = it ? it.trigger : 'click';
-    if (durIn) durIn.value = it ? Number(it.duration).toFixed(2) : '0.75';
-    if (dlyIn) dlyIn.value = it ? Number(it.delay).toFixed(2) : '0.00';
-  }
-
-  function mkGrp(label, content) {
-    const g = document.createElement('div'); g.className = 'kta-grp';
-    const r = document.createElement('div'); r.className = 'kta-rows';
-    content.forEach(n => r.appendChild(n));
-    const l = document.createElement('div'); l.className = 'kta-lbl'; l.textContent = label;
-    g.append(r, l);
-    return g;
-  }
-
-  function mkBtn(html, title, fn, cls = '', id = '') {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'kta-btn' + (cls ? ' ' + cls : '');
-    if (id) b.id = id;
-    b.innerHTML = html; b.title = title; b.onclick = fn;
-    return b;
-  }
-
-  function buildBar() {
-    ensurePane();
-    const bar = document.createElement('div');
-    bar.id = 'kta-bar';
-
-    // 1. PREVIEW
-    bar.appendChild(mkGrp('Preview', [
-      mkBtn('<span style="font-size:18px">⭐</span><span>Preview</span>', 'Preview slide animations', previewAll, 'kta-tall')
-    ]));
-
-    // 2. ANIMATION GALLERY + EFFECT OPTIONS
-    const gal = document.createElement('div');
-    gal.className = 'kta-gallery';
-    ANIMS.forEach(a => {
-      const t = document.createElement('button');
-      t.type = 'button';
-      t.className = 'kta-tile';
-      t.dataset.anim = a.id;
-      t.title = a.name;
-      t.innerHTML = `${starSvg(a.id !== 'none')}<span>${esc(a.name)}</span>`;
-      t.onclick = () => {
-        if (!selectedEl) {
-          selectedEl = document.querySelector('.doc-page.active-page .page-editable, .doc-page.ppt-slide .page-editable');
-        }
-        applyAnimation(selectedEl, a.id, a.opts[0]);
-      };
-      gal.appendChild(t);
-    });
-
-    const effBtn = mkBtn('<span style="font-size:16px">⚙</span><span>Effect ▾</span>', 'Effect Options', () => {
-      const it = getSelectedItem();
-      const def = getAnim(it ? it.anim : 'fly');
-      openMenu(effBtn, m => {
-        addMhdr(m, `${def.name} Options`);
-        def.opts.forEach(opt => addMi(m, opt, () => {
-          if (!selectedEl) return toast('Select an animated object first');
-          applyAnimation(selectedEl, def.id, opt);
-        }));
-      });
-    }, 'kta-tall');
-
-    bar.appendChild(mkGrp('Animation', [gal, effBtn]));
-
-    // 3. ADVANCED ANIMATION
-    const addAnimBtn = mkBtn('<span style="font-size:16px">★+</span><span>Add Anim ▾</span>', 'Add Animation', () => {
-      openMenu(addAnimBtn, m => {
-        addMhdr(m, 'Entrance');
-        ['appear','fade','fly','float','split','wipe','shape','zoom','bounce'].forEach(id => {
-          const a = getAnim(id);
-          addMi(m, a.name, () => applyAnimation(selectedEl, a.id, a.opts[0], 'click', 0.75, 0, true));
-        });
-        addMsep(m); addMhdr(m, 'Emphasis');
-        ['pulse','spin'].forEach(id => {
-          const a = getAnim(id);
-          addMi(m, a.name, () => applyAnimation(selectedEl, a.id, a.opts[0], 'click', 0.75, 0, true));
-        });
-        addMsep(m); addMhdr(m, 'Exit');
-        ['floatOut','rewind'].forEach(id => {
-          const a = getAnim(id);
-          addMi(m, a.name, () => applyAnimation(selectedEl, a.id, a.opts[0], 'click', 0.75, 0, true));
-        });
-      });
-    }, 'kta-tall');
-
-    const trigBtn = mkBtn('⚡ Trigger ▾', 'Trigger timing', () => {
-      openMenu(trigBtn, m => {
-        [['On Click','click'],['With Previous','with'],['After Previous','after']].forEach(([l, v]) => {
-          addMi(m, l, () => {
-            const it = getSelectedItem();
-            if (!it) return toast('Select an animated object first');
-            it.trigger = v;
-            syncRibbonToSelected();
-            renderPane();
-          });
-        });
-      });
-    });
-
-    const paintBtn = mkBtn('🖌 Painter', 'Animation Painter (copy & paste animation)', () => {
-      const it = getSelectedItem();
-      if (!painterCfg) {
-        if (!it) return toast('Select an animated object first');
-        painterCfg = { anim: it.anim, effect: it.effect, trigger: it.trigger, duration: it.duration, delay: it.delay };
-        paintBtn.classList.add('kta-active');
-        toast('Animation copied — click another object to apply');
-      } else {
-        painterCfg = null;
-        paintBtn.classList.remove('kta-active');
-      }
-    }, '', 'ktaPainterBtn');
-
-    const advCol = document.createElement('div');
-    advCol.className = 'kta-col';
-    advCol.append(
-      mkBtn('☰ Animation Pane', 'Toggle Animation Pane', () => { paneOpen = !paneOpen; renderPane(); }),
-      trigBtn,
-      paintBtn
-    );
-    bar.appendChild(mkGrp('Advanced Animation', [addAnimBtn, advCol]));
-
-    // 4. TIMING
-    const startSel = document.createElement('select');
-    startSel.id = 'ktaStartSel';
-    startSel.className = 'kta-sel';
-    startSel.innerHTML = '<option value="click">On Click</option><option value="with">With Previous</option><option value="after">After Previous</option>';
-    startSel.onchange = () => {
-      const it = getSelectedItem();
-      if (it) { it.trigger = startSel.value; renderPane(); }
-    };
-
-    const durIn = document.createElement('input');
-    durIn.id = 'ktaDurIn'; durIn.type = 'number'; durIn.className = 'kta-num';
-    durIn.min = '0.15'; durIn.max = '10'; durIn.step = '0.25'; durIn.value = '0.75';
-    durIn.onchange = () => {
-      const it = getSelectedItem();
-      if (it) { it.duration = Math.max(0.15, Number(durIn.value) || 0.75); renderPane(); }
-    };
-
-    const dlyIn = document.createElement('input');
-    dlyIn.id = 'ktaDelayIn'; dlyIn.type = 'number'; dlyIn.className = 'kta-num';
-    dlyIn.min = '0'; dlyIn.max = '10'; dlyIn.step = '0.25'; dlyIn.value = '0.00';
-    dlyIn.onchange = () => {
-      const it = getSelectedItem();
-      if (it) { it.delay = Math.max(0, Number(dlyIn.value) || 0); renderPane(); }
-    };
-
-    const f1 = document.createElement('label'); f1.className = 'kta-field'; f1.append('Start:', startSel);
-    const f2 = document.createElement('label'); f2.className = 'kta-field'; f2.append('Duration:', durIn, 's');
-    const f3 = document.createElement('label'); f3.className = 'kta-field'; f3.append('Delay:', dlyIn, 's');
-    const tCol = document.createElement('div'); tCol.className = 'kta-col'; tCol.append(f1, f2, f3);
-
-    const rCol = document.createElement('div'); rCol.className = 'kta-col';
-    rCol.append(
-      mkBtn('▲ Move Earlier', 'Move animation earlier in sequence', () => moveSelected(-1)),
-      mkBtn('▼ Move Later', 'Move animation later in sequence', () => moveSelected(1))
-    );
-    bar.appendChild(mkGrp('Timing', [tCol, rCol]));
-
-    return bar;
-  }
-
-  function findAnimationsAnchor() {
-    const sel = document.getElementById('mspptAnimation');
-    if (!sel || !isVis(sel)) return null;
-    let cur = sel.parentElement;
-    while (cur && cur !== document.body) {
-      if (cur.classList && (cur.classList.contains('msppt-panel') || cur.classList.contains('ribbon-panel'))) return cur;
-      cur = cur.parentElement;
-    }
-    return sel.parentElement;
-  }
-
-  function syncBar() {
-    const anchor = findAnimationsAnchor();
-    let bar = document.getElementById('kta-bar');
-    if (!anchor) {
-      if (bar) bar.classList.remove('kta-show');
-      return;
-    }
-    if (!bar) bar = buildBar();
-    if (bar.previousElementSibling !== anchor) anchor.insertAdjacentElement('afterend', bar);
-    bar.classList.add('kta-show');
-    syncRibbonToSelected();
-  }
-
-  document.addEventListener('click', () => setTimeout(syncBar, 60), true);
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', syncBar);
-  else syncBar();
-  setInterval(syncBar, 1000);
-})();
-</script>
-<!-- KT-PPT-ANIMATIONS-END -->
-
 <!-- KT-PPT-SLIDESHOW-START -->
 <style id="kts-style">
   #kts-bar {
@@ -14971,5 +14255,1616 @@
 })();
 </script>
 <!-- KT-SHAPE-FIX-END -->
+
+<!-- KT-PPT-ANIMATIONS-START -->
+<style id="kta-style">
+  #kta-bar {
+    display: none;
+    position: fixed;
+    left: 0;
+    right: 0;
+    z-index: 9992;
+    align-items: stretch;
+    gap: 0;
+    width: 100%;
+    padding: 5px 12px 4px;
+    background: #ffffff;
+    border-top: 1px solid #e2e8f0;
+    border-bottom: 1px solid #cbd5e1;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+    box-sizing: border-box;
+    overflow-x: auto;
+    overflow-y: hidden;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-size: 11px;
+    color: #0f172a;
+    user-select: none;
+    scrollbar-width: thin;
+  }
+  #kta-bar.kta-open { display: flex; }
+  #kta-bar.kta-collapsed { padding: 3px 12px; min-height: 26px; align-items: center; }
+  .kta-grp {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 0 9px;
+    border-right: 1px solid #e2e8f0;
+    flex-shrink: 0;
+  }
+  .kta-grp:first-child { padding-left: 2px; }
+  .kta-grp:last-child { border-right: 0; }
+  .kta-row { display: flex; align-items: center; gap: 5px; min-height: 54px; }
+  .kta-lbl {
+    font-size: 9px; font-weight: 700; letter-spacing: 0.06em;
+    color: #64748b; text-transform: uppercase; text-align: center;
+    margin-top: 3px; white-space: nowrap;
+  }
+
+  /* Buttons */
+  .kta-btn {
+    height: 52px; min-width: 50px; padding: 3px 7px;
+    border: 1px solid transparent; border-radius: 7px;
+    background: transparent; color: #1e293b;
+    font-size: 10px; font-weight: 600; font-family: inherit;
+    cursor: pointer; display: inline-flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 3px;
+    line-height: 1.1; text-align: center; white-space: nowrap; flex-shrink: 0;
+  }
+  .kta-btn:hover { background: #f1f5f9; border-color: #cbd5e1; }
+  .kta-btn.kta-active { background: #ffedd5; border-color: #f97316; color: #c2410c; }
+  .kta-btn:disabled { opacity: 0.42; cursor: default; }
+  .kta-btn svg { width: 20px; height: 20px; display: block; }
+  .kta-btn-sm {
+    height: 22px; padding: 0 7px; border: 1px solid #cbd5e1; border-radius: 5px;
+    background: #f8fafc; color: #0f172a; font-size: 10.5px; font-weight: 600;
+    cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .kta-btn-sm:hover { background: #ffedd5; border-color: #fb923c; color: #c2410c; }
+  .kta-btn-sm.kta-active { background: #ffedd5; border-color: #f97316; color: #c2410c; }
+  .kta-btn-sm:disabled { opacity: 0.45; cursor: default; }
+
+  /* Animation Gallery */
+  .kta-gallery {
+    display: flex; align-items: stretch; gap: 4px;
+    padding: 3px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc;
+  }
+  .kta-tile {
+    width: 58px; height: 48px; border: 1.5px solid transparent; border-radius: 5px;
+    background: #ffffff; color: #1e293b; cursor: pointer; padding: 3px 2px 2px;
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    flex-shrink: 0; font-family: inherit; transition: border-color 0.12s, background 0.12s;
+  }
+  .kta-tile:hover { background: #f1f5f9; border-color: #cbd5e1; }
+  .kta-tile.kta-active { background: #ffedd5; border-color: #ea580c; color: #9a3412; font-weight: 700; }
+  .kta-tile-ico { width: 24px; height: 24px; display: grid; place-items: center; }
+  .kta-tile-ico svg { width: 22px; height: 22px; display: block; }
+  .kta-tile-lbl { font-size: 9px; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 54px; }
+  .kta-gnav { display: flex; flex-direction: column; width: 16px; gap: 1px; flex-shrink: 0; }
+  .kta-gnav button {
+    flex: 1; border: 1px solid #cbd5e1; border-radius: 3px; background: #fff;
+    color: #334155; font-size: 8px; line-height: 1; padding: 0; cursor: pointer;
+    display: grid; place-items: center;
+  }
+  .kta-gnav button:hover { background: #ffedd5; border-color: #f97316; color: #c2410c; }
+
+  /* Timing Fields */
+  .kta-tcol { display: flex; flex-direction: column; justify-content: center; gap: 3px; }
+  .kta-tfield { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: #334155; white-space: nowrap; }
+  .kta-tfield > span { min-width: 48px; font-weight: 600; }
+  .kta-sel, .kta-in {
+    height: 21px; border: 1px solid #cbd5e1; border-radius: 4px;
+    background: #ffffff; color: #0f172a; font-size: 10.5px; font-family: inherit; padding: 0 5px;
+  }
+  .kta-sel { width: 104px; }
+  .kta-in { width: 58px; text-align: right; }
+  .kta-target-pill {
+    font-size: 10px; font-weight: 700; color: #9a3412; background: #ffedd5;
+    border: 1px solid #fdba74; border-radius: 999px; padding: 2px 7px;
+    max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .kta-edge { margin-left: auto; align-self: center; padding-left: 8px; flex-shrink: 0; display: flex; align-items: center; gap: 5px; }
+
+  /* Dropdown Menu */
+  #kta-menu {
+    position: fixed; z-index: 99996; min-width: 230px; max-height: 430px;
+    overflow-y: auto; background: #fff; border: 1px solid #cbd5e1;
+    border-radius: 10px; box-shadow: 0 14px 34px rgba(15,23,42,0.22);
+    padding: 6px; display: none; font-family: "Segoe UI", system-ui, sans-serif; font-size: 12px; color: #0f172a;
+  }
+  #kta-menu.open { display: block; }
+  .kta-mi {
+    width: 100%; padding: 6px 9px; border: 0; border-radius: 6px;
+    background: transparent; color: #0f172a; font-size: 11.5px; text-align: left;
+    cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .kta-mi:hover { background: #fff7ed; color: #c2410c; }
+  .kta-mi.kta-active { background: #ffedd5; color: #9a3412; font-weight: 700; }
+  .kta-mhdr {
+    font-size: 10px; font-weight: 700; color: #64748b; padding: 4px 8px 2px;
+    text-transform: uppercase; letter-spacing: 0.05em; display: flex; align-items: center; gap: 5px;
+  }
+  .kta-msep { height: 1px; background: #e2e8f0; margin: 5px 2px; }
+  .kta-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+  .kta-dot.entrance { background: #16a34a; }
+  .kta-dot.emphasis { background: #eab308; }
+  .kta-dot.exit     { background: #dc2626; }
+  .kta-dot.motion   { background: #2563eb; }
+  .kta-dot.none     { background: #94a3b8; }
+
+  /* Animation Pane (Right Side Dock) */
+  #kta-pane {
+    position: fixed;
+    top: 176px;
+    right: 12px;
+    bottom: 14px;
+    width: 300px;
+    z-index: 99993;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    box-shadow: 0 20px 44px rgba(15,23,42,0.22);
+    display: none;
+    flex-direction: column;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    font-size: 12px;
+    color: #0f172a;
+    overflow: hidden;
+  }
+  #kta-pane.open { display: flex; }
+  .kta-phdr {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 9px 12px; background: #f8fafc; border-bottom: 1px solid #e2e8f0;
+    font-weight: 700; font-size: 13px; flex-shrink: 0;
+  }
+  .kta-ptools {
+    display: flex; align-items: center; gap: 5px; padding: 7px 10px;
+    background: #ffffff; border-bottom: 1px solid #e2e8f0; flex-wrap: wrap; flex-shrink: 0;
+  }
+  .kta-pbody {
+    flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px;
+    background: #f8fafc; position: relative;
+  }
+  .kta-pitem {
+    background: #ffffff; border: 1.5px solid #e2e8f0; border-radius: 8px;
+    padding: 6px 8px; display: grid; gap: 5px; cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .kta-pitem:hover { border-color: #cbd5e1; }
+  .kta-pitem.sel { border-color: #ea580c; background: #fff7ed; }
+  .kta-pitem.playing { box-shadow: 0 0 0 2px rgba(22,163,74,0.45); border-color: #16a34a; }
+  .kta-pitem-top { display: flex; align-items: center; gap: 6px; font-size: 11.5px; }
+  .kta-seq {
+    min-width: 19px; height: 19px; border-radius: 4px; color: #fff; font-size: 10px;
+    font-weight: 800; display: grid; place-items: center; flex-shrink: 0; padding: 0 3px;
+  }
+  .kta-seq.entrance { background: #16a34a; }
+  .kta-seq.emphasis { background: #d97706; }
+  .kta-seq.exit     { background: #dc2626; }
+  .kta-seq.motion   { background: #2563eb; }
+  .kta-pitem-name { flex: 1; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kta-pitem-sub { font-size: 10px; color: #64748b; display: flex; justify-content: space-between; gap: 6px; }
+  .kta-timeline {
+    height: 11px; background: #e2e8f0; border-radius: 999px; position: relative; overflow: hidden;
+  }
+  .kta-tl-bar {
+    position: absolute; top: 0; bottom: 0; border-radius: 999px; min-width: 8px;
+  }
+  .kta-tl-bar.entrance { background: #22c55e; }
+  .kta-tl-bar.emphasis { background: #f59e0b; }
+  .kta-tl-bar.exit     { background: #ef4444; }
+  .kta-tl-bar.motion   { background: #3b82f6; }
+  .kta-pitem-btns { display: flex; gap: 3px; justify-content: flex-end; }
+  .kta-mini {
+    height: 20px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px;
+    background: #ffffff; color: #334155; font-size: 10px; font-weight: 700; cursor: pointer;
+  }
+  .kta-mini:hover { background: #ffedd5; border-color: #fb923c; color: #c2410c; }
+  .kta-trig-tag {
+    font-size: 9.5px; font-weight: 700; color: #6d28d9; background: #ede9fe;
+    border-radius: 4px; padding: 1px 5px; width: fit-content;
+  }
+  .kta-pfoot {
+    border-top: 1px solid #e2e8f0; padding: 9px 11px; background: #ffffff;
+    display: grid; gap: 6px; font-size: 11px; flex-shrink: 0;
+  }
+  .kta-pfoot-row { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
+
+  /* Non-invasive Floating Badge & Motion Path Preview Overlay */
+  #kta-overlay-layer {
+    position: fixed; inset: 0; z-index: 9980; pointer-events: none; overflow: hidden;
+  }
+  .kta-badge {
+    position: fixed; min-width: 18px; height: 18px; padding: 0 4px;
+    border-radius: 4px; color: #fff; font-family: "Segoe UI", system-ui, sans-serif;
+    font-size: 10px; font-weight: 800; display: grid; place-items: center;
+    box-shadow: 0 2px 6px rgba(15,23,42,0.38); pointer-events: none;
+    border: 1px solid rgba(255,255,255,0.85);
+  }
+  .kta-badge.entrance { background: #16a34a; }
+  .kta-badge.emphasis { background: #d97706; }
+  .kta-badge.exit     { background: #dc2626; }
+  .kta-badge.motion   { background: #2563eb; }
+  .kta-badge.trig     { background: #7c3aed; }
+
+  /* Custom Path Drawing Layer */
+  #kta-path-draw {
+    position: fixed; inset: 0; z-index: 99990; cursor: crosshair; display: none;
+    background: rgba(37, 99, 235, 0.06);
+  }
+  #kta-path-draw.open { display: block; }
+  #kta-path-hud {
+    position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
+    background: #0f172a; color: #fff; padding: 7px 14px; border-radius: 999px;
+    font-family: "Segoe UI", system-ui, sans-serif; font-size: 12px; font-weight: 700;
+    box-shadow: 0 12px 28px rgba(0,0,0,0.38); display: flex; align-items: center; gap: 10px;
+  }
+  #kta-path-hud button {
+    border: 0; border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 700;
+    background: #334155; color: #fff; cursor: pointer;
+  }
+
+  /* Subtle target highlight while Animations tab is open */
+  .kta-target-ring {
+    outline: 2px dashed #ea580c !important;
+    outline-offset: 3px !important;
+  }
+
+  #kta-toast {
+    position: fixed; bottom: 18px; left: 18px; z-index: 100001;
+    background: #0f172a; color: #fff; padding: 8px 13px; border-radius: 9px;
+    font-size: 12px; font-weight: 600; opacity: 0; pointer-events: none;
+    transition: opacity 0.18s ease; box-shadow: 0 8px 24px rgba(0,0,0,0.28);
+  }
+  #kta-toast.show { opacity: 1; }
+</style>
+
+<script id="kta-script">
+(() => {
+  if (window.__ktaLoaded) return;
+  window.__ktaLoaded = true;
+
+  const PPT_TABS = ['Home','Insert','Design','Transitions','Animations','Slide Show'];
+  const SHAPE_SEL = '.ktp-obj, .kth1-obj, .kth2-obj, .ktsf-obj, .floating-box';
+  const STORE_KEY = 'kaakitham_ppt_animations_v1';
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&','<':'<','>':'>','"':'"',"'":'''}[c]));
+  const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
+  const uid = () => 'an_' + Math.random().toString(36).slice(2, 8);
+  const isVis = el => {
+    if (!el || !document.body.contains(el)) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+
+  /* Full MS PowerPoint Animation Catalog */
+  const starPath = (fill, stroke) => `<polygon points="12,2.5 14.9,8.6 21.5,9.5 16.7,14.1 17.9,20.7 12,17.5 6.1,20.7 7.3,14.1 2.5,9.5 9.1,8.6" fill="${fill}" stroke="${stroke}" stroke-width="1.3"/>`;
+  const ANIMS = [
+    { id:'none', name:'None', cat:'none', opts:['Default'], dur:0.5,
+      ico:`<rect x="4" y="4" width="16" height="16" rx="3" fill="#f1f5f9" stroke="#64748b" stroke-width="1.4"/><path d="M7 17L17 7" stroke="#64748b" stroke-width="1.5"/>` },
+    /* ENTRANCE (Green) */
+    { id:'appear', name:'Appear', cat:'entrance', opts:['As One Object','By Bullet'], dur:0.15,
+      ico:starPath('#22c55e','#15803d') },
+    { id:'fadeIn', name:'Fade', cat:'entrance', opts:['As One Object','By Bullet'], dur:0.5,
+      ico:`<defs><linearGradient id="ktaF" x1="0" x2="1"><stop offset="0" stop-color="#86efac" stop-opacity=".2"/><stop offset="1" stop-color="#16a34a"/></linearGradient></defs>${starPath('url(#ktaF)','#15803d')}` },
+    { id:'flyIn', name:'Fly In', cat:'entrance', opts:['From Bottom','From Left','From Right','From Top','By Bullet'], dur:0.5,
+      ico:`${starPath('#4ade80','#15803d')}<path d="M12 22v-5m0 0l-2.5 2.5M12 17l2.5 2.5" stroke="#14532d" stroke-width="1.6" fill="none"/>` },
+    { id:'floatIn', name:'Float In', cat:'entrance', opts:['Float Up','Float Down','By Bullet'], dur:1.0,
+      ico:`${starPath('#86efac','#16a34a')}<path d="M5 19c4-1 10-1 14 0" stroke="#15803d" stroke-width="1.3" stroke-dasharray="2 2" fill="none"/>` },
+    { id:'splitIn', name:'Split', cat:'entrance', opts:['Vertical Out','Vertical In','Horizontal Out','Horizontal In'], dur:0.5,
+      ico:`${starPath('#4ade80','#15803d')}<path d="M12 3v18" stroke="#fff" stroke-width="1.6"/>` },
+    { id:'wipeIn', name:'Wipe', cat:'entrance', opts:['From Bottom','From Left','From Right','From Top'], dur:0.5,
+      ico:`<rect x="3" y="5" width="9" height="14" fill="#bbf7d0"/><rect x="12" y="5" width="9" height="14" fill="#16a34a"/>` },
+    { id:'shapeIn', name:'Shape', cat:'entrance', opts:['Circle','Diamond','Plus'], dur:0.6,
+      ico:`<circle cx="12" cy="12" r="8" fill="#86efac" stroke="#15803d" stroke-width="1.5"/><circle cx="12" cy="12" r="3.5" fill="#16a34a"/>` },
+    { id:'wheelIn', name:'Wheel', cat:'entrance', opts:['1 Spoke','2 Spokes','4 Spokes'], dur:0.8,
+      ico:`<circle cx="12" cy="12" r="8.2" fill="#dcfce7" stroke="#15803d" stroke-width="1.5"/><path d="M12 12L12 4A8 8 0 0 1 19.5 15Z" fill="#16a34a"/>` },
+    { id:'randomBarsIn', name:'Random Bars', cat:'entrance', opts:['Vertical','Horizontal'], dur:0.6,
+      ico:`<rect x="4" y="4" width="2.5" height="16" fill="#16a34a"/><rect x="8.5" y="4" width="2" height="16" fill="#4ade80"/><rect x="12.5" y="4" width="3" height="16" fill="#15803d"/><rect x="17.5" y="4" width="2.5" height="16" fill="#86efac"/>` },
+    { id:'growTurn', name:'Grow & Turn', cat:'entrance', opts:['Clockwise','Counterclockwise'], dur:0.75,
+      ico:`${starPath('#4ade80','#15803d')}<path d="M17 5a7 7 0 0 1 2 6" stroke="#14532d" stroke-width="1.5" fill="none"/>` },
+    { id:'zoomIn', name:'Zoom', cat:'entrance', opts:['Object Center','Slide Center','By Bullet'], dur:0.5,
+      ico:`<rect x="3" y="3" width="18" height="18" rx="2" fill="#dcfce7" stroke="#86efac" stroke-dasharray="2 2"/>${starPath('#16a34a','#14532d')}` },
+    { id:'swivelIn', name:'Swivel', cat:'entrance', opts:['Horizontal','Vertical'], dur:1.0,
+      ico:`<ellipse cx="12" cy="12" rx="9" ry="5" fill="#4ade80" stroke="#15803d" stroke-width="1.4"/>` },
+    { id:'bounceIn', name:'Bounce', cat:'entrance', opts:['As One Object','By Bullet'], dur:0.9,
+      ico:`<circle cx="12" cy="9" r="4.5" fill="#22c55e" stroke="#15803d" stroke-width="1.4"/><path d="M4 19q4-5 8 0t8-4" stroke="#15803d" stroke-width="1.5" fill="none"/>` },
+
+    /* EMPHASIS (Amber / Gold) */
+    { id:'pulse', name:'Pulse', cat:'emphasis', opts:['Subtle','Strong'], dur:0.5,
+      ico:starPath('#facc15','#b45309') },
+    { id:'colorPulse', name:'Color Pulse', cat:'emphasis', opts:['Warm Amber','Blue Glow','Green Flash'], dur:0.7,
+      ico:`<circle cx="12" cy="12" r="8" fill="#fde047" stroke="#ca8a04" stroke-width="1.4"/><circle cx="12" cy="12" r="4.5" fill="#f97316"/>` },
+    { id:'teeter', name:'Teeter', cat:'emphasis', opts:['Default'], dur:0.8,
+      ico:`<g transform="rotate(-14 12 12)">${starPath('#fbbf24','#b45309')}</g>` },
+    { id:'spin', name:'Spin', cat:'emphasis', opts:['Full (360)','Half (180)','Quarter (90)','Two Spins','Counterclockwise'], dur:1.2,
+      ico:`<path d="M12 4a8 8 0 1 1-7.4 5" fill="none" stroke="#d97706" stroke-width="2" stroke-linecap="round"/><polygon points="4,4 4,10 10,9" fill="#d97706"/>` },
+    { id:'growShrink', name:'Grow/Shrink', cat:'emphasis', opts:['Larger (125%)','Huge (150%)','Smaller (75%)','Tiny (50%)'], dur:0.8,
+      ico:`${starPath('#fde047','#b45309')}<path d="M18 6l3-3m0 0h-3m3 0v3" stroke="#92400e" stroke-width="1.6" fill="none"/>` },
+    { id:'transparency', name:'Transpar.', cat:'emphasis', opts:['25%','50%','75%'], dur:0.7,
+      ico:`<rect x="4" y="5" width="16" height="14" rx="2" fill="#fde047" fill-opacity=".45" stroke="#d97706" stroke-dasharray="2 2"/>` },
+    { id:'flash', name:'Flash', cat:'emphasis', opts:['Double','Triple'], dur:0.6,
+      ico:`<polygon points="13,2 5,13 11,13 10,22 19,10 13,10" fill="#f59e0b" stroke="#92400e" stroke-width="1.2"/>` },
+    { id:'shake', name:'Shake', cat:'emphasis', opts:['Horizontal','Vertical'], dur:0.55,
+      ico:`${starPath('#fbbf24','#b45309')}<path d="M2 12h2m16 0h2" stroke="#92400e" stroke-width="1.8"/>` },
+
+    /* EXIT (Red) */
+    { id:'disappear', name:'Disappear', cat:'exit', opts:['Default'], dur:0.15,
+      ico:starPath('#f87171','#991b1b') },
+    { id:'fadeOut', name:'Fade Out', cat:'exit', opts:['As One Object','By Bullet'], dur:0.5,
+      ico:`<defs><linearGradient id="ktaFO" x1="0" x2="1"><stop offset="0" stop-color="#dc2626"/><stop offset="1" stop-color="#fca5a5" stop-opacity=".2"/></linearGradient></defs>${starPath('url(#ktaFO)','#991b1b')}` },
+    { id:'flyOut', name:'Fly Out', cat:'exit', opts:['To Bottom','To Left','To Right','To Top'], dur:0.5,
+      ico:`${starPath('#fca5a5','#b91c1c')}<path d="M12 14v7m0 0l-2.5-2.5M12 21l2.5-2.5" stroke="#7f1d1d" stroke-width="1.6" fill="none"/>` },
+    { id:'floatOut', name:'Float Out', cat:'exit', opts:['Float Down','Float Up'], dur:1.0,
+      ico:`${starPath('#fca5a5','#dc2626')}<path d="M5 6c4-1 10-1 14 0" stroke="#991b1b" stroke-width="1.3" stroke-dasharray="2 2" fill="none"/>` },
+    { id:'splitOut', name:'Split Out', cat:'exit', opts:['Vertical In','Vertical Out','Horizontal In'], dur:0.5,
+      ico:`${starPath('#f87171','#991b1b')}<path d="M3 12h18" stroke="#fff" stroke-width="1.6"/>` },
+    { id:'wipeOut', name:'Wipe Out', cat:'exit', opts:['From Left','From Right','From Top','From Bottom'], dur:0.5,
+      ico:`<rect x="3" y="5" width="9" height="14" fill="#dc2626"/><rect x="12" y="5" width="9" height="14" fill="#fee2e2"/>` },
+    { id:'shrinkTurn', name:'Shrink Turn', cat:'exit', opts:['Clockwise','Counterclockwise'], dur:0.7,
+      ico:`${starPath('#f87171','#991b1b')}<path d="M6 18l3-3" stroke="#7f1d1d" stroke-width="1.6"/>` },
+    { id:'zoomOut', name:'Zoom Out', cat:'exit', opts:['Object Center','Slide Center'], dur:0.5,
+      ico:`<rect x="4" y="4" width="16" height="16" fill="none" stroke="#f87171" stroke-dasharray="2 2"/>${starPath('#dc2626','#7f1d1d')}` },
+    { id:'bounceOut', name:'Bounce Out', cat:'exit', opts:['Default'], dur:0.85,
+      ico:`<circle cx="12" cy="14" r="4" fill="#ef4444" stroke="#991b1b" stroke-width="1.3"/><path d="M4 6q4 5 8 0t8 4" stroke="#991b1b" stroke-width="1.5" fill="none"/>` },
+
+    /* MOTION PATHS (Blue) */
+    { id:'pathLine', name:'Lines', cat:'motion', opts:['Down','Right','Left','Up','Diagonal'], dur:1.5,
+      ico:`<circle cx="6" cy="6" r="2.6" fill="#22c55e"/><path d="M6 6L18 18" stroke="#2563eb" stroke-width="1.8" stroke-dasharray="2.5 2"/><circle cx="18" cy="18" r="2.6" fill="#ef4444"/>` },
+    { id:'pathArc', name:'Arcs', cat:'motion', opts:['Down','Up','Right'], dur:1.6,
+      ico:`<circle cx="4" cy="16" r="2.3" fill="#22c55e"/><path d="M4 16Q12 2 20 16" stroke="#2563eb" stroke-width="1.8" stroke-dasharray="2.5 2" fill="none"/><circle cx="20" cy="16" r="2.3" fill="#ef4444"/>` },
+    { id:'pathTurn', name:'Turns', cat:'motion', opts:['Down Right','Up Right','Down Left'], dur:1.6,
+      ico:`<circle cx="5" cy="5" r="2.3" fill="#22c55e"/><path d="M5 5V17H19" stroke="#2563eb" stroke-width="1.8" stroke-dasharray="2.5 2" fill="none"/><circle cx="19" cy="17" r="2.3" fill="#ef4444"/>` },
+    { id:'pathCircle', name:'Circle', cat:'motion', opts:['Clockwise','Counterclockwise'], dur:2.0,
+      ico:`<ellipse cx="12" cy="12" rx="7.5" ry="7.5" fill="none" stroke="#2563eb" stroke-width="1.8" stroke-dasharray="2.5 2"/><circle cx="12" cy="4.5" r="2.3" fill="#22c55e"/>` },
+    { id:'pathSquare', name:'Square', cat:'motion', opts:['Clockwise','Counterclockwise'], dur:2.0,
+      ico:`<rect x="5" y="5" width="14" height="14" fill="none" stroke="#2563eb" stroke-width="1.8" stroke-dasharray="2.5 2"/><circle cx="5" cy="5" r="2.2" fill="#22c55e"/>` },
+    { id:'pathLoop', name:'Loop', cat:'motion', opts:['Figure-8','Wide'], dur:2.2,
+      ico:`<path d="M12 12c-4-7-9-4-9 0s5 7 9 0 9-4 9 0-5 7-9 0z" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-dasharray="2 1.8"/>` },
+    { id:'pathCustom', name:'Custom Path', cat:'motion', opts:['Smooth'], dur:1.8,
+      ico:`<path d="M4 18C7 6 13 20 19 6" fill="none" stroke="#2563eb" stroke-width="1.8" stroke-dasharray="2 1.5"/><circle cx="4" cy="18" r="2.2" fill="#22c55e"/><circle cx="19" cy="6" r="2.2" fill="#ef4444"/>` }
+  ];
+
+  const getDef = id => ANIMS.find(a => a.id === id) || ANIMS[0];
+
+  /* State */
+  let store = {}; // { sl_0: [ { uid, key, label, animId, effect, start, duration, delay, repeat, autoRev, triggerKey, triggerLabel, customPts } ] }
+  try { store = JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch { store = {}; }
+  const saveStore = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch {} };
+
+  let galleryOffset = 0;
+  let collapsed = false;
+  let autoPreview = true;
+  let testTriggers = false;
+  let painterClip = null;
+  let selectedTarget = null;
+  let selectedItemUid = '';
+  let renderedKey = '';
+  let lastTab = 'Home';
+  let activeMenuBtn = null;
+  let shiftedTarget = null;
+  let playingAnims = [];
+  let playTimers = [];
+  let playingUid = '';
+  let isDrawingPath = false;
+
+  function toast(msg) {
+    let t = document.getElementById('kta-toast');
+    if (!t) { t = document.createElement('div'); t.id = 'kta-toast'; document.body.appendChild(t); }
+    t.textContent = msg; t.classList.add('show');
+    clearTimeout(t._tm); t._tm = setTimeout(() => t.classList.remove('show'), 2300);
+  }
+
+  /* Slide & Target Helpers */
+  function getActiveEditable() {
+    return Array.from(document.querySelectorAll('.page-card.active .page-editable, .slide.active .page-editable, .page.active .page-editable, .page-editable'))
+      .find(isVis) || document.querySelector('.page-editable');
+  }
+  function getActiveCard() {
+    const act = document.querySelector('.page-card.active, .slide.active, .page.active');
+    if (act && isVis(act) && act.querySelector('.page-editable')) return act;
+    const ed = getActiveEditable();
+    if (!ed) return null;
+    return ed.closest('.page-card, .slide-card, .slide-canvas, .page-wrapper, .page') || ed.parentElement;
+  }
+  function getSlideKey() {
+    const eds = Array.from(document.querySelectorAll('.page-editable'));
+    const ed = getActiveEditable();
+    const idx = ed ? eds.indexOf(ed) : -1;
+    if (idx >= 0) return 'sl_' + idx;
+    if (typeof currentPageIndex === 'number') return 'sl_' + currentPageIndex;
+    return 'sl_0';
+  }
+  function getSlideList(key = getSlideKey()) {
+    if (!Array.isArray(store[key])) store[key] = [];
+    return store[key];
+  }
+
+  function getTargetKey(el, card) {
+    if (!el || !card) return '';
+    if (el.dataset && el.dataset.ktsfId) return 'sf:' + el.dataset.ktsfId;
+    if (el.id) return 'id:' + el.id;
+    const ed = card.querySelector('.page-editable');
+    if (ed && el === ed) return 'ed:root';
+    if (ed && ed.contains(el)) {
+      const path = [];
+      let cur = el;
+      while (cur && cur !== ed) {
+        const p = cur.parentElement;
+        if (!p) break;
+        path.unshift(Array.prototype.indexOf.call(p.children, cur));
+        cur = p;
+      }
+      return 'ed:' + path.join('.');
+    }
+    return '';
+  }
+
+  function getTargetLabel(el) {
+    if (!el) return 'None';
+    const d = el.dataset || {};
+    if (d.ktpName) return d.ktpName;
+    if (d.kth1Name) return d.kth1Name;
+    if (d.kth2Name) return d.kth2Name;
+    if (d.ktpType) return d.ktpType.charAt(0).toUpperCase() + d.ktpType.slice(1);
+    const tag = el.tagName.toLowerCase();
+    const txt = norm(el.textContent).slice(0, 18);
+    if (tag === 'ul' || tag === 'ol') return 'Bullet List';
+    if (tag === 'table') return 'Table';
+    if (tag === 'img') return 'Picture';
+    if (txt) return txt;
+    return tag.toUpperCase();
+  }
+
+  function resolveTarget(key, card) {
+    if (!key || !card) return null;
+    if (key.startsWith('sf:')) {
+      const v = key.slice(3);
+      return card.querySelector(`[data-ktsf-id="${CSS.escape ? CSS.escape(v) : v}"]`);
+    }
+    if (key.startsWith('id:')) {
+      const el = document.getElementById(key.slice(3));
+      return (el && card.contains(el)) ? el : null;
+    }
+    if (key === 'ed:root') return card.querySelector('.page-editable');
+    if (key.startsWith('ed:')) {
+      const ed = card.querySelector('.page-editable');
+      if (!ed) return null;
+      const parts = key.slice(3).split('.').map(Number);
+      let cur = ed;
+      for (const idx of parts) {
+        if (!cur || !cur.children || !cur.children[idx]) return null;
+        cur = cur.children[idx];
+      }
+      return cur;
+    }
+    return null;
+  }
+
+  function getSelectableObjects(card) {
+    if (!card) return [];
+    const out = [];
+    card.querySelectorAll(SHAPE_SEL).forEach(el => {
+      if (!el.closest('#kta-bar,#kta-pane,#kta-menu,#kta-overlay-layer')) out.push(el);
+    });
+    const ed = card.querySelector('.page-editable');
+    if (ed) {
+      Array.from(ed.children).forEach(ch => {
+        if (['H1','H2','H3','P','UL','OL','TABLE','IMG','DIV'].includes(ch.tagName) && isVis(ch)) out.push(ch);
+      });
+    }
+    return out;
+  }
+
+  function pickCurrentTarget() {
+    if (selectedTarget && document.body.contains(selectedTarget)) return selectedTarget;
+    const card = getActiveCard();
+    if (!card) return null;
+    const selShape = card.querySelector('.ktsf-sel, .ktp-selected, .kth1-selected, .kth2-selected');
+    if (selShape) return selShape;
+    const firstShape = card.querySelector(SHAPE_SEL);
+    if (firstShape) return firstShape;
+    const ed = card.querySelector('.page-editable');
+    if (ed && ed.firstElementChild) return ed.firstElementChild;
+    return ed;
+  }
+
+  function markTargetRing(el) {
+    document.querySelectorAll('.kta-target-ring').forEach(x => x.classList.remove('kta-target-ring'));
+    if (!el || !document.getElementById('kta-bar')?.classList.contains('kta-open')) return;
+    if (!el.classList.contains('ktsf-sel') && !el.classList.contains('ktp-selected')) {
+      el.classList.add('kta-target-ring');
+    }
+  }
+
+  /* ============================================================
+     MOTION PATH & EFFECT KEYFRAME ENGINE (Web Animations API)
+     ============================================================ */
+  function buildPathPoints(item) {
+    const id = item.animId;
+    const eff = String(item.effect || '').toLowerCase();
+    if (id === 'pathCustom' && Array.isArray(item.customPts) && item.customPts.length >= 2) {
+      return item.customPts;
+    }
+    if (id === 'pathLine') {
+      if (eff.includes('right')) return [{x:0,y:0},{x:190,y:0}];
+      if (eff.includes('left')) return [{x:0,y:0},{x:-190,y:0}];
+      if (eff.includes('up')) return [{x:0,y:0},{x:0,y:-125}];
+      if (eff.includes('diag')) return [{x:0,y:0},{x:170,y:105}];
+      return [{x:0,y:0},{x:0,y:125}];
+    }
+    if (id === 'pathArc') {
+      const pts = [];
+      const flipY = eff.includes('up') ? -1 : 1;
+      for (let i = 0; i <= 16; i++) {
+        const t = i / 16;
+        pts.push({ x: Math.round(t * 200), y: Math.round(flipY * Math.sin(t * Math.PI) * -90) });
+      }
+      return pts;
+    }
+    if (id === 'pathTurn') {
+      if (eff.includes('up right')) return [{x:0,y:0},{x:0,y:-110},{x:160,y:-110}];
+      if (eff.includes('down left')) return [{x:0,y:0},{x:0,y:110},{x:-160,y:110}];
+      return [{x:0,y:0},{x:0,y:110},{x:160,y:110}];
+    }
+    if (id === 'pathCircle') {
+      const pts = [], r = 56, dir = eff.includes('counter') ? -1 : 1;
+      for (let i = 0; i <= 24; i++) {
+        const a = -Math.PI / 2 + dir * (i / 24) * Math.PI * 2;
+        pts.push({ x: Math.round(Math.cos(a) * r), y: Math.round(Math.sin(a) * r + r) });
+      }
+      return pts;
+    }
+    if (id === 'pathSquare') {
+      const s = 92;
+      return eff.includes('counter')
+        ? [{x:0,y:0},{x:0,y:s},{x:s,y:s},{x:s,y:0},{x:0,y:0}]
+        : [{x:0,y:0},{x:s,y:0},{x:s,y:s},{x:0,y:s},{x:0,y:0}];
+    }
+    if (id === 'pathLoop') {
+      const pts = [], rx = eff.includes('wide') ? 105 : 75, ry = 46;
+      for (let i = 0; i <= 28; i++) {
+        const t = (i / 28) * Math.PI * 2;
+        pts.push({ x: Math.round(Math.sin(t) * rx), y: Math.round(Math.sin(t * 2) * ry) });
+      }
+      return pts;
+    }
+    return [{x:0,y:0},{x:0,y:100}];
+  }
+
+  function buildKeyframes(item) {
+    const id = item.animId;
+    const eff = String(item.effect || '').toLowerCase();
+    const def = getDef(id);
+
+    if (def.cat === 'motion') {
+      const pts = buildPathPoints(item);
+      return {
+        kf: pts.map(p => ({ transform: `translate(${p.x}px, ${p.y}px)` })),
+        easing: 'cubic-bezier(0.37, 0, 0.63, 1)'
+      };
+    }
+
+    switch (id) {
+      case 'appear':       return { kf: [{ opacity: 0 }, { opacity: 1 }], easing: 'steps(1, end)' };
+      case 'fadeIn':       return { kf: [{ opacity: 0 }, { opacity: 1 }], easing: 'ease' };
+      case 'flyIn': {
+        const f = eff.includes('left') ? 'translateX(-180px)' : eff.includes('right') ? 'translateX(180px)' : eff.includes('top') ? 'translateY(-130px)' : 'translateY(140px)';
+        return { kf: [{ transform: f, opacity: 0 }, { transform: 'translate(0,0)', opacity: 1 }], easing: 'cubic-bezier(0.22,1,0.36,1)' };
+      }
+      case 'floatIn': {
+        const y = eff.includes('down') ? -42 : 42;
+        return { kf: [{ transform: `translateY(${y}px)`, opacity: 0 }, { transform: 'translateY(0)', opacity: 1 }], easing: 'ease-out' };
+      }
+      case 'splitIn': {
+        const cp = eff.includes('horizontal in') ? ['inset(0 0 0 0)','inset(49% 0 49% 0)','inset(0 0 0 0)']
+          : eff.includes('horizontal') ? ['inset(50% 0 50% 0)','inset(0 0 0 0)']
+          : eff.includes('in') ? ['inset(0 49% 0 49%)','inset(0 0 0 0)']
+          : ['inset(0 50% 0 50%)','inset(0 0 0 0)'];
+        return { kf: cp.map(v => ({ clipPath: v, opacity: 1 })), easing: 'ease-out' };
+      }
+      case 'wipeIn': {
+        const c = eff.includes('left') ? 'inset(0 100% 0 0)' : eff.includes('right') ? 'inset(0 0 0 100%)' : eff.includes('top') ? 'inset(0 0 100% 0)' : 'inset(100% 0 0 0)';
+        return { kf: [{ clipPath: c }, { clipPath: 'inset(0 0 0 0)' }], easing: 'ease-in-out' };
+      }
+      case 'shapeIn': {
+        const cp = eff.includes('diamond')
+          ? ['polygon(50% 50%,50% 50%,50% 50%,50% 50%)','polygon(50% -35%,135% 50%,50% 135%,-35% 50%)']
+          : eff.includes('plus')
+          ? ['inset(45% 45% 45% 45%)','inset(0 0 0 0)']
+          : ['circle(0% at 50% 50%)','circle(80% at 50% 50%)'];
+        return { kf: [{ clipPath: cp[0] }, { clipPath: cp[1] }], easing: 'ease-out' };
+      }
+      case 'wheelIn':
+        return { kf: [{ clipPath: 'polygon(50% 50%,50% 0%,50% 0%)', opacity: 0.4 }, { clipPath: 'polygon(50% 50%,50% -40%,150% -40%,150% 150%,-50% 150%,-50% -40%)', opacity: 1 }], easing: 'ease-out' };
+      case 'randomBarsIn':
+        return { kf: [{ clipPath: eff.includes('horiz') ? 'inset(42% 0 42% 0)' : 'inset(0 42% 0 42%)', opacity: 0.3 }, { clipPath: 'inset(0 0 0 0)', opacity: 1 }], easing: 'steps(6, end)' };
+      case 'growTurn': {
+        const r = eff.includes('counter') ? -90 : 90;
+        return { kf: [{ transform: `scale(0.25) rotate(${r}deg)`, opacity: 0 }, { transform: 'scale(1) rotate(0deg)', opacity: 1 }], easing: 'cubic-bezier(0.22,1,0.36,1)' };
+      }
+      case 'zoomIn':
+        return { kf: [{ transform: 'scale(0.15)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], easing: 'cubic-bezier(0.22,1,0.36,1)' };
+      case 'swivelIn': {
+        const ax = eff.includes('vert') ? 'rotateX' : 'rotateY';
+        return { kf: [{ transform: `perspective(600px) ${ax}(90deg)`, opacity: 0 }, { transform: `perspective(600px) ${ax}(-14deg)`, opacity: 1 }, { transform: `perspective(600px) ${ax}(0deg)`, opacity: 1 }], easing: 'ease-out' };
+      }
+      case 'bounceIn':
+        return { kf: [
+          { transform: 'translateY(-95px) scale(0.85)', opacity: 0 },
+          { transform: 'translateY(0) scale(1.06)', opacity: 1, offset: 0.55 },
+          { transform: 'translateY(-24px) scale(0.96)', offset: 0.75 },
+          { transform: 'translateY(0) scale(1)', offset: 0.88 },
+          { transform: 'translateY(-8px)', offset: 0.94 },
+          { transform: 'translateY(0)', offset: 1 }
+        ], easing: 'ease-out' };
+
+      /* Emphasis */
+      case 'pulse': {
+        const sc = eff.includes('strong') ? 1.24 : 1.12;
+        return { kf: [{ transform: 'scale(1)' }, { transform: `scale(${sc})` }, { transform: 'scale(1)' }], easing: 'ease-in-out' };
+      }
+      case 'colorPulse': {
+        const hue = eff.includes('blue') ? 'sepia(1) hue-rotate(185deg) saturate(2.5)' : eff.includes('green') ? 'sepia(1) hue-rotate(85deg) saturate(2.5)' : 'sepia(1) hue-rotate(-10deg) saturate(3)';
+        return { kf: [{ filter: 'none' }, { filter: hue }, { filter: 'none' }], easing: 'ease-in-out' };
+      }
+      case 'teeter':
+        return { kf: [{ transform: 'rotate(0deg)' }, { transform: 'rotate(-7deg)' }, { transform: 'rotate(7deg)' }, { transform: 'rotate(-5deg)' }, { transform: 'rotate(5deg)' }, { transform: 'rotate(0deg)' }], easing: 'ease-in-out' };
+      case 'spin': {
+        let deg = 360;
+        if (eff.includes('half')) deg = 180;
+        else if (eff.includes('quarter')) deg = 90;
+        else if (eff.includes('two')) deg = 720;
+        if (eff.includes('counter')) deg *= -1;
+        return { kf: [{ transform: 'rotate(0deg)' }, { transform: `rotate(${deg}deg)` }], easing: 'ease-in-out' };
+      }
+      case 'growShrink': {
+        const sc = eff.includes('huge') ? 1.5 : eff.includes('tiny') ? 0.5 : eff.includes('smaller') ? 0.75 : 1.25;
+        return { kf: [{ transform: 'scale(1)' }, { transform: `scale(${sc})` }, { transform: 'scale(1)' }], easing: 'ease-in-out' };
+      }
+      case 'transparency': {
+        const op = eff.includes('75') ? 0.25 : eff.includes('25') ? 0.75 : 0.5;
+        return { kf: [{ opacity: 1 }, { opacity: op }, { opacity: 1 }], easing: 'ease-in-out' };
+      }
+      case 'flash': {
+        const count = eff.includes('triple') ? 3 : 2;
+        const arr = [];
+        for (let i = 0; i < count; i++) { arr.push({ opacity: 1 }, { opacity: 0.12 }); }
+        arr.push({ opacity: 1 });
+        return { kf: arr, easing: 'ease-in-out' };
+      }
+      case 'shake': {
+        const ax = eff.includes('vert') ? 'translateY' : 'translateX';
+        return { kf: [{ transform: `${ax}(0)` }, { transform: `${ax}(-10px)` }, { transform: `${ax}(10px)` }, { transform: `${ax}(-8px)` }, { transform: `${ax}(8px)` }, { transform: `${ax}(0)` }], easing: 'ease-in-out' };
+      }
+
+      /* Exit */
+      case 'disappear':    return { kf: [{ opacity: 1 }, { opacity: 0 }], easing: 'steps(1, end)' };
+      case 'fadeOut':      return { kf: [{ opacity: 1 }, { opacity: 0 }], easing: 'ease' };
+      case 'flyOut': {
+        const f = eff.includes('left') ? 'translateX(-180px)' : eff.includes('right') ? 'translateX(180px)' : eff.includes('top') ? 'translateY(-130px)' : 'translateY(140px)';
+        return { kf: [{ transform: 'translate(0,0)', opacity: 1 }, { transform: f, opacity: 0 }], easing: 'cubic-bezier(0.55,0,0.8,0.4)' };
+      }
+      case 'floatOut': {
+        const y = eff.includes('up') ? -42 : 42;
+        return { kf: [{ transform: 'translateY(0)', opacity: 1 }, { transform: `translateY(${y}px)`, opacity: 0 }], easing: 'ease-in' };
+      }
+      case 'splitOut': {
+        const c = eff.includes('horizontal') ? 'inset(50% 0 50% 0)' : 'inset(0 50% 0 50%)';
+        return { kf: [{ clipPath: 'inset(0 0 0 0)', opacity: 1 }, { clipPath: c, opacity: 0 }], easing: 'ease-in' };
+      }
+      case 'wipeOut': {
+        const c = eff.includes('right') ? 'inset(0 100% 0 0)' : eff.includes('top') ? 'inset(0 0 100% 0)' : eff.includes('bottom') ? 'inset(100% 0 0 0)' : 'inset(0 0 0 100%)';
+        return { kf: [{ clipPath: 'inset(0 0 0 0)' }, { clipPath: c }], easing: 'ease-in-out' };
+      }
+      case 'shrinkTurn': {
+        const r = eff.includes('counter') ? -90 : 90;
+        return { kf: [{ transform: 'scale(1) rotate(0deg)', opacity: 1 }, { transform: `scale(0.18) rotate(${r}deg)`, opacity: 0 }], easing: 'ease-in' };
+      }
+      case 'zoomOut':      return { kf: [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(0.12)', opacity: 0 }], easing: 'ease-in' };
+      case 'bounceOut':    return { kf: [{ transform: 'translateY(0)', opacity: 1 }, { transform: 'translateY(-22px)', offset: 0.3 }, { transform: 'translateY(110px) scale(0.75)', opacity: 0 }], easing: 'ease-in' };
+
+      default:             return { kf: [{ opacity: 1 }, { opacity: 1 }], easing: 'linear' };
+    }
+  }
+
+  function stopPlayback() {
+    playTimers.forEach(t => clearTimeout(t));
+    playTimers = [];
+    playingAnims.forEach(a => { try { a.cancel(); } catch {} });
+    playingAnims = [];
+    playingUid = '';
+    document.querySelectorAll('.kta-pitem.playing').forEach(x => x.classList.remove('playing'));
+  }
+
+  function playSingleItem(item, card, delayMs = 0, autoRestore = true) {
+    const target = resolveTarget(item.key, card);
+    if (!target) return null;
+    const def = getDef(item.animId);
+    const { kf, easing } = buildKeyframes(item);
+    const durMs = Math.max(120, Math.round((Number(item.duration) || def.dur || 0.6) * 1000));
+    const dlyMs = Math.max(0, delayMs);
+    const iters = Math.max(1, Math.min(5, Number(item.repeat) || 1));
+    const dir = item.autoRev ? 'alternate' : 'normal';
+    const isExit = def.cat === 'exit';
+    const isBulletStagger = String(item.effect || '').toLowerCase().includes('by bullet') && target.querySelectorAll('li, p').length > 0;
+
+    const anims = [];
+    if (isBulletStagger) {
+      const kids = Array.from(target.querySelectorAll('li, p'));
+      kids.forEach((k, i) => {
+        const a = k.animate(kf, {
+          duration: durMs,
+          delay: dlyMs + i * 240,
+          iterations: iters,
+          direction: dir,
+          easing,
+          fill: isExit ? 'forwards' : 'backwards'
+        });
+        playingAnims.push(a);
+        anims.push(a);
+      });
+    } else {
+      const a = target.animate(kf, {
+        duration: durMs,
+        delay: dlyMs,
+        iterations: iters,
+        direction: dir,
+        easing,
+        fill: (isExit || def.cat === 'motion') ? 'forwards' : 'none'
+      });
+      playingAnims.push(a);
+      anims.push(a);
+    }
+
+    const markTm = setTimeout(() => {
+      playingUid = item.uid;
+      document.querySelectorAll('.kta-pitem').forEach(row => row.classList.toggle('playing', row.dataset.uid === item.uid));
+    }, dlyMs);
+    playTimers.push(markTm);
+
+    const endTotal = dlyMs + durMs * iters + (isBulletStagger ? 240 * Math.max(0, target.querySelectorAll('li, p').length - 1) : 0);
+    if (autoRestore) {
+      const clrTm = setTimeout(() => {
+        anims.forEach(a => { try { a.cancel(); } catch {} });
+        if (playingUid === item.uid) {
+          playingUid = '';
+          document.querySelectorAll(`.kta-pitem[data-uid="${item.uid}"]`).forEach(row => row.classList.remove('playing'));
+        }
+      }, endTotal + (isExit || def.cat === 'motion' ? 520 : 80));
+      playTimers.push(clrTm);
+    }
+    return endTotal;
+  }
+
+  function computeTimeline(list) {
+    let cursor = 0;
+    let groupStart = 0;
+    let clickNum = 0;
+    const rows = list.map((item, i) => {
+      const dur = Math.max(0.1, Number(item.duration) || 0.5);
+      const dly = Math.max(0, Number(item.delay) || 0);
+      const iters = Math.max(1, Math.min(5, Number(item.repeat) || 1));
+      let st = 0;
+      if (item.triggerKey) {
+        st = 0;
+      } else if (i === 0 || item.start === 'click') {
+        clickNum++;
+        groupStart = cursor + (i > 0 ? 0.32 : 0);
+        st = groupStart;
+      } else if (item.start === 'with') {
+        st = groupStart;
+      } else {
+        st = cursor;
+      }
+      const startTime = st + dly;
+      const endTime = startTime + dur * iters;
+      if (!item.triggerKey && endTime > cursor) cursor = endTime;
+      return { item, seqNum: item.triggerKey ? 'T' : clickNum, startTime, endTime };
+    });
+    const maxTime = Math.max(2.0, ...rows.map(r => r.endTime));
+    return { rows, maxTime };
+  }
+
+  function previewSlide() {
+    const card = getActiveCard();
+    if (!card) return toast('Open a slide first.');
+    const list = getSlideList().filter(it => !it.triggerKey);
+    if (!list.length) return toast('No animations on this slide yet. Select a shape or text and pick one.');
+    stopPlayback();
+    const { rows, maxTime } = computeTimeline(list);
+    rows.forEach(r => playSingleItem(r.item, card, Math.round(r.startTime * 1000), false));
+    // Restore editor visibility cleanly after entire sequence ends
+    playTimers.push(setTimeout(() => { stopPlayback(); toast('Preview finished'); }, Math.round(maxTime * 1000) + 650));
+  }
+
+  /* ============================================================
+     NON-INVASIVE BADGE & MOTION PATH OVERLAY LAYER
+     ============================================================ */
+  function renderOverlays() {
+    let layer = document.getElementById('kta-overlay-layer');
+    const barOpen = document.getElementById('kta-bar')?.classList.contains('kta-open');
+    const paneOpen = document.getElementById('kta-pane')?.classList.contains('open');
+    if (!barOpen && !paneOpen) {
+      if (layer) layer.innerHTML = '';
+      return;
+    }
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'kta-overlay-layer';
+      document.body.appendChild(layer);
+    }
+    layer.innerHTML = '';
+    const card = getActiveCard();
+    if (!card) return;
+    const list = getSlideList();
+    if (!list.length) return;
+    const { rows } = computeTimeline(list);
+    const svgParts = [];
+
+    rows.forEach(({ item, seqNum }) => {
+      const el = resolveTarget(item.key, card);
+      if (!el || !isVis(el)) return;
+      const r = el.getBoundingClientRect();
+      const def = getDef(item.animId);
+      const b = document.createElement('div');
+      b.className = 'kta-badge ' + (item.triggerKey ? 'trig' : def.cat);
+      b.textContent = String(seqNum);
+      b.style.left = Math.max(4, Math.round(r.left - 8)) + 'px';
+      b.style.top = Math.max(4, Math.round(r.top - 10)) + 'px';
+      layer.appendChild(b);
+
+      if (def.cat === 'motion') {
+        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        const pts = buildPathPoints(item).map(p => `${Math.round(cx + p.x)},${Math.round(cy + p.y)}`);
+        if (pts.length >= 2) {
+          const endP = buildPathPoints(item).slice(-1)[0];
+          svgParts.push(`<polyline points="${pts.join(' ')}" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="5 4" opacity="0.88"/>`);
+          svgParts.push(`<circle cx="${Math.round(cx)}" cy="${Math.round(cy)}" r="4.5" fill="#16a34a" stroke="#fff" stroke-width="1"/>`);
+          svgParts.push(`<circle cx="${Math.round(cx + endP.x)}" cy="${Math.round(cy + endP.y)}" r="4.5" fill="#dc2626" stroke="#fff" stroke-width="1"/>`);
+        }
+      }
+    });
+
+    if (svgParts.length) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('width', String(window.innerWidth));
+      svg.setAttribute('height', String(window.innerHeight));
+      svg.style.cssText = 'position:fixed;inset:0;pointer-events:none';
+      svg.innerHTML = svgParts.join('');
+      layer.appendChild(svg);
+    }
+  }
+
+  /* Interactive Custom Motion Path Drawer */
+  function startCustomPathDraw(target, addMode) {
+    if (!target) return toast('Select a shape or text first.');
+    if (isDrawingPath) return;
+    isDrawingPath = true;
+    let ov = document.getElementById('kta-path-draw');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = 'kta-path-draw';
+      ov.innerHTML = `<svg id="kta-path-svg" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none"></svg><div id="kta-path-hud"><span>Drag on slide to draw Custom Motion Path</span><button type="button" id="kta-path-cancel">Cancel</button></div>`;
+      document.body.appendChild(ov);
+    }
+    const svg = document.getElementById('kta-path-svg');
+    svg.innerHTML = '';
+    ov.classList.add('open');
+
+    const close = () => {
+      ov.classList.remove('open');
+      ov.onpointerdown = null; ov.onpointermove = null; ov.onpointerup = null;
+      isDrawingPath = false;
+    };
+    document.getElementById('kta-path-cancel').onclick = close;
+
+    let pts = [], pl = null, origin = null;
+    ov.onpointerdown = e => {
+      if (e.target.closest('#kta-path-hud')) return;
+      origin = { x: e.clientX, y: e.clientY };
+      pts = [{ x: 0, y: 0 }];
+      pl = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+      pl.setAttribute('fill', 'none'); pl.setAttribute('stroke', '#2563eb');
+      pl.setAttribute('stroke-width', '3'); pl.setAttribute('stroke-dasharray', '6 4');
+      svg.appendChild(pl);
+      pl.setAttribute('points', `${origin.x},${origin.y}`);
+    };
+    ov.onpointermove = e => {
+      if (!origin || !pl) return;
+      const dx = Math.round(e.clientX - origin.x), dy = Math.round(e.clientY - origin.y);
+      const last = pts[pts.length - 1];
+      if (Math.hypot(dx - last.x, dy - last.y) >= 8) {
+        pts.push({ x: dx, y: dy });
+        pl.setAttribute('points', pts.map(p => `${origin.x + p.x},${origin.y + p.y}`).join(' '));
+      }
+    };
+    ov.onpointerup = () => {
+      if (!origin || pts.length < 2) { close(); return; }
+      // Sample max 36 points cleanly
+      const step = Math.max(1, Math.ceil(pts.length / 36));
+      const sampled = pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
+      close();
+      applyAnimation('pathCustom', addMode, sampled);
+      toast(`Custom path saved (${sampled.length} pts)`);
+    };
+  }
+
+  /* Apply / Add Animation */
+  function applyAnimation(animId, addMode = false, customPts = null) {
+    const card = getActiveCard();
+    const target = pickCurrentTarget();
+    if (!card || !target) return toast('Click a shape or text block on the slide first.');
+    const key = getTargetKey(target, card);
+    if (!key) return toast('Cannot target this element.');
+    if (animId === 'pathCustom' && !customPts) {
+      startCustomPathDraw(target, addMode);
+      return;
+    }
+
+    const list = getSlideList();
+    if (animId === 'none') {
+      store[getSlideKey()] = list.filter(it => it.key !== key);
+      selectedItemUid = '';
+      saveStore();
+      renderedKey = '';
+      renderRibbon(); renderPane(); renderOverlays();
+      toast('Removed animations from ' + getTargetLabel(target));
+      return;
+    }
+
+    const def = getDef(animId);
+    let item = null;
+    if (!addMode) {
+      const existing = list.find(it => it.uid === selectedItemUid && it.key === key) || list.find(it => it.key === key);
+      if (existing) {
+        existing.animId = def.id;
+        existing.effect = def.opts[0] || 'Default';
+        existing.duration = def.dur;
+        if (customPts) existing.customPts = customPts;
+        item = existing;
+      }
+    }
+    if (!item) {
+      item = {
+        uid: uid(),
+        key,
+        label: getTargetLabel(target),
+        animId: def.id,
+        effect: def.opts[0] || 'Default',
+        start: list.length ? 'click' : 'click',
+        duration: def.dur,
+        delay: 0,
+        repeat: 1,
+        autoRev: false,
+        triggerKey: '',
+        triggerLabel: '',
+        customPts: customPts || null
+      };
+      list.push(item);
+    }
+    selectedItemUid = item.uid;
+    saveStore();
+    renderedKey = '';
+    renderRibbon(); renderPane(); renderOverlays();
+    if (autoPreview) playSingleItem(item, card, 0, true);
+    toast(`${addMode ? 'Added' : 'Applied'} ${def.name} to ${item.label}`);
+  }
+
+  function getActiveItem() {
+    const list = getSlideList();
+    if (selectedItemUid) {
+      const hit = list.find(it => it.uid === selectedItemUid);
+      if (hit) return hit;
+    }
+    const card = getActiveCard();
+    const t = pickCurrentTarget();
+    if (card && t) {
+      const key = getTargetKey(t, card);
+      const hit = list.find(it => it.key === key);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  function reorderItem(uidVal, dir) {
+    const list = getSlideList();
+    const i = list.findIndex(x => x.uid === uidVal);
+    if (i < 0) return;
+    const j = i + dir;
+    if (j < 0 || j >= list.length) return;
+    const tmp = list[i]; list[i] = list[j]; list[j] = tmp;
+    saveStore();
+    renderedKey = '';
+    renderRibbon(); renderPane(); renderOverlays();
+  }
+
+  /* Dropdown Menu Helper */
+  function closeMenu() {
+    const m = document.getElementById('kta-menu');
+    if (m) m.classList.remove('open');
+    activeMenuBtn = null;
+  }
+  function openMenu(anchor, builder) {
+    let m = document.getElementById('kta-menu');
+    if (!m) { m = document.createElement('div'); m.id = 'kta-menu'; m.setAttribute('data-ktsf-keep', '1'); document.body.appendChild(m); }
+    if (activeMenuBtn === anchor && m.classList.contains('open')) { closeMenu(); return; }
+    m.innerHTML = ''; builder(m);
+    const r = anchor.getBoundingClientRect();
+    m.style.left = Math.min(window.innerWidth - 245, Math.max(8, r.left)) + 'px';
+    m.style.top = Math.min(window.innerHeight - 120, r.bottom + 4) + 'px';
+    m.classList.add('open'); activeMenuBtn = anchor;
+  }
+  function addMi(m, label, fn, dotCat = '', active = false) {
+    const b = document.createElement('button'); b.type = 'button';
+    b.className = 'kta-mi' + (active ? ' kta-active' : '');
+    b.innerHTML = `<span style="display:inline-flex;align-items:center;gap:6px">${dotCat ? `<span class="kta-dot ${dotCat}"></span>` : ''}${esc(label)}</span>`;
+    b.onmousedown = e => e.preventDefault();
+    b.onclick = () => { closeMenu(); fn(); };
+    m.appendChild(b);
+  }
+  const addMhdr = (m, t, dotCat = '') => {
+    const d = document.createElement('div'); d.className = 'kta-mhdr';
+    d.innerHTML = `${dotCat ? `<span class="kta-dot ${dotCat}"></span>` : ''}${esc(t)}`;
+    m.appendChild(d);
+  };
+  const addMsep = m => { const d = document.createElement('div'); d.className = 'kta-msep'; m.appendChild(d); };
+
+  function buildCatalogMenu(m, addMode) {
+    const curItem = getActiveItem();
+    if (!addMode) {
+      addMi(m, 'None', () => applyAnimation('none', false), 'none', !curItem);
+      addMsep(m);
+    }
+    [['entrance','Entrance'],['emphasis','Emphasis'],['exit','Exit'],['motion','Motion Paths']].forEach(([cat, title], idx) => {
+      if (idx > 0) addMsep(m);
+      addMhdr(m, title, cat);
+      ANIMS.filter(a => a.cat === cat).forEach(a => addMi(m, a.name, () => applyAnimation(a.id, addMode), cat, !addMode && curItem?.animId === a.id));
+    });
+  }
+
+  /* Animation Pane (Right Side Dock) */
+  function buildPane() {
+    let p = document.getElementById('kta-pane');
+    if (p) return p;
+    p = document.createElement('aside');
+    p.id = 'kta-pane';
+    p.setAttribute('data-ktsf-keep', '1');
+    p.innerHTML = `
+      <div class="kta-phdr"><span>Animation Pane</span><button type="button" class="kta-btn-sm" id="ktaPaneX">X</button></div>
+      <div class="kta-ptools">
+        <button type="button" class="kta-btn-sm" id="ktaPPlay">Play All</button>
+        <button type="button" class="kta-btn-sm" id="ktaPStop">Stop</button>
+        <button type="button" class="kta-btn-sm" id="ktaPTrigTest">Test Triggers</button>
+        <button type="button" class="kta-btn-sm" id="ktaPClear" style="margin-left:auto">Clear</button>
+      </div>
+      <div class="kta-pbody" id="ktaPList"></div>
+      <div class="kta-pfoot" id="ktaPFoot"></div>`;
+    document.body.appendChild(p);
+    document.getElementById('ktaPaneX').onclick = () => { p.classList.remove('open'); renderedKey = ''; renderRibbon(); renderOverlays(); };
+    document.getElementById('ktaPPlay').onclick = previewSlide;
+    document.getElementById('ktaPStop').onclick = () => { stopPlayback(); toast('Stopped preview'); };
+    document.getElementById('ktaPTrigTest').onclick = e => {
+      testTriggers = !testTriggers;
+      e.currentTarget.classList.toggle('kta-active', testTriggers);
+      toast(testTriggers ? 'Trigger test ON: click any trigger shape on slide' : 'Trigger test OFF');
+    };
+    document.getElementById('ktaPClear').onclick = () => {
+      store[getSlideKey()] = [];
+      selectedItemUid = '';
+      saveStore(); renderedKey = ''; renderRibbon(); renderPane(); renderOverlays();
+      toast('Cleared all slide animations');
+    };
+    return p;
+  }
+
+  function renderPane() {
+    const p = document.getElementById('kta-pane');
+    if (!p || !p.classList.contains('open')) return;
+    const listBox = document.getElementById('ktaPList');
+    const foot = document.getElementById('ktaPFoot');
+    const card = getActiveCard();
+    const list = getSlideList();
+    listBox.innerHTML = '';
+
+    if (!list.length) {
+      listBox.innerHTML = '<div style="padding:18px 10px;text-align:center;color:#64748b;font-size:11.5px">No animations on this slide yet.<br>Select any shape or text block, then pick an effect above.</div>';
+      foot.innerHTML = '<span style="color:#64748b">Tip: Use <b>Add Animation</b> to chain Entrance + Emphasis + Exit on one shape.</span>';
+      return;
+    }
+
+    const { rows, maxTime } = computeTimeline(list);
+    rows.forEach(({ item, seqNum, startTime, endTime }, idx) => {
+      const def = getDef(item.animId);
+      const liveEl = resolveTarget(item.key, card);
+      const row = document.createElement('div');
+      row.className = 'kta-pitem' + (item.uid === selectedItemUid ? ' sel' : '') + (item.uid === playingUid ? ' playing' : '');
+      row.dataset.uid = item.uid;
+
+      const leftPct = Math.max(0, Math.min(96, (startTime / maxTime) * 100));
+      const widthPct = Math.max(5, Math.min(100 - leftPct, ((endTime - startTime) / maxTime) * 100));
+
+      row.innerHTML = `
+        <div class="kta-pitem-top">
+          <span class="kta-seq ${def.cat}">${seqNum}</span>
+          <span class="kta-pitem-name">${esc(def.name)}: ${esc(item.label)}${liveEl ? '' : ' (missing)'}</span>
+        </div>
+        ${item.triggerKey ? `<span class="kta-trig-tag">Trigger: ${esc(item.triggerLabel || 'Object')}</span>` : ''}
+        <div class="kta-pitem-sub">
+          <span>${item.start === 'with' ? 'With Prev' : item.start === 'after' ? 'After Prev' : 'On Click'} · ${esc(item.effect)}</span>
+          <span>${Number(item.duration).toFixed(2)}s${item.delay > 0 ? ' (+' + Number(item.delay).toFixed(1) + 's)' : ''}</span>
+        </div>
+        <div class="kta-timeline"><div class="kta-tl-bar ${def.cat}" style="left:${leftPct}%;width:${widthPct}%"></div></div>
+        <div class="kta-pitem-btns">
+          <button type="button" class="kta-mini" data-act="play">Play</button>
+          <button type="button" class="kta-mini" data-act="up" ${idx === 0 ? 'disabled' : ''}>▲</button>
+          <button type="button" class="kta-mini" data-act="dn" ${idx === list.length - 1 ? 'disabled' : ''}>▼</button>
+          <button type="button" class="kta-mini" data-act="dup">+</button>
+          <button type="button" class="kta-mini" data-act="del">X</button>
+        </div>`;
+
+      row.onclick = e => {
+        const ab = e.target.closest('[data-act]');
+        if (ab) {
+          e.stopPropagation();
+          const act = ab.dataset.act;
+          if (act === 'play') playSingleItem(item, card, 0, true);
+          else if (act === 'up') reorderItem(item.uid, -1);
+          else if (act === 'dn') reorderItem(item.uid, 1);
+          else if (act === 'dup') {
+            const copy = JSON.parse(JSON.stringify(item)); copy.uid = uid();
+            list.splice(idx + 1, 0, copy); selectedItemUid = copy.uid;
+            saveStore(); renderedKey = ''; renderRibbon(); renderPane(); renderOverlays();
+          } else if (act === 'del') {
+            store[getSlideKey()] = list.filter(x => x.uid !== item.uid);
+            if (selectedItemUid === item.uid) selectedItemUid = '';
+            saveStore(); renderedKey = ''; renderRibbon(); renderPane(); renderOverlays();
+          }
+          return;
+        }
+        selectedItemUid = item.uid;
+        if (liveEl) { selectedTarget = liveEl; markTargetRing(liveEl); }
+        renderedKey = ''; renderRibbon(); renderPane();
+      };
+      listBox.appendChild(row);
+    });
+
+    const act = getActiveItem();
+    if (act) {
+      foot.innerHTML = `
+        <div style="font-weight:700;color:#334155">Selected: ${esc(getDef(act.animId).name)} (${esc(act.label)})</div>
+        <div class="kta-pfoot-row">
+          <label style="display:flex;align-items:center;gap:4px">Repeat
+            <select class="kta-sel" style="width:62px" id="ktaPFRep">
+              <option value="1">1x</option><option value="2">2x</option><option value="3">3x</option><option value="5">5x</option>
+            </select>
+          </label>
+          <label style="display:flex;align-items:center;gap:4px;cursor:pointer">
+            <input type="checkbox" id="ktaPFRev" ${act.autoRev ? 'checked' : ''}/> Auto-Reverse
+          </label>
+        </div>`;
+      const rep = document.getElementById('ktaPFRep');
+      rep.value = String(act.repeat || 1);
+      rep.onchange = () => { act.repeat = Number(rep.value) || 1; saveStore(); renderPane(); };
+      document.getElementById('ktaPFRev').onchange = e => { act.autoRev = e.target.checked; saveStore(); };
+    } else {
+      foot.innerHTML = '<span style="color:#64748b">Click an animation row above to tweak Repeat / Auto-Reverse.</span>';
+    }
+  }
+
+  /* Ribbon UI Builder */
+  function renderRibbon() {
+    const bar = document.getElementById('kta-bar');
+    if (!bar) return;
+    bar.innerHTML = '';
+    bar.classList.toggle('kta-collapsed', collapsed);
+
+    if (collapsed) {
+      const sp = document.createElement('span');
+      sp.style.cssText = 'font-size:11px;font-weight:700;color:#64748b';
+      sp.textContent = `MS PowerPoint Animations Tools (hidden) - ${getSlideList().length} step(s)`;
+      bar.appendChild(sp);
+      const edge = document.createElement('div'); edge.className = 'kta-edge';
+      const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'kta-btn-sm'; btn.textContent = 'Show +';
+      btn.onclick = () => { collapsed = false; renderedKey = ''; renderRibbon(); syncBar(); };
+      edge.appendChild(btn); bar.appendChild(edge);
+      return;
+    }
+
+    const activeItem = getActiveItem();
+    const activeDef = activeItem ? getDef(activeItem.animId) : ANIMS[0];
+    const targetEl = pickCurrentTarget();
+
+    // 1. PREVIEW
+    const pGrp = document.createElement('div'); pGrp.className = 'kta-grp';
+    const pRow = document.createElement('div'); pRow.className = 'kta-row';
+    const pvBtn = document.createElement('button'); pvBtn.type = 'button'; pvBtn.className = 'kta-btn';
+    pvBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="1.8"><rect x="3" y="4" width="18" height="14" rx="2" fill="#dcfce7"/><polygon points="10,8 16,11 10,14" fill="#16a34a" stroke="#14532d"/></svg><span>Preview</span>`;
+    pvBtn.onclick = previewSlide;
+    const apCol = document.createElement('div'); apCol.className = 'kta-tcol';
+    const apLab = document.createElement('label'); apLab.style.cssText = 'display:flex;align-items:center;gap:4px;font-size:10px;cursor:pointer';
+    const apCb = document.createElement('input'); apCb.type = 'checkbox'; apCb.checked = autoPreview;
+    apCb.onchange = () => { autoPreview = apCb.checked; };
+    apLab.append(apCb, 'AutoPreview');
+    const tPill = document.createElement('span'); tPill.className = 'kta-target-pill';
+    tPill.title = 'Current animation target';
+    tPill.textContent = targetEl ? getTargetLabel(targetEl) : 'Select object';
+    apCol.append(apLab, tPill);
+    pRow.append(pvBtn, apCol);
+    const pLbl = document.createElement('div'); pLbl.className = 'kta-lbl'; pLbl.textContent = 'Preview';
+    pGrp.append(pRow, pLbl);
+
+    // 2. ANIMATION GALLERY + EFFECT OPTIONS
+    const gGrp = document.createElement('div'); gGrp.className = 'kta-grp';
+    const gRow = document.createElement('div'); gRow.className = 'kta-row';
+    const gal = document.createElement('div'); gal.className = 'kta-gallery';
+    const maxOff = Math.max(0, ANIMS.length - 10);
+    ANIMS.slice(galleryOffset, galleryOffset + 10).forEach(a => {
+      const b = document.createElement('button'); b.type = 'button';
+      const isCur = activeItem ? activeItem.animId === a.id : a.id === 'none';
+      b.className = 'kta-tile' + (isCur ? ' kta-active' : '');
+      b.title = `${a.name} (${a.cat})`;
+      b.innerHTML = `<span class="kta-tile-ico"><svg viewBox="0 0 24 24">${a.ico}</svg></span><span class="kta-tile-lbl">${esc(a.name)}</span>`;
+      b.onmousedown = e => e.preventDefault();
+      b.onclick = () => applyAnimation(a.id, false);
+      gal.appendChild(b);
+    });
+    const gNav = document.createElement('div'); gNav.className = 'kta-gnav';
+    const up = document.createElement('button'); up.innerHTML = '▲'; up.title = 'Previous effects';
+    up.onclick = () => { galleryOffset = Math.max(0, galleryOffset - 5); renderedKey = ''; renderRibbon(); };
+    const dn = document.createElement('button'); dn.innerHTML = '▼'; dn.title = 'Next effects';
+    dn.onclick = () => { galleryOffset = Math.min(maxOff, galleryOffset + 5); renderedKey = ''; renderRibbon(); };
+    const mr = document.createElement('button'); mr.innerHTML = '▾'; mr.title = 'All Entrance, Emphasis, Exit & Motion Paths';
+    mr.onclick = () => openMenu(mr, m => buildCatalogMenu(m, false));
+    gNav.append(up, dn, mr); gal.appendChild(gNav);
+
+    const effBtn = document.createElement('button'); effBtn.type = 'button'; effBtn.className = 'kta-btn';
+    effBtn.disabled = !activeItem || activeDef.opts.length <= 1;
+    effBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="#156082" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2" fill="#e0f2fe"/><path d="M8 12h8m0 0l-3-3m3 3l-3 3" stroke="#156082"/></svg><span>Effect<br>Options ▾</span>`;
+    effBtn.onclick = () => openMenu(effBtn, m => {
+      if (!activeItem) return;
+      addMhdr(m, `${activeDef.name} Options`, activeDef.cat);
+      activeDef.opts.forEach(opt => addMi(m, opt, () => {
+        activeItem.effect = opt;
+        saveStore(); renderedKey = ''; renderRibbon(); renderPane(); renderOverlays();
+        if (autoPreview) playSingleItem(activeItem, getActiveCard(), 0, true);
+      }, '', activeItem.effect === opt));
+    });
+    gRow.append(gal, effBtn);
+    const gLbl = document.createElement('div'); gLbl.className = 'kta-lbl'; gLbl.textContent = 'Animation';
+    gGrp.append(gRow, gLbl);
+
+    // 3. ADVANCED ANIMATION
+    const aGrp = document.createElement('div'); aGrp.className = 'kta-grp';
+    const aRow = document.createElement('div'); aRow.className = 'kta-row';
+
+    const addBtn = document.createElement('button'); addBtn.type = 'button'; addBtn.className = 'kta-btn';
+    addBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="#15803d" stroke-width="1.7">${starPath('#bbf7d0','#16a34a')}<circle cx="18" cy="18" r="4.5" fill="#16a34a" stroke="#fff"/><path d="M18 16v4m-2-2h4" stroke="#fff" stroke-width="1.4"/></svg><span>Add<br>Anim ▾</span>`;
+    addBtn.onclick = () => openMenu(addBtn, m => buildCatalogMenu(m, true));
+
+    const paneBtn = document.createElement('button'); paneBtn.type = 'button';
+    paneBtn.className = 'kta-btn' + (document.getElementById('kta-pane')?.classList.contains('open') ? ' kta-active' : '');
+    paneBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="#475569" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2" fill="#f8fafc"/><rect x="6" y="7" width="8" height="2.4" rx="1" fill="#22c55e"/><rect x="9" y="11.2" width="9" height="2.4" rx="1" fill="#f59e0b"/><rect x="6" y="15.4" width="7" height="2.4" rx="1" fill="#ef4444"/></svg><span>Anim<br>Pane</span>`;
+    paneBtn.onclick = () => {
+      const p = buildPane();
+      const isOpen = p.classList.toggle('open');
+      paneBtn.classList.toggle('kta-active', isOpen);
+      renderPane(); renderOverlays();
+    };
+
+    const trigBtn = document.createElement('button'); trigBtn.type = 'button'; trigBtn.className = 'kta-btn';
+    trigBtn.disabled = !activeItem;
+    trigBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="#6d28d9" stroke-width="1.6"><polygon points="13,2 5,13 11,13 10,22 19,10 13,10" fill="#ddd6fe" stroke="#6d28d9"/></svg><span>Trigger ▾</span>`;
+    trigBtn.onclick = () => openMenu(trigBtn, m => {
+      if (!activeItem) return;
+      addMhdr(m, 'On Click of:');
+      addMi(m, 'Slide Click (Normal)', () => {
+        activeItem.triggerKey = ''; activeItem.triggerLabel = '';
+        saveStore(); renderedKey = ''; renderRibbon(); renderPane(); renderOverlays();
+      }, 'none', !activeItem.triggerKey);
+      addMsep(m);
+      const card = getActiveCard();
+      getSelectableObjects(card).forEach(obj => {
+        const k = getTargetKey(obj, card);
+        const lbl = getTargetLabel(obj);
+        if (!k) return;
+        addMi(m, lbl, () => {
+          activeItem.triggerKey = k; activeItem.triggerLabel = lbl;
+          saveStore(); renderedKey = ''; renderRibbon(); renderPane(); renderOverlays();
+          toast(`Triggered on click of "${lbl}" (enable Test Triggers in Pane)`);
+        }, 'emphasis', activeItem.triggerKey === k);
+      });
+    });
+
+    const paintBtn = document.createElement('button'); paintBtn.type = 'button';
+    paintBtn.className = 'kta-btn' + (painterClip ? ' kta-active' : '');
+    paintBtn.title = 'Copy animations from selected object and click another object to paste';
+    paintBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="#b45309" stroke-width="1.6"><rect x="6" y="4" width="12" height="7" rx="1.5" fill="#fde68a"/><path d="M12 11v4m-2 0h4v5a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1z" fill="#ea580c" stroke="#9a3412"/></svg><span>Anim<br>Painter</span>`;
+    paintBtn.onclick = () => {
+      if (painterClip) { painterClip = null; renderedKey = ''; renderRibbon(); toast('Animation Painter cancelled'); return; }
+      const card = getActiveCard();
+      const t = pickCurrentTarget();
+      if (!card || !t) return toast('Select an animated object first.');
+      const key = getTargetKey(t, card);
+      const items = getSlideList().filter(x => x.key === key);
+      if (!items.length) return toast('Selected object has no animations to copy.');
+      painterClip = JSON.parse(JSON.stringify(items));
+      renderedKey = ''; renderRibbon();
+      toast(`Copied ${painterClip.length} animation(s) — click target object`);
+    };
+
+    aRow.append(addBtn, paneBtn, trigBtn, paintBtn);
+    const aLbl = document.createElement('div'); aLbl.className = 'kta-lbl'; aLbl.textContent = 'Advanced Animation';
+    aGrp.append(aRow, aLbl);
+
+    // 4. TIMING
+    const tGrp = document.createElement('div'); tGrp.className = 'kta-grp';
+    const tRow = document.createElement('div'); tRow.className = 'kta-row';
+    const col1 = document.createElement('div'); col1.className = 'kta-tcol';
+
+    const stSel = document.createElement('select'); stSel.className = 'kta-sel'; stSel.disabled = !activeItem;
+    [['click','On Click'],['with','With Previous'],['after','After Previous']].forEach(([v, l]) => {
+      const o = document.createElement('option'); o.value = v; o.textContent = l; stSel.appendChild(o);
+    });
+    stSel.value = activeItem ? (activeItem.start || 'click') : 'click';
+    stSel.onchange = () => { if (!activeItem) return; activeItem.start = stSel.value; saveStore(); renderPane(); renderOverlays(); };
+    const fSt = document.createElement('div'); fSt.className = 'kta-tfield'; fSt.innerHTML = '<span>Start:</span>'; fSt.appendChild(stSel);
+
+    const durIn = document.createElement('input'); durIn.type = 'number'; durIn.className = 'kta-in';
+    durIn.step = '0.10'; durIn.min = '0.10'; durIn.max = '10.00'; durIn.disabled = !activeItem;
+    durIn.value = Number(activeItem ? activeItem.duration : 0.5).toFixed(2);
+    durIn.onchange = () => { if (!activeItem) return; activeItem.duration = Math.max(0.1, Math.min(10, parseFloat(durIn.value) || 0.5)); saveStore(); renderPane(); };
+    const fDur = document.createElement('div'); fDur.className = 'kta-tfield'; fDur.innerHTML = '<span>Duration:</span>'; fDur.appendChild(durIn);
+
+    const dlyIn = document.createElement('input'); dlyIn.type = 'number'; dlyIn.className = 'kta-in';
+    dlyIn.step = '0.10'; dlyIn.min = '0.00'; dlyIn.max = '10.00'; dlyIn.disabled = !activeItem;
+    dlyIn.value = Number(activeItem ? activeItem.delay : 0).toFixed(2);
+    dlyIn.onchange = () => { if (!activeItem) return; activeItem.delay = Math.max(0, Math.min(10, parseFloat(dlyIn.value) || 0)); saveStore(); renderPane(); };
+    const fDly = document.createElement('div'); fDly.className = 'kta-tfield'; fDly.innerHTML = '<span>Delay:</span>'; fDly.appendChild(dlyIn);
+    col1.append(fSt, fDur, fDly);
+
+    const col2 = document.createElement('div'); col2.className = 'kta-tcol';
+    const ordLbl = document.createElement('div'); ordLbl.style.cssText = 'font-size:9.5px;font-weight:700;color:#64748b'; ordLbl.textContent = 'Reorder Animation';
+    const mvUp = document.createElement('button'); mvUp.type = 'button'; mvUp.className = 'kta-btn-sm'; mvUp.textContent = 'Move Earlier'; mvUp.disabled = !activeItem;
+    mvUp.onclick = () => activeItem && reorderItem(activeItem.uid, -1);
+    const mvDn = document.createElement('button'); mvDn.type = 'button'; mvDn.className = 'kta-btn-sm'; mvDn.textContent = 'Move Later'; mvDn.disabled = !activeItem;
+    mvDn.onclick = () => activeItem && reorderItem(activeItem.uid, 1);
+    col2.append(ordLbl, mvUp, mvDn);
+
+    tRow.append(col1, col2);
+    const tLbl = document.createElement('div'); tLbl.className = 'kta-lbl'; tLbl.textContent = 'Timing';
+    tGrp.append(tRow, tLbl);
+
+    const edge = document.createElement('div'); edge.className = 'kta-edge';
+    const hb = document.createElement('button'); hb.type = 'button'; hb.className = 'kta-btn-sm'; hb.textContent = 'Hide -';
+    hb.onclick = () => { collapsed = true; renderedKey = ''; renderRibbon(); syncBar(); };
+    edge.appendChild(hb);
+
+    bar.append(pGrp, gGrp, aGrp, tGrp, edge);
+  }
+
+  /* Tab Detection & Non-Clipping Fixed Docking */
+  function findPptTabStrip() {
+    const btns = Array.from(document.querySelectorAll('button, [role="tab"]')).filter(b =>
+      !b.closest('#kta-bar,#kta-pane,#kta-menu,#kts-bar,#ktd-bar,#ktt-bar,#ktp-bar,#ktai-drawer') &&
+      PPT_TABS.includes(norm(b.textContent)) && isVis(b)
+    );
+    if (btns.length < 4) return null;
+    const map = new Map();
+    btns.forEach(b => {
+      let cur = b.parentElement;
+      for (let d = 0; cur && cur !== document.body && d < 4; d++, cur = cur.parentElement) {
+        const arr = map.get(cur) || [];
+        if (!arr.includes(b)) arr.push(b);
+        map.set(cur, arr);
+      }
+    });
+    let best = null, bestScore = 1e9;
+    map.forEach((arr, el) => {
+      const names = arr.map(x => norm(x.textContent));
+      if (arr.length >= 4 && names.includes('Animations') && names.includes('Home')) {
+        const sc = el.querySelectorAll('*').length;
+        if (sc < bestScore) { bestScore = sc; best = { el, btns: arr }; }
+      }
+    });
+    return best;
+  }
+
+  function parseRgb(s) {
+    const m = String(s || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+    return m ? { r:+m[1], g:+m[2], b:+m[3], a:m[4] === undefined ? 1 : +m[4] } : null;
+  }
+  function detectActiveTab(strip) {
+    for (const b of strip.btns) {
+      if (b.getAttribute('aria-selected') === 'true' || b.getAttribute('data-active') === 'true' || /\b(active|selected|current)\b/i.test(b.className)) {
+        return norm(b.textContent);
+      }
+    }
+    let best = null, max = 0;
+    for (const b of strip.btns) {
+      const cs = getComputedStyle(b); let sc = 0;
+      const bc = parseRgb(cs.borderBottomColor); const bw = parseFloat(cs.borderBottomWidth) || 0;
+      if (bc && bc.a > 0.2 && bw >= 1.5) sc += (bc.r - bc.b) + bw * 20;
+      const fc = parseRgb(cs.color);
+      if (fc && fc.a > 0.2) sc += Math.max(0, fc.r - fc.b) * 0.8;
+      if (sc > max) { max = sc; best = norm(b.textContent); }
+    }
+    return (max > 25 && best) ? best : lastTab;
+  }
+  function findRibbonRow(stripEl) {
+    const sr = stripEl.getBoundingClientRect();
+    let best = stripEl, p = stripEl;
+    for (let i = 0; i < 3 && p && p !== document.body; i++, p = p.parentElement) {
+      let sib = p.nextElementSibling;
+      while (sib) {
+        if (!['kta-bar','kts-bar','ktd-bar','ktt-bar','ktp-bar'].includes(sib.id) && isVis(sib)) {
+          const r = sib.getBoundingClientRect();
+          if (r.top >= sr.bottom - 6 && r.top <= sr.bottom + 14 && r.height >= 26 && r.height <= 130 && r.width >= window.innerWidth * 0.5) {
+            best = sib; break;
+          }
+        }
+        sib = sib.nextElementSibling;
+      }
+      if (best !== stripEl) break;
+    }
+    return best;
+  }
+
+  function setWorkspaceOffset(ribbonBottom, heightPx) {
+    if (shiftedTarget && document.body.contains(shiftedTarget) && shiftedTarget.dataset.ktOffsetOwner === 'kta') {
+      shiftedTarget.style.marginTop = '';
+      delete shiftedTarget.dataset.ktOffsetOwner;
+    }
+    shiftedTarget = null;
+    if (!heightPx) return;
+    const target = Array.from(document.querySelectorAll('div, aside, section, main')).find(el => {
+      if (!isVis(el) || ['kta-bar','kts-bar','ktd-bar','ktt-bar','ktp-bar'].includes(el.id)) return false;
+      const r = el.getBoundingClientRect();
+      return r.top >= ribbonBottom - 4 && r.top <= ribbonBottom + 18 && r.width >= window.innerWidth * 0.75 && r.height >= 220;
+    });
+    if (target) {
+      target.style.marginTop = heightPx + 'px';
+      target.dataset.ktOffsetOwner = 'kta';
+      shiftedTarget = target;
+    }
+  }
+
+  function syncBar() {
+    const strip = findPptTabStrip();
+    let bar = document.getElementById('kta-bar');
+    if (!strip) {
+      if (bar) bar.classList.remove('kta-open');
+      setWorkspaceOffset(0, 0);
+      renderOverlays();
+      return;
+    }
+    const active = detectActiveTab(strip);
+    if (active !== 'Animations') {
+      if (bar) bar.classList.remove('kta-open');
+      renderedKey = '';
+      setWorkspaceOffset(0, 0);
+      document.querySelectorAll('.kta-target-ring').forEach(x => x.classList.remove('kta-target-ring'));
+      renderOverlays();
+      return;
+    }
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'kta-bar';
+      bar.setAttribute('data-ktsf-keep', '1');
+      document.body.appendChild(bar);
+    } else if (bar.parentElement !== document.body) {
+      document.body.appendChild(bar);
+    }
+    const row = findRibbonRow(strip.el);
+    const bottom = Math.round(row.getBoundingClientRect().bottom);
+    bar.style.top = bottom + 'px';
+
+    const curItem = getActiveItem();
+    const sk = getSlideKey();
+    const barHKey = `${sk}|${galleryOffset}|${collapsed ? 1 : 0}|${curItem ? curItem.uid + ':' + curItem.animId + ':' + curItem.effect : 'none'}|${painterClip ? 1 : 0}|${document.getElementById('kta-pane')?.classList.contains('open') ? 1 : 0}|${getTargetLabel(pickCurrentTarget())}`;
+    if (renderedKey !== barHKey) { renderedKey = barHKey; renderRibbon(); renderPane(); }
+    bar.classList.add('kta-open');
+    const barH = Math.round(bar.getBoundingClientRect().height);
+    setWorkspaceOffset(bottom, barH);
+    const pane = document.getElementById('kta-pane');
+    if (pane) pane.style.top = (bottom + barH + 8) + 'px';
+    renderOverlays();
+  }
+
+  /* Track clicked target + Animation Painter + Trigger Test */
+  document.addEventListener('mousedown', e => {
+    if (e.target.closest('#kta-bar,#kta-pane,#kta-menu,#kta-path-draw,#ktai-drawer')) return;
+    const card = getActiveCard();
+    if (!card || !card.contains(e.target)) return;
+
+    const sh = e.target.closest(SHAPE_SEL);
+    const ed = e.target.closest('.page-editable');
+    let picked = sh;
+    if (!picked && ed) {
+      const blk = e.target.closest('h1,h2,h3,p,ul,ol,table,img');
+      picked = (blk && ed.contains(blk)) ? blk : ed;
+    }
+    if (!picked) return;
+
+    const key = getTargetKey(picked, card);
+    // Test Trigger click firing
+    if (testTriggers && key) {
+      const triggered = getSlideList().filter(it => it.triggerKey === key);
+      if (triggered.length) {
+        e.preventDefault(); e.stopPropagation();
+        triggered.forEach(it => playSingleItem(it, card, 0, true));
+        toast(`Triggered ${triggered.length} animation(s)`);
+        return;
+      }
+    }
+
+    // Animation Painter paste
+    if (painterClip && key) {
+      const list = getSlideList();
+      painterClip.forEach(src => {
+        const clone = JSON.parse(JSON.stringify(src));
+        clone.uid = uid();
+        clone.key = key;
+        clone.label = getTargetLabel(picked);
+        list.push(clone);
+        selectedItemUid = clone.uid;
+      });
+      const count = painterClip.length;
+      painterClip = null;
+      selectedTarget = picked;
+      saveStore(); renderedKey = ''; renderRibbon(); renderPane(); renderOverlays();
+      toast(`Pasted ${count} animation(s) onto ${getTargetLabel(picked)}`);
+      return;
+    }
+
+    selectedTarget = picked;
+    const existing = getSlideList().find(x => x.key === key);
+    if (existing) selectedItemUid = existing.uid;
+    markTargetRing(picked);
+    setTimeout(() => { renderedKey = ''; syncBar(); }, 30);
+  }, true);
+
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button, [role="tab"]');
+    if (b && !b.closest('#kta-bar,#kta-pane,#kta-menu,#kta-path-draw')) {
+      const t = norm(b.textContent);
+      if (PPT_TABS.includes(t)) lastTab = t;
+    }
+    setTimeout(syncBar, 60);
+  }, true);
+  document.addEventListener('mousedown', e => {
+    if (!e.target.closest('#kta-menu,#kta-bar')) closeMenu();
+  });
+  window.addEventListener('resize', () => { renderedKey = ''; syncBar(); renderOverlays(); });
+  window.addEventListener('scroll', () => { renderOverlays(); }, true);
+
+  /* Public API & Status Helper */
+  window.__ktaStatus = () => {
+    const s = findPptTabStrip();
+    const b = document.getElementById('kta-bar');
+    const r = b ? b.getBoundingClientRect() : null;
+    return {
+      hasStrip: !!s,
+      activeTab: s ? detectActiveTab(s) : null,
+      barOpen: b ? b.classList.contains('kta-open') : false,
+      slideKey: getSlideKey(),
+      count: getSlideList().length,
+      paneOpen: !!document.getElementById('kta-pane')?.classList.contains('open'),
+      rect: r ? { top:Math.round(r.top), w:Math.round(r.width), h:Math.round(r.height) } : null
+    };
+  };
+  window.__ktaApi = {
+    previewSlide,
+    stopPlayback,
+    getSlideAnimations: key => getSlideList(key || getSlideKey())
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', syncBar);
+  else syncBar();
+  setInterval(() => { syncBar(); if (document.getElementById('kta-bar')?.classList.contains('kta-open') || document.getElementById('kta-pane')?.classList.contains('open')) renderOverlays(); }, 900);
+})();
+</script>
+<!-- KT-PPT-ANIMATIONS-END -->
 </body>
 </html>
