@@ -1,0 +1,416 @@
+(() => {
+  if (window.KaakithamCore && window.KaakithamCore.__v3) return;
+
+  const STATE_KEY  = 'kaakitham_state_v1';
+  const SECRET_KEY = 'kaakitham_ai_secrets_v1';
+  const PPT_TABS   = ['Home','Insert','Design','Transitions','Animations','Slide Show','Record','Review','View'];
+  const SHAPE_SEL  = '.kt-shape, .ktp-obj, .kth1-obj, .kth2-obj, .ktsf-obj';
+  const P15_NS     = 'http://schemas.microsoft.com/office/powerpoint/2015/09/main';
+  const MC_NS      = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+  const MAX_UNDO   = 45;
+
+  const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
+  const isVis = el => {
+    if (!el || !document.body.contains(el)) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+
+  const state = {
+    workspace: 'ppt',
+    activeTab: 'Home',
+    drawerOpen: false,
+    dockPush: false,
+    transitions: {},
+    animations: {},
+    hiddenSlides: {},
+    timings: {},
+    undoStacks: new Map()
+  };
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(STATE_KEY) || '{}');
+    if (saved.transitions)  state.transitions  = saved.transitions;
+    if (saved.animations)   state.animations   = saved.animations;
+    if (saved.hiddenSlides) state.hiddenSlides = saved.hiddenSlides;
+    if (saved.timings)      state.timings      = saved.timings;
+  } catch {}
+
+  let persistTm = null;
+  function persistState() {
+    clearTimeout(persistTm);
+    persistTm = setTimeout(() => {
+      try {
+        localStorage.setItem(STATE_KEY, JSON.stringify({
+          transitions: state.transitions,
+          animations: state.animations,
+          hiddenSlides: state.hiddenSlides,
+          timings: state.timings
+        }));
+      } catch {}
+    }, 180);
+  }
+
+  /* Safer BYOK secret storage: sessionStorage by default */
+  function loadSecrets() {
+    try { return JSON.parse(sessionStorage.getItem(SECRET_KEY) || '{}'); }
+    catch { return {}; }
+  }
+  function saveSecrets(secrets, persistAcrossSessions = false) {
+    const payload = JSON.stringify(secrets || {});
+    sessionStorage.setItem(SECRET_KEY, payload);
+    if (persistAcrossSessions) localStorage.setItem(SECRET_KEY, payload);
+    else localStorage.removeItem(SECRET_KEY);
+  }
+  function clearSecrets() {
+    sessionStorage.removeItem(SECRET_KEY);
+    localStorage.removeItem(SECRET_KEY);
+  }
+
+  function getActiveCard() {
+    const act = document.querySelector('.page-card.active, .slide.active, .page.active');
+    if (act && isVis(act)) return act;
+    const ed = Array.from(document.querySelectorAll('.page-editable')).find(isVis);
+    return ed ? (ed.closest('.page-card,.slide-card,.slide-canvas,.page-wrapper,.page') || ed.parentElement) : null;
+  }
+
+  function getSlideIndex(card = getActiveCard()) {
+    const eds = Array.from(document.querySelectorAll('.page-editable'));
+    const ed = card ? card.querySelector('.page-editable') : null;
+    const i = ed ? eds.indexOf(ed) : -1;
+    return i >= 0 ? i : 0;
+  }
+
+  /* Frame-synced Undo/Redo Engine (no base64 bloat, no 50ms race) */
+  const nodeCache = new Map();
+  const cardObservers = new WeakMap();
+  let isApplying = false;
+  let inPointerDrag = false;
+
+  function captureCardSnapshot(card) {
+    if (!card) return null;
+    const ed = card.querySelector('.page-editable');
+    const shapes = Array.from(card.querySelectorAll(SHAPE_SEL)).map(el => {
+      const id = el.dataset.ktId || (el.dataset.ktId = 's_' + Math.random().toString(36).slice(2, 8));
+      nodeCache.set(id, el);
+      const svg = el.querySelector('svg');
+      return {
+        id,
+        cls: el.className || '',
+        css: el.style.cssText,
+        svg: svg ? svg.innerHTML : '',
+        vb: svg ? (svg.getAttribute('viewBox') || '') : ''
+      };
+    });
+    const edHtml = ed ? ed.innerHTML : '';
+    const sig = edHtml.length + ':' + edHtml.slice(0, 120) + ':' + edHtml.slice(-120) + '|' + JSON.stringify(shapes);
+    return { edHtml, shapes, sig };
+  }
+
+  function pushUndo(card) {
+    if (!card || isApplying) return;
+    const key = 'sl_' + getSlideIndex(card);
+    if (!state.undoStacks.has(key)) state.undoStacks.set(key, { list: [], idx: -1 });
+    const st = state.undoStacks.get(key);
+    const snap = captureCardSnapshot(card);
+    if (!snap) return;
+    if (st.idx >= 0 && st.list[st.idx].sig === snap.sig && st.list[st.idx].edHtml === snap.edHtml) return;
+    st.list = st.list.slice(0, st.idx + 1);
+    st.list.push(snap);
+    if (st.list.length > MAX_UNDO) st.list.shift();
+    st.idx = st.list.length - 1;
+  }
+
+  function applySnapshot(card, snap) {
+    if (!card || !snap) return;
+    isApplying = true;
+    const mo = cardObservers.get(card);
+    try {
+      if (mo) mo.takeRecords();
+      const ed = card.querySelector('.page-editable');
+      if (ed && ed.innerHTML !== snap.edHtml) {
+        ed.innerHTML = snap.edHtml;
+        ed.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      const keepIds = new Set(snap.shapes.map(s => s.id));
+      Array.from(card.querySelectorAll(SHAPE_SEL)).forEach(el => {
+        if (!keepIds.has(el.dataset.ktId)) el.remove();
+      });
+      snap.shapes.forEach(s => {
+        let el = card.querySelector(`[data-kt-id="${s.id}"]`) || nodeCache.get(s.id);
+        if (!el) return;
+        if (el.parentElement !== card) card.appendChild(el);
+        el.className = s.cls;
+        el.style.cssText = s.css;
+        const svg = el.querySelector('svg');
+        if (svg) {
+          if (s.vb) svg.setAttribute('viewBox', s.vb);
+          if (s.svg && svg.innerHTML !== s.svg) svg.innerHTML = s.svg;
+        }
+      });
+    } finally {
+      requestAnimationFrame(() => {
+        if (mo) mo.takeRecords();
+        isApplying = false;
+      });
+    }
+  }
+
+  function undo() {
+    const card = getActiveCard();
+    const st = state.undoStacks.get('sl_' + getSlideIndex(card));
+    if (!card || !st || st.idx <= 0) return false;
+    st.idx -= 1;
+    applySnapshot(card, st.list[st.idx]);
+    document.dispatchEvent(new CustomEvent('kaakitham:statechange', { detail: { type: 'undo' } }));
+    return true;
+  }
+
+  function redo() {
+    const card = getActiveCard();
+    const st = state.undoStacks.get('sl_' + getSlideIndex(card));
+    if (!card || !st || st.idx >= st.list.length - 1) return false;
+    st.idx += 1;
+    applySnapshot(card, st.list[st.idx]);
+    document.dispatchEvent(new CustomEvent('kaakitham:statechange', { detail: { type: 'redo' } }));
+    return true;
+  }
+
+  /* Scoped, debounced observer (fixes documentElement DOM storm lag) */
+  let commitTimer = null;
+  let wireTimer = null;
+  let observedCount = 0;
+
+  function wireCard(card) {
+    if (!card || cardObservers.has(card)) return;
+    pushUndo(card);
+    const mo = new MutationObserver(() => {
+      if (isApplying || inPointerDrag) return;
+      clearTimeout(commitTimer);
+      commitTimer = setTimeout(() => pushUndo(card), 260);
+    });
+    mo.observe(card, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['style', 'class']
+    });
+    cardObservers.set(card, mo);
+    observedCount++;
+  }
+
+  function wireObservers() {
+    document.querySelectorAll('.page-editable').forEach(ed => {
+      const card = ed.closest('.page-card,.slide-card,.slide-canvas,.page-wrapper,.page') || ed.parentElement;
+      if (card) wireCard(card);
+    });
+  }
+
+  function scheduleWire() {
+    clearTimeout(wireTimer);
+    wireTimer = setTimeout(wireObservers, 300);
+  }
+
+  /* Single layout-offset owner */
+  let layoutTarget = null;
+  let layoutRaf = 0;
+  function syncWorkspaceLayout(ribbonBottom = 0, ribbonHeight = 0, drawerWidth = 0) {
+    cancelAnimationFrame(layoutRaf);
+    layoutRaf = requestAnimationFrame(() => {
+      if (layoutTarget && document.body.contains(layoutTarget)) layoutTarget.style.marginTop = '';
+      layoutTarget = null;
+      if (ribbonHeight > 0) {
+        layoutTarget = Array.from(document.querySelectorAll('main, section, .workspace, .ppt-workspace, .canvas-wrap')).find(el => {
+          if (!isVis(el)) return false;
+          const r = el.getBoundingClientRect();
+          return r.top >= ribbonBottom - 8 && r.top <= ribbonBottom + 28 && r.height >= 180;
+        }) || null;
+        if (layoutTarget) layoutTarget.style.marginTop = ribbonHeight + 'px';
+      }
+      document.body.style.paddingRight = (state.drawerOpen && state.dockPush && window.innerWidth > 900) ? drawerWidth + 'px' : '';
+    });
+  }
+
+  function setActiveTab(tab) {
+    if (!PPT_TABS.includes(tab) || state.activeTab === tab) return;
+    state.activeTab = tab;
+    document.dispatchEvent(new CustomEvent('kaakitham:tabchange', { detail: { tab, workspace: state.workspace } }));
+  }
+
+  /* Schema-valid OOXML Transition & Morph post-processor */
+  function buildTransitionXml(cfg) {
+    if (!cfg || !cfg.id || cfg.id === 'none') return '';
+    const d = Number(cfg.duration) || 1.0;
+    const spd = d <= 0.6 ? 'fast' : d >= 1.8 ? 'slow' : 'med';
+    const advClick = cfg.onClick === false ? '0' : '1';
+    const advTm = (cfg.afterEnabled && Number(cfg.afterSec) > 0) ? ` advTm="${Math.round(Number(cfg.afterSec) * 1000)}"` : '';
+    const eff = String(cfg.effect || '').toLowerCase();
+
+    if (cfg.id === 'morph') {
+      const opt = eff.includes('char') ? 'byChar' : eff.includes('word') ? 'byWord' : 'byObject';
+      return `<mc:AlternateContent xmlns:mc="${MC_NS}"><mc:Choice xmlns:p159="${P15_NS}" Requires="p159"><p:transition spd="${spd}" advClick="${advClick}"${advTm}><p159:morph option="${opt}"/></p:transition></mc:Choice><mc:Fallback><p:transition spd="${spd}" advClick="${advClick}"${advTm}><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>`;
+    }
+    const map = {
+      fade:       eff.includes('black') ? '<p:fade thruBlk="1"/>' : '<p:fade/>',
+      dissolve:   '<p:dissolve/>',
+      push:       `<p:push dir="${eff.includes('left') ? 'r' : eff.includes('right') ? 'l' : eff.includes('top') ? 'd' : 'u'}"/>`,
+      wipe:       `<p:wipe dir="${eff.includes('left') ? 'r' : eff.includes('top') ? 'd' : eff.includes('bottom') ? 'u' : 'l'}"/>`,
+      split:      `<p:split orient="${eff.includes('horiz') ? 'horz' : 'vert'}" dir="${eff.includes('in') ? 'in' : 'out'}"/>`,
+      cut:        `<p:cut thruBlk="${eff.includes('black') ? '1' : '0'}"/>`,
+      randomBars: `<p:randomBar dir="${eff.includes('horiz') ? 'horz' : 'vert'}"/>`,
+      shape:      '<p:circle/>',
+      uncover:    `<p:pull dir="${eff.includes('left') ? 'r' : eff.includes('top') ? 'd' : eff.includes('bottom') ? 'u' : 'l'}"/>`,
+      cover:      `<p:cover dir="${eff.includes('left') ? 'r' : eff.includes('top') ? 'd' : eff.includes('bottom') ? 'u' : 'l'}"/>`,
+      zoom:       '<p:zoom dir="in"/>'
+    };
+    return `<p:transition spd="${spd}" advClick="${advClick}"${advTm}>${map[cfg.id] || '<p:fade/>'}</p:transition>`;
+  }
+
+  function injectTransitionXml(slideXml, trXml) {
+    if (!trXml || !slideXml) return slideXml;
+    const cleaned = slideXml.replace(/<mc:AlternateContent[^>]*>[\s\S]*?<p159:morph[\s\S]*?<\/mc:AlternateContent>|<p:transition\b[^>]*>[\s\S]*?<\/p:transition>|<p:transition\b[^>]*\/>/g, '');
+    if (/<\/p:clrMapOvr>/.test(cleaned)) return cleaned.replace('</p:clrMapOvr>', `</p:clrMapOvr>${trXml}`);
+    if (/<p:timing[\s>]/.test(cleaned)) return cleaned.replace(/<p:timing([\s>])/, `${trXml}<p:timing$1`);
+    return cleaned.replace('</p:sld>', `${trXml}</p:sld>`);
+  }
+
+  function collectSlideMorphKeys() {
+    return Array.from(document.querySelectorAll('.page-editable')).map(ed => {
+      const card = ed.closest('.page-card,.slide-card,.slide-canvas,.page-wrapper,.page') || ed.parentElement;
+      if (!card) return [];
+      return Array.from(card.querySelectorAll('[data-morph-key]')).map(el => {
+        const k = String(el.getAttribute('data-morph-key') || '').trim();
+        return k.startsWith('!!') ? k : ('!!' + k);
+      }).filter(Boolean);
+    });
+  }
+
+  async function finalizePptxBlob(blob) {
+    if (!window.JSZip || !(blob instanceof Blob)) return blob;
+    const zip = await window.JSZip.loadAsync(blob);
+    const slides = Object.keys(zip.files)
+      .filter(p => /^ppt\/slides\/slide\d+\.xml$/i.test(p))
+      .sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
+    const morphKeys = collectSlideMorphKeys();
+
+    for (let i = 0; i < slides.length; i++) {
+      let xml = await zip.file(slides[i]).async('string');
+      const trXml = buildTransitionXml(state.transitions[i]);
+      if (trXml) xml = injectTransitionXml(xml, trXml);
+      if (morphKeys[i] && morphKeys[i].length) {
+        let k = 0;
+        xml = xml.replace(/(<p:cNvPr\b[^>]*\bname=")([^"]*)(")/g, (m, pre, _old, post) =>
+          k < morphKeys[i].length ? `${pre}${morphKeys[i][k++].replace(/"/g, '')}${post}` : m
+        );
+      }
+      zip.file(slides[i], xml);
+    }
+
+    const presPath = 'ppt/presentation.xml';
+    if (zip.file(presPath) && Object.keys(state.hiddenSlides || {}).length) {
+      let presXml = await zip.file(presPath).async('string');
+      let pos = 0;
+      presXml = presXml.replace(/(<p:sldId\b)([^>]*?)(\/?>)/g, (m, h, attrs, tail) => {
+        const clean = attrs.replace(/\s+show="[^"]*"/g, '');
+        return state.hiddenSlides[pos++] ? `${h}${clean} show="0"${tail}` : `${h}${clean}${tail}`;
+      });
+      zip.file(presPath, presXml);
+    }
+    return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
+  }
+
+  /* Global event listeners (lightweight) */
+  document.addEventListener('pointerdown', e => {
+    if (e.target.closest && e.target.closest(SHAPE_SEL)) inPointerDrag = true;
+  }, true);
+  window.addEventListener('pointerup', () => {
+    if (!inPointerDrag) return;
+    inPointerDrag = false;
+    const c = getActiveCard();
+    if (c) pushUndo(c);
+  }, true);
+
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('button,[role="tab"]');
+    if (!b) return;
+    const t = norm(b.textContent);
+    if (PPT_TABS.includes(t)) setActiveTab(t); else if (/^(PPT|Word|PDF|PPT Workspace|Word Workspace)$/i.test(t)) { state.workspace = /word/i.test(t) ? 'word' : 'ppt'; document.dispatchEvent(new CustomEvent('kaakitham:tabchange', { detail: { tab: state.activeTab, workspace: state.workspace } })); }
+    if (/new slide|\+ add|duplicate/i.test(t)) scheduleWire();
+  }, true);
+
+  document.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const ae = document.activeElement;
+    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey && undo()) { e.preventDefault(); e.stopPropagation(); }
+    else if ((k === 'y' || (k === 'z' && e.shiftKey)) && redo()) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+
+  /* Built-in Runtime Self-Test Suite: run window.__ktRunTests() in DevTools Console */
+  window.__ktRunTests = () => {
+    const results = [];
+    const assert = (name, cond, detail = '') => results.push({ test: name, pass: !!cond, detail });
+
+    const card = getActiveCard();
+    assert('Active slide/page detected', !!card);
+    assert('JSZip loaded for OOXML export', !!window.JSZip);
+
+    // Test OOXML Morph ordering (must sit after </p:clrMapOvr>)
+    const sampleXml = '<p:sld><p:cSld/><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>';
+    const morphOut = injectTransitionXml(sampleXml, buildTransitionXml({ id: 'morph', effect: 'Objects', duration: 1.2 }));
+    assert('OOXML Morph valid & placed after clrMapOvr', morphOut.includes('</p:clrMapOvr><mc:AlternateContent') && morphOut.includes('p159:morph option="byObject"'));
+
+    // Test secret isolation (sessionStorage only by default)
+    saveSecrets({ testKey: 'abc' }, false);
+    assert('Secrets stay out of localStorage by default', !localStorage.getItem(SECRET_KEY) && loadSecrets().testKey === 'abc');
+    clearSecrets();
+
+    // Test Undo/Redo on temporary shape without leaving junk behind
+    if (card) {
+      pushUndo(card);
+      const tmp = document.createElement('div');
+      tmp.className = 'kt-shape';
+      tmp.style.cssText = 'position:absolute;left:10px;top:10px;width:20px;height:20px;';
+      card.appendChild(tmp);
+      pushUndo(card);
+      const okUndo = undo();
+      const removedAfterUndo = !document.body.contains(tmp);
+      const okRedo = redo();
+      const restoredAfterRedo = document.body.contains(tmp);
+      undo(); // clean up
+      assert('Shape Undo/Redo round-trip', okUndo && removedAfterUndo && okRedo && restoredAfterRedo);
+    }
+
+    assert('Scoped observers active (no docElement storm)', observedCount >= (card ? 1 : 0), `observers=${observedCount}`);
+    console.table(results);
+    return results;
+  };
+
+  window.__ktCoreAudit = () => {
+    const card = getActiveCard();
+    const st = state.undoStacks.get('sl_' + getSlideIndex(card));
+    return {
+      version: 3,
+      hasJSZip: !!window.JSZip,
+      activeCard: !!card,
+      observedCards: observedCount,
+      shapesCount: card ? card.querySelectorAll(SHAPE_SEL).length : 0,
+      undoDepth: st ? st.idx : 0,
+      redoDepth: st ? (st.list.length - 1 - st.idx) : 0,
+      activeTab: state.activeTab
+    };
+  };
+
+  window.KaakithamCore = {
+    __v3: true, state, persistState, loadSecrets, saveSecrets, clearSecrets,
+    getActiveCard, getSlideIndex, pushUndo, undo, redo, setActiveTab, syncWorkspaceLayout
+  };
+  window.KaakithamExport = { finalizePptxBlob, buildTransitionXml, injectTransitionXml };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireObservers);
+  else wireObservers();
+})();

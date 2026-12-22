@@ -1,9 +1,9 @@
-const STATIC_CACHE = 'kaakitham-static-v161';
-const RUNTIME_CACHE = 'kaakitham-runtime-v161';
+const STATIC_CACHE = 'kaakitham-static-v164';
+const RUNTIME_CACHE = 'kaakitham-runtime-v164';
 
 const CORE_ASSETS = [
   './',
-  './index.html', "./js/kaakitham-core.js",
+  './index.html', "./js/kaakitham-core.js", './js/kt-ppt-home.js', './js/kt-ppt-insert.js', './js/kt-ppt-design.js', './js/kt-ppt-transitions.js', './js/kt-ppt-slideshow.js', './js/kt-ppt-animations.js', './js/kt-ai-studio.js', './js/kaakitham-addons.css',
   './kaakitham-pptx-import-fix.js',
   './kaakitham-pptx-import-fix.css',
   './kaakitham-pptx-autohook.js',
@@ -123,7 +123,7 @@ self.addEventListener("fetch", (event) => { /* v88 localhost bypass */ if (self.
           caches.match(req, { ignoreSearch: true }).then((cached) => {
             if (cached) return cached;
             return req.mode === 'navigate'
-              ? (caches.match('./index.html', "./js/kaakitham-core.js", { ignoreSearch: true }) || caches.match('./'))
+              ? (caches.match('./index.html', "./js/kaakitham-core.js", './js/kt-ppt-home.js', './js/kt-ppt-insert.js', './js/kt-ppt-design.js', './js/kt-ppt-transitions.js', './js/kt-ppt-slideshow.js', './js/kt-ppt-animations.js', './js/kt-ai-studio.js', './js/kaakitham-addons.css', { ignoreSearch: true }) || caches.match('./'))
               : undefined;
           })
         )
@@ -170,7 +170,7 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       if (clientList.length > 0) return clientList[0].focus();
-      return self.clients.openWindow('./index.html', "./js/kaakitham-core.js");
+      return self.clients.openWindow('./index.html', "./js/kaakitham-core.js", './js/kt-ppt-home.js', './js/kt-ppt-insert.js', './js/kt-ppt-design.js', './js/kt-ppt-transitions.js', './js/kt-ppt-slideshow.js', './js/kt-ppt-animations.js', './js/kt-ai-studio.js', './js/kaakitham-addons.css');
     })
   );
 });
