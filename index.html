@@ -13896,5 +13896,1080 @@
 })();
 </script>
 <!-- KT-AI-STUDIO-END -->
+
+<!-- KT-SHAPE-FIX-START -->
+<style id="ktsf-style">
+  .ktsf-sel {
+    outline: 2px solid #ea580c !important;
+    outline-offset: 2px !important;
+  }
+  .ktsf-sel-num {
+    position: absolute;
+    top: -10px;
+    left: -10px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #ea580c;
+    color: #ffffff;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    font-size: 10px;
+    font-weight: 800;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+    z-index: 9;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.35);
+  }
+  .ktsf-obj {
+    position: absolute;
+    z-index: 18;
+    cursor: move;
+    box-sizing: border-box;
+    min-width: 16px;
+    min-height: 16px;
+    user-select: none;
+    transform-origin: center center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .ktsf-obj svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+    overflow: visible;
+  }
+  .ktsf-obj .ktp-obj-tools {
+    display: none;
+    position: absolute;
+    top: -25px;
+    right: 0;
+    gap: 3px;
+    background: #0f172a;
+    color: #fff;
+    padding: 2px 5px;
+    border-radius: 6px;
+    font-size: 10px;
+    z-index: 10;
+  }
+  .ktsf-obj.ktp-selected .ktp-obj-tools,
+  .ktsf-obj.ktsf-sel .ktp-obj-tools { display: flex; }
+  .ktsf-obj .ktp-obj-tools button {
+    background: transparent; color: #fff; border: 0; cursor: pointer;
+    font-size: 11px; padding: 0 4px; border-radius: 3px;
+  }
+  .ktsf-obj .ktp-obj-tools button:hover { background: #ea580c; }
+  .ktsf-obj .ktp-rz {
+    display: none;
+    position: absolute;
+    right: -6px;
+    bottom: -6px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #fff;
+    border: 2px solid #ea580c;
+    cursor: nwse-resize;
+    z-index: 10;
+  }
+  .ktsf-obj.ktp-selected .ktp-rz,
+  .ktsf-obj.ktsf-sel .ktp-rz { display: block; }
+
+  #ktsf-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 54px;
+    transform: translateX(-50%);
+    z-index: 100001;
+    background: #0f172a;
+    color: #f8fafc;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    font-size: 11.5px;
+    font-weight: 600;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.16s ease;
+    box-shadow: 0 8px 22px rgba(15, 23, 42, 0.34);
+    white-space: nowrap;
+  }
+  #ktsf-toast.show { opacity: 1; }
+</style>
+
+<script id="ktsf-script">
+(() => {
+  if (window.__ktsfLoaded) return;
+  window.__ktsfLoaded = true;
+
+  const SHAPE_SEL = '.ktp-obj, .kth1-obj, .kth2-obj, .ktsf-obj';
+  const MERGE_OPS = {
+    'union': 'union',
+    'combine': 'combine',
+    'subtract': 'subtract',
+    'intersect': 'intersect',
+    'fragment': 'fragment'
+  };
+  const TRANSIENT_CLS = new Set(['ktp-selected', 'kth1-selected', 'kth2-selected', 'ktsf-sel', 'ktd-selected', 'ktp-active', 'kth1-active']);
+  const SKIP_ATTRS = new Set(['data-ktsf-id', 'data-ktp-wired', 'data-kth1-wired', 'data-kth2-wired', 'data-ktsf-wired', 'style', 'class']);
+  const MAX_HIST = 60;
+
+  let seqId = 1;
+  let maskSeq = 1;
+  let isApplying = false;
+  let inGesture = false;
+  let gestureCard = null;
+  let pendingTm = null;
+  let selectedOrder = [];      // Ordered list of live shape nodes (1st = base A, 2nd = B...)
+  let preservedSelection = []; // Snapshot preserved right before clicking sidebar / Undo / Redo
+  const stacks = new Map();    // slideKey -> { list: Snap[], cursor: number }
+  const observers = new WeakMap();
+  const nodeRegistry = new Map(); // ktsfId -> live node
+
+  const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
+  const escAttr = s => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const isVis = el => {
+    if (!el || !document.body.contains(el)) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+  const nextMaskId = () => 'ktsfm_' + (maskSeq++) + '_' + Math.random().toString(36).slice(2, 6);
+
+  function toast(msg) {
+    let t = document.getElementById('ktsf-toast');
+    if (!t) { t = document.createElement('div'); t.id = 'ktsf-toast'; document.body.appendChild(t); }
+    t.textContent = msg; t.classList.add('show');
+    clearTimeout(t._tm); t._tm = setTimeout(() => t.classList.remove('show'), 2100);
+  }
+
+  /* Slide & Shape Discovery */
+  function getActiveEditable() {
+    return Array.from(document.querySelectorAll('.page-card.active .page-editable, .slide.active .page-editable, .page.active .page-editable, .page-editable'))
+      .find(isVis) || document.querySelector('.page-editable');
+  }
+  function getActiveCard() {
+    const act = document.querySelector('.page-card.active, .slide.active, .page.active');
+    if (act && isVis(act) && act.querySelector('.page-editable')) return act;
+    const ed = getActiveEditable();
+    if (!ed) return null;
+    return ed.closest('.page-card, .slide-card, .slide-canvas, .page-wrapper, .page') || ed.parentElement;
+  }
+  function getSlideKey(card) {
+    const eds = Array.from(document.querySelectorAll('.page-editable'));
+    const ed = card ? card.querySelector('.page-editable') : null;
+    const idx = ed ? eds.indexOf(ed) : -1;
+    if (idx >= 0) return 'sl_' + idx;
+    if (typeof currentPageIndex === 'number') return 'sl_' + currentPageIndex;
+    return 'sl_0';
+  }
+  function getShapesOnCard(card) {
+    if (!card) return [];
+    return Array.from(card.querySelectorAll(SHAPE_SEL)).filter(el => !el.closest('#ktp-bar, #kth1-bar, #kth2-bar'));
+  }
+  function ensureId(el) {
+    if (!el.dataset.ktsfId) el.dataset.ktsfId = 'sf_' + (seqId++);
+    nodeRegistry.set(el.dataset.ktsfId, el);
+    return el.dataset.ktsfId;
+  }
+  function cleanClass(el) {
+    if (!el || typeof el.className !== 'string') return '';
+    return el.className.split(/\s+/).filter(c => c && !TRANSIENT_CLS.has(c)).sort().join(' ');
+  }
+  function getObjLabel(el) {
+    return el.dataset.ktpName || el.dataset.kth1Name || el.dataset.kth2Name || el.dataset.ktpType || el.dataset.kth1Type || 'Shape';
+  }
+
+  /* Clear/Render numbered selection badges */
+  function refreshBadges() {
+    document.querySelectorAll('.ktsf-sel-num').forEach(b => b.remove());
+    selectedOrder = selectedOrder.filter(el => el && document.body.contains(el));
+    if (selectedOrder.length >= 2) {
+      selectedOrder.forEach((el, i) => {
+        const b = document.createElement('div');
+        b.className = 'ktsf-sel-num';
+        b.textContent = String(i + 1);
+        el.appendChild(b);
+      });
+    }
+  }
+  function setSelection(list) {
+    document.querySelectorAll(SHAPE_SEL).forEach(el => {
+      el.classList.remove('ktsf-sel', 'ktp-selected', 'kth1-selected');
+    });
+    selectedOrder = Array.from(new Set(list.filter(el => el && document.body.contains(el))));
+    selectedOrder.forEach(el => {
+      el.classList.add('ktsf-sel', 'ktp-selected');
+    });
+    refreshBadges();
+  }
+  function getSelectedShapesOnCard(card) {
+    const all = getShapesOnCard(card);
+    const liveSel = selectedOrder.filter(el => all.includes(el));
+    if (liveSel.length) return liveSel;
+    const domSel = all.filter(el => el.classList.contains('ktp-selected') || el.classList.contains('kth1-selected') || el.classList.contains('kth2-selected') || el.classList.contains('ktsf-sel'));
+    return domSel;
+  }
+
+  /* Wire drag/resize/delete/duplicate on merged (.ktsf-obj) and restored shapes */
+  function wireShapeObj(obj) {
+    if (obj.dataset.ktsfWired) return;
+    // Skip re-binding drag if native script already wired it
+    const alreadyOwned = !!(obj.dataset.ktpWired || obj.dataset.kth1Wired || obj.dataset.kth2Wired);
+    obj.dataset.ktsfWired = '1';
+    if (alreadyOwned) return;
+
+    const rz = obj.querySelector('.ktp-rz');
+    obj.addEventListener('mousedown', e => {
+      if (e.target === rz) return;
+      if (e.target.closest('button')) return;
+      e.stopPropagation();
+      const card = obj.closest('.page-card, .slide-card, .slide-canvas, .page-wrapper, .page') || obj.parentElement;
+      if (e.shiftKey) {
+        const cur = selectedOrder.includes(obj) ? selectedOrder.filter(x => x !== obj) : [...selectedOrder, obj];
+        setSelection(cur);
+      } else if (!selectedOrder.includes(obj)) {
+        setSelection([obj]);
+      }
+      const group = selectedOrder.includes(obj) ? selectedOrder : [obj];
+      const starts = group.map(o => ({ o, x: parseFloat(o.style.left) || 0, y: parseFloat(o.style.top) || 0 }));
+      const sx = e.clientX, sy = e.clientY;
+      inGesture = true; gestureCard = card;
+      const move = ev => {
+        const dx = ev.clientX - sx, dy = ev.clientY - sy;
+        starts.forEach(it => {
+          it.o.style.left = Math.round(it.x + dx) + 'px';
+          it.o.style.top = Math.round(it.y + dy) + 'px';
+        });
+      };
+      const up = () => {
+        window.removeEventListener('mousemove', move);
+        window.removeEventListener('mouseup', up);
+        inGesture = false;
+        commitSlide(card, 'Move ' + getObjLabel(obj));
+      };
+      window.addEventListener('mousemove', move);
+      window.addEventListener('mouseup', up);
+    });
+    if (rz) {
+      rz.addEventListener('mousedown', e => {
+        e.stopPropagation(); e.preventDefault();
+        const card = obj.closest('.page-card, .slide-card, .slide-canvas, .page-wrapper, .page') || obj.parentElement;
+        const sx = e.clientX, sy = e.clientY, ow = obj.offsetWidth, oh = obj.offsetHeight;
+        inGesture = true; gestureCard = card;
+        const move = ev => {
+          obj.style.width = Math.max(16, Math.round(ow + (ev.clientX - sx))) + 'px';
+          obj.style.height = Math.max(16, Math.round(oh + (ev.clientY - sy))) + 'px';
+        };
+        const up = () => {
+          window.removeEventListener('mousemove', move);
+          window.removeEventListener('mouseup', up);
+          inGesture = false;
+          commitSlide(card, 'Resize ' + getObjLabel(obj));
+        };
+        window.addEventListener('mousemove', move);
+        window.addEventListener('mouseup', up);
+      });
+    }
+    const delBtn = obj.querySelector('[data-ktp-del]');
+    if (delBtn) delBtn.onclick = ev => {
+      ev.stopPropagation();
+      const card = obj.closest('.page-card, .slide-card, .slide-canvas, .page-wrapper, .page') || obj.parentElement;
+      commitSlide(card);
+      obj.remove();
+      setSelection(selectedOrder.filter(x => x !== obj));
+      commitSlide(card, 'Delete ' + getObjLabel(obj));
+    };
+    const dupBtn = obj.querySelector('[data-ktp-dup]');
+    if (dupBtn) dupBtn.onclick = ev => {
+      ev.stopPropagation();
+      const card = obj.closest('.page-card, .slide-card, .slide-canvas, .page-wrapper, .page') || obj.parentElement;
+      commitSlide(card);
+      const clone = obj.cloneNode(true);
+      clone.id = 'ktsf_' + Math.random().toString(36).slice(2, 8);
+      delete clone.dataset.ktsfId;
+      delete clone.dataset.ktsfWired;
+      clone.style.left = ((parseFloat(obj.style.left) || 40) + 18) + 'px';
+      clone.style.top = ((parseFloat(obj.style.top) || 40) + 18) + 'px';
+      clone.querySelectorAll('.ktsf-sel-num').forEach(b => b.remove());
+      obj.parentElement.appendChild(clone);
+      ensureId(clone);
+      wireShapeObj(clone);
+      setSelection([clone]);
+      commitSlide(card, 'Duplicate ' + getObjLabel(obj));
+    };
+  }
+
+  /* ============================================================
+     UNDO / REDO ENGINE (Tracks ONLY Ribbon Shapes + Text Intact)
+     ============================================================ */
+  function getStack(key) {
+    if (!stacks.has(key)) stacks.set(key, { list: [], cursor: -1 });
+    return stacks.get(key);
+  }
+
+  function snapshotShapes(card) {
+    const shapes = getShapesOnCard(card);
+    const items = shapes.map(el => {
+      const id = ensureId(el);
+      const attrs = {};
+      Array.from(el.attributes).forEach(a => {
+        if (!SKIP_ATTRS.has(a.name)) attrs[a.name] = a.value;
+      });
+      const svg = el.querySelector('svg');
+      const tb = el.querySelector('.ktp-obj-text, .kth1-obj-text');
+      const isMerged = el.classList.contains('ktsf-obj');
+      return {
+        id,
+        node: el,
+        parent: el.parentElement,
+        label: getObjLabel(el),
+        cls: cleanClass(el),
+        styleCss: el.style.cssText,
+        attrs,
+        svgHtml: svg ? svg.outerHTML : '',
+        svgInner: svg ? svg.innerHTML : '',
+        svgViewBox: svg ? (svg.getAttribute('viewBox') || '') : '',
+        textHtml: tb ? tb.innerHTML : null,
+        textCss: tb ? tb.style.cssText : '',
+        isMerged
+      };
+    });
+    const sig = JSON.stringify(items.map(it => [it.id, it.cls, it.styleCss, it.attrs, it.svgInner, it.svgViewBox, it.textHtml, it.textCss]));
+    return { items, sig, label: 'Edit' };
+  }
+
+  function describeDiff(prev, next) {
+    if (!prev) return 'Initial';
+    const pm = new Map(prev.items.map(i => [i.id, i]));
+    const nm = new Map(next.items.map(i => [i.id, i]));
+    for (const [id, it] of nm) if (!pm.has(id)) return 'Add ' + it.label;
+    for (const [id, it] of pm) if (!nm.has(id)) return 'Delete ' + it.label;
+    for (const [id, nit] of nm) {
+      const pit = pm.get(id);
+      if (pit.styleCss !== nit.styleCss) {
+        const g = (s, k) => (s.match(new RegExp(k + '\\s*:\\s*([^;]+)', 'i')) || [])[1] || '';
+        const mv = g(pit.styleCss, 'left') !== g(nit.styleCss, 'left') || g(pit.styleCss, 'top') !== g(nit.styleCss, 'top');
+        const rz = g(pit.styleCss, 'width') !== g(nit.styleCss, 'width') || g(pit.styleCss, 'height') !== g(nit.styleCss, 'height');
+        if (mv && !rz) return 'Move ' + nit.label;
+        if (rz) return 'Resize ' + nit.label;
+        return 'Update ' + nit.label;
+      }
+      if (pit.svgInner !== nit.svgInner || pit.svgViewBox !== nit.svgViewBox) return 'Style ' + nit.label;
+      if (pit.textHtml !== nit.textHtml || pit.textCss !== nit.textCss) return 'Edit ' + nit.label;
+    }
+    return 'Shape Change';
+  }
+
+  function commitSlide(card, explicitLabel) {
+    if (!card || isApplying) return;
+    const key = getSlideKey(card);
+    const st = getStack(key);
+    const snap = snapshotShapes(card);
+    if (!st.list.length) {
+      st.list.push(snap);
+      st.cursor = 0;
+      syncUndoButtons();
+      return;
+    }
+    const cur = st.list[st.cursor];
+    if (cur && cur.sig === snap.sig) return;
+    if (st.cursor < st.list.length - 1) st.list = st.list.slice(0, st.cursor + 1);
+    snap.label = explicitLabel || describeDiff(cur, snap);
+    st.list.push(snap);
+    st.cursor = st.list.length - 1;
+    if (st.list.length > MAX_HIST) {
+      const cut = st.list.length - MAX_HIST;
+      st.list.splice(0, cut);
+      st.cursor = Math.max(0, st.cursor - cut);
+    }
+    syncUndoButtons();
+  }
+
+  function applySnap(card, snap) {
+    if (!card || !snap) return;
+    isApplying = true;
+    try {
+      const obs = observers.get(card);
+      if (obs) obs.takeRecords();
+
+      const keepIds = new Set(snap.items.map(i => i.id));
+      getShapesOnCard(card).forEach(el => {
+        if (!keepIds.has(el.dataset.ktsfId)) el.remove();
+      });
+
+      snap.items.forEach(it => {
+        let el = nodeRegistry.get(it.id) || it.node;
+        const targetParent = (it.parent && document.body.contains(it.parent)) ? it.parent : card;
+        if (!document.body.contains(el)) {
+          targetParent.appendChild(el);
+        } else if (el.parentElement !== targetParent) {
+          targetParent.appendChild(el);
+        }
+        el.dataset.ktsfId = it.id;
+        el.style.cssText = it.styleCss;
+        const keepSel = Array.from(el.classList).filter(c => TRANSIENT_CLS.has(c));
+        el.className = [it.cls, ...keepSel].filter(Boolean).join(' ');
+
+        Array.from(el.attributes).forEach(a => {
+          if (!SKIP_ATTRS.has(a.name) && !(a.name in it.attrs)) el.removeAttribute(a.name);
+        });
+        Object.entries(it.attrs).forEach(([k, v]) => {
+          if (el.getAttribute(k) !== v) el.setAttribute(k, v);
+        });
+
+        const liveSvg = el.querySelector('svg');
+        if (liveSvg && it.svgInner !== undefined) {
+          if (it.svgViewBox) liveSvg.setAttribute('viewBox', it.svgViewBox);
+          if (liveSvg.innerHTML !== it.svgInner) liveSvg.innerHTML = it.svgInner;
+        }
+        if (it.textHtml !== null) {
+          const tb = el.querySelector('.ktp-obj-text, .kth1-obj-text');
+          if (tb) {
+            if (tb.innerHTML !== it.textHtml) tb.innerHTML = it.textHtml;
+            if (tb.style.cssText !== it.textCss) tb.style.cssText = it.textCss;
+          }
+        }
+        wireShapeObj(el);
+      });
+
+      setSelection(selectedOrder.filter(el => document.body.contains(el)));
+      if (obs) obs.takeRecords();
+    } finally {
+      setTimeout(() => {
+        const obs2 = observers.get(card);
+        if (obs2) obs2.takeRecords();
+        isApplying = false;
+        syncUndoButtons();
+      }, 65);
+    }
+  }
+
+  function scheduleCommit(card) {
+    if (isApplying || inGesture) return;
+    clearTimeout(pendingTm);
+    pendingTm = setTimeout(() => commitSlide(card), 120);
+  }
+
+  function attachObserver(card) {
+    if (!card || observers.has(card)) return;
+    const key = getSlideKey(card);
+    const st = getStack(key);
+    if (!st.list.length) {
+      const base = snapshotShapes(card);
+      st.list.push(base);
+      st.cursor = 0;
+    }
+    const obs = new MutationObserver(muts => {
+      if (isApplying) return;
+      let hit = false;
+      for (const m of muts) {
+        if (m.type === 'childList') {
+          const list = [...Array.from(m.addedNodes), ...Array.from(m.removedNodes)];
+          if (list.some(n => n.nodeType === 1 && (n.matches?.(SHAPE_SEL) || n.querySelector?.(SHAPE_SEL)))) {
+            hit = true; break;
+          }
+        } else if (m.type === 'attributes') {
+          if (m.target && m.target.closest && m.target.closest(SHAPE_SEL)) {
+            if (m.attributeName === 'class') {
+              const oc = String(m.oldValue || '').split(/\s+/).filter(c => c && !TRANSIENT_CLS.has(c)).sort().join(' ');
+              const nc = cleanClass(m.target);
+              if (oc === nc) continue;
+            }
+            if (m.attributeName === 'data-ktsf-id' || m.attributeName === 'data-ktsf-wired' || m.attributeName === 'data-ktp-wired') continue;
+            hit = true; break;
+          }
+        } else if (m.type === 'characterData') {
+          if (m.target && m.target.parentElement && m.target.parentElement.closest(SHAPE_SEL)) {
+            hit = true; break;
+          }
+        }
+      }
+      if (hit) scheduleCommit(card);
+    });
+    obs.observe(card, { subtree: true, childList: true, attributes: true, attributeOldValue: true, characterData: true });
+    observers.set(card, obs);
+  }
+
+  /* Find Top Taskbar Undo & Redo Buttons */
+  function findUndoRedo() {
+    const top = Array.from(document.querySelectorAll('button')).filter(b => {
+      if (!isVis(b)) return false;
+      const r = b.getBoundingClientRect();
+      return r.top < 105 && r.height >= 18 && r.height <= 48;
+    });
+    let undoBtn = top.find(b => /\bundo\b/i.test((b.title || '') + ' ' + (b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('onclick') || '') + ' ' + (b.id || '')));
+    let redoBtn = top.find(b => /\bredo\b/i.test((b.title || '') + ' ' + (b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('onclick') || '') + ' ' + (b.id || '')));
+    if (!undoBtn || !redoBtn) {
+      const cmd = top.find(b => /ctrl\+k/i.test(norm(b.textContent)));
+      if (cmd) {
+        const cr = cmd.getBoundingClientRect();
+        const icons = top
+          .filter(b => b !== cmd && b.querySelector('svg') && !norm(b.textContent) && b.getBoundingClientRect().right <= cr.left + 8 && b.getBoundingClientRect().width <= 54)
+          .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+        if (icons.length >= 2) {
+          if (!undoBtn) undoBtn = icons[icons.length - 2];
+          if (!redoBtn) redoBtn = icons[icons.length - 1];
+        }
+      }
+    }
+    if (undoBtn) undoBtn.setAttribute('data-ktsf-keep', '1');
+    if (redoBtn) redoBtn.setAttribute('data-ktsf-keep', '1');
+    return { undoBtn, redoBtn };
+  }
+
+  function syncUndoButtons() {
+    const { undoBtn, redoBtn } = findUndoRedo();
+    const card = getActiveCard();
+    if (!card) return;
+    const st = getStack(getSlideKey(card));
+    if (undoBtn && st.cursor > 0) {
+      undoBtn.disabled = false;
+      undoBtn.removeAttribute('disabled');
+      undoBtn.style.opacity = '1';
+      undoBtn.style.pointerEvents = 'auto';
+      undoBtn.style.cursor = 'pointer';
+    }
+    if (redoBtn && st.cursor < st.list.length - 1) {
+      redoBtn.disabled = false;
+      redoBtn.removeAttribute('disabled');
+      redoBtn.style.opacity = '1';
+      redoBtn.style.pointerEvents = 'auto';
+      redoBtn.style.cursor = 'pointer';
+    }
+  }
+
+  function doUndo() {
+    const card = getActiveCard();
+    if (!card) return false;
+    attachObserver(card);
+    if (pendingTm) { clearTimeout(pendingTm); pendingTm = null; commitSlide(card); }
+    const st = getStack(getSlideKey(card));
+    if (st.cursor <= 0) return false;
+    const undone = st.list[st.cursor];
+    st.cursor -= 1;
+    applySnap(card, st.list[st.cursor]);
+    toast('Undo: ' + (undone.label || 'Shape'));
+    return true;
+  }
+  function doRedo() {
+    const card = getActiveCard();
+    if (!card) return false;
+    attachObserver(card);
+    if (pendingTm) { clearTimeout(pendingTm); pendingTm = null; commitSlide(card); }
+    const st = getStack(getSlideKey(card));
+    if (st.cursor >= st.list.length - 1) return false;
+    st.cursor += 1;
+    const redone = st.list[st.cursor];
+    applySnap(card, redone);
+    toast('Redo: ' + (redone.label || 'Shape'));
+    return true;
+  }
+
+  /* ============================================================
+     BOOLEAN MERGE ENGINE (Union / Combine / Subtract / Intersect / Fragment)
+     ============================================================ */
+  function astFromShape(el) {
+    const x = parseFloat(el.style.left) || 0;
+    const y = parseFloat(el.style.top) || 0;
+    const w = el.offsetWidth || parseFloat(el.style.width) || 140;
+    const h = el.offsetHeight || parseFloat(el.style.height) || 110;
+    const rot = parseFloat(el.dataset.ktpRot || el.dataset.kth1Rot || '0') || 0;
+    const fx = parseFloat(el.dataset.ktpFlipX || el.dataset.kth1FlipX || '1') || 1;
+    const fy = parseFloat(el.dataset.ktpFlipY || el.dataset.kth1FlipY || '1') || 1;
+
+    // Re-merging a previously merged shape preserves its exact vector tree!
+    if (el.dataset.ktsfAst && el.dataset.ktsfBox) {
+      try {
+        const inner = JSON.parse(el.dataset.ktsfAst);
+        const bx = JSON.parse(el.dataset.ktsfBox);
+        return {
+          op: 'xform', node: inner,
+          oldX: bx.x, oldY: bx.y, oldW: bx.w, oldH: bx.h,
+          x, y, w, h, rot, fx, fy,
+          fill: el.dataset.ktsfFill || '#2563eb',
+          stroke: el.dataset.ktsfStroke || '#1e3a8a',
+          strokeW: parseFloat(el.dataset.ktsfStrokeW) || 3
+        };
+      } catch {}
+    }
+
+    const svg = el.querySelector('svg');
+    const vb = ((svg && svg.getAttribute('viewBox')) || '0 0 100 100').trim().split(/[\s,]+/).map(Number);
+    const vbx = vb[0] || 0, vby = vb[1] || 0, vbw = vb[2] || 100, vbh = vb[3] || 100;
+    let fill = '#2563eb', stroke = '#1e3a8a', strokeW = 3;
+    const shapes = [];
+    if (svg) {
+      svg.querySelectorAll('rect,ellipse,circle,polygon,polyline,path,line').forEach(sh => {
+        const f = sh.getAttribute('fill') || '';
+        const st = sh.getAttribute('stroke') || '';
+        const sw = parseFloat(sh.getAttribute('stroke-width'));
+        if (f && f !== 'none' && f !== 'transparent') fill = f;
+        if (st && st !== 'none' && st !== 'transparent') stroke = st;
+        if (!Number.isNaN(sw) && sw > 0) strokeW = Math.max(1.5, Math.min(6, sw * 0.5));
+        const attrs = {};
+        Array.from(sh.attributes).forEach(a => {
+          if (!['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'style', 'class', 'id', 'vector-effect'].includes(a.name)) {
+            attrs[a.name] = a.value;
+          }
+        });
+        shapes.push({
+          tag: sh.tagName.toLowerCase(),
+          attrs,
+          strokedOnly: (!f || f === 'none' || f === 'transparent')
+        });
+      });
+    }
+    return { op: 'prim', x, y, w, h, rot, fx, fy, vbx, vby, vbw, vbh, shapes, fill, stroke, strokeW };
+  }
+
+  function primTransform(p) {
+    const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+    return `translate(${cx},${cy}) rotate(${p.rot || 0}) scale(${p.fx || 1},${p.fy || 1}) translate(${-p.w / 2},${-p.h / 2}) scale(${p.w / (p.vbw || 100)},${p.h / (p.vbh || 100)}) translate(${-p.vbx},${-p.vby})`;
+  }
+  function xformTransform(n) {
+    const cx = n.x + n.w / 2, cy = n.y + n.h / 2;
+    return `translate(${cx},${cy}) rotate(${n.rot || 0}) scale(${n.fx || 1},${n.fy || 1}) translate(${-n.w / 2},${-n.h / 2}) scale(${n.w / Math.max(1, n.oldW)},${n.h / Math.max(1, n.oldH)}) translate(${-n.oldX},${-n.oldY})`;
+  }
+
+  /* Canvas Rasterizer for Exact Tight Bounds & Empty Detection */
+  function roundRectPath(ctx, x, y, w, h, rx, ry) {
+    rx = Math.min(w / 2, Math.max(0, rx || 0));
+    ry = Math.min(h / 2, Math.max(0, ry || rx || 0));
+    ctx.beginPath();
+    ctx.moveTo(x + rx, y);
+    ctx.lineTo(x + w - rx, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + ry);
+    ctx.lineTo(x + w, y + h - ry);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rx, y + h);
+    ctx.lineTo(x + rx, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - ry);
+    ctx.lineTo(x, y + ry);
+    ctx.quadraticCurveTo(x, y, x + rx, y);
+    ctx.closePath();
+  }
+
+  function applyCtxTf(ctx, x, y, w, h, rot, fx, fy, sx, sy, tx, ty) {
+    ctx.translate(x + w / 2, y + h / 2);
+    ctx.rotate((rot || 0) * Math.PI / 180);
+    ctx.scale(fx || 1, fy || 1);
+    ctx.translate(-w / 2, -h / 2);
+    ctx.scale(sx, sy);
+    ctx.translate(tx, ty);
+  }
+
+  function rasterizeAst(node, gx, gy, gw, gh, cw, ch) {
+    const c = document.createElement('canvas');
+    c.width = cw; c.height = ch;
+    const ctx = c.getContext('2d');
+    if (node.op === 'prim') {
+      ctx.save();
+      ctx.scale(cw / gw, ch / gh);
+      ctx.translate(-gx, -gy);
+      applyCtxTf(ctx, node.x, node.y, node.w, node.h, node.rot, node.fx, node.fy, node.w / (node.vbw || 100), node.h / (node.vbh || 100), -node.vbx, -node.vby);
+      node.shapes.forEach(sh => {
+        const a = sh.attrs;
+        ctx.fillStyle = '#000'; ctx.strokeStyle = '#000';
+        if (sh.tag === 'rect') {
+          const rx = parseFloat(a.rx) || 0, ry = parseFloat(a.ry) || rx;
+          if (rx > 0 || ry > 0) roundRectPath(ctx, +a.x || 0, +a.y || 0, +a.width || 0, +a.height || 0, rx, ry);
+          else { ctx.beginPath(); ctx.rect(+a.x || 0, +a.y || 0, +a.width || 0, +a.height || 0); }
+          if (sh.strokedOnly) { ctx.lineWidth = 6; ctx.stroke(); } else ctx.fill();
+        } else if (sh.tag === 'ellipse') {
+          ctx.beginPath(); ctx.ellipse(+a.cx || 0, +a.cy || 0, +a.rx || 0, +a.ry || 0, 0, 0, Math.PI * 2);
+          if (sh.strokedOnly) { ctx.lineWidth = 6; ctx.stroke(); } else ctx.fill();
+        } else if (sh.tag === 'circle') {
+          ctx.beginPath(); ctx.arc(+a.cx || 0, +a.cy || 0, +a.r || 0, 0, Math.PI * 2);
+          if (sh.strokedOnly) { ctx.lineWidth = 6; ctx.stroke(); } else ctx.fill();
+        } else if (sh.tag === 'polygon' || sh.tag === 'polyline') {
+          const nums = (a.points || '').match(/-?\d*\.?\d+/g);
+          if (nums && nums.length >= 4) {
+            ctx.beginPath(); ctx.moveTo(+nums[0], +nums[1]);
+            for (let i = 2; i < nums.length - 1; i += 2) ctx.lineTo(+nums[i], +nums[i + 1]);
+            if (sh.tag === 'polygon') ctx.closePath();
+            if (sh.strokedOnly || sh.tag === 'polyline') { ctx.lineWidth = 6; ctx.stroke(); } else ctx.fill();
+          }
+        } else if (sh.tag === 'path' && a.d) {
+          const p2 = new Path2D(a.d);
+          if (sh.strokedOnly) { ctx.lineWidth = 6; ctx.stroke(p2); } else ctx.fill(p2);
+        } else if (sh.tag === 'line') {
+          ctx.beginPath(); ctx.moveTo(+a.x1 || 0, +a.y1 || 0); ctx.lineTo(+a.x2 || 0, +a.y2 || 0);
+          ctx.lineWidth = 6; ctx.stroke();
+        }
+      });
+      ctx.restore();
+      return c;
+    }
+    if (node.op === 'xform') {
+      const sub = rasterizeAst(node.node, node.oldX, node.oldY, node.oldW, node.oldH, cw, ch);
+      ctx.save();
+      ctx.scale(cw / gw, ch / gh);
+      ctx.translate(-gx, -gy);
+      applyCtxTf(ctx, node.x, node.y, node.w, node.h, node.rot, node.fx, node.fy, node.w / Math.max(1, node.oldW), node.h / Math.max(1, node.oldH), -node.oldX, -node.oldY);
+      ctx.drawImage(sub, node.oldX, node.oldY, node.oldW, node.oldH);
+      ctx.restore();
+      return c;
+    }
+    const ca = rasterizeAst(node.a, gx, gy, gw, gh, cw, ch);
+    const cb = rasterizeAst(node.b, gx, gy, gw, gh, cw, ch);
+    ctx.drawImage(ca, 0, 0);
+    if (node.op === 'union') ctx.globalCompositeOperation = 'source-over';
+    else if (node.op === 'intersect') ctx.globalCompositeOperation = 'source-in';
+    else if (node.op === 'subtract') ctx.globalCompositeOperation = 'destination-out';
+    else if (node.op === 'combine') ctx.globalCompositeOperation = 'xor';
+    ctx.drawImage(cb, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    return c;
+  }
+
+  function getTightBounds(ast, searchBox, pad) {
+    const scale = 200 / Math.max(1, searchBox.w, searchBox.h);
+    const cw = Math.max(24, Math.ceil(searchBox.w * scale));
+    const ch = Math.max(24, Math.ceil(searchBox.h * scale));
+    const canvas = rasterizeAst(ast, searchBox.x, searchBox.y, searchBox.w, searchBox.h, cw, ch);
+    const data = canvas.getContext('2d').getImageData(0, 0, cw, ch).data;
+    let minX = cw, minY = ch, maxX = -1, maxY = -1, count = 0;
+    for (let y = 0; y < ch; y++) {
+      for (let x = 0; x < cw; x++) {
+        if (data[(y * cw + x) * 4 + 3] > 20) {
+          count++;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (count < 6 || maxX < minX) return null;
+    const x = Math.floor(searchBox.x + (minX / cw) * searchBox.w - pad);
+    const y = Math.floor(searchBox.y + (minY / ch) * searchBox.h - pad);
+    const r = Math.ceil(searchBox.x + ((maxX + 1) / cw) * searchBox.w + pad);
+    const b = Math.ceil(searchBox.y + ((maxY + 1) / ch) * searchBox.h + pad);
+    return { x, y, w: Math.max(12, r - x), h: Math.max(12, b - y) };
+  }
+
+  function getAstGlobalSearchBox(shapes) {
+    let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+    shapes.forEach(el => {
+      const x = parseFloat(el.style.left) || 0, y = parseFloat(el.style.top) || 0;
+      const w = el.offsetWidth || parseFloat(el.style.width) || 140;
+      const h = el.offsetHeight || parseFloat(el.style.height) || 110;
+      const diag = Math.hypot(w, h) * 0.5 + 10;
+      const cx = x + w / 2, cy = y + h / 2;
+      minX = Math.min(minX, cx - diag); minY = Math.min(minY, cy - diag);
+      maxX = Math.max(maxX, cx + diag); maxY = Math.max(maxY, cy + diag);
+    });
+    return { x: minX, y: minY, w: Math.max(20, maxX - minX), h: Math.max(20, maxY - minY) };
+  }
+
+  /* Pure Vector SVG Mask & Stroke Renderer (uses style="..." inside <mask> so Home Fill/Outline never corrupt masks!) */
+  function buildMergedSvg(ast, box, fillColor, strokeColor, strokeW) {
+    const defs = [];
+    const { x: bx, y: by, w: bw, h: bh } = box;
+    const bgRect = col => `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" style="fill:${col};stroke:none"/>`;
+
+    function primMaskHtml(p, col) {
+      const inner = p.shapes.map(sh => {
+        const at = Object.entries(sh.attrs).map(([k, v]) => `${k}="${escAttr(v)}"`).join(' ');
+        const st = sh.strokedOnly
+          ? `fill:none;stroke:${col};stroke-width:${p.strokeW || 7};stroke-linecap:round;stroke-linejoin:round`
+          : `fill:${col};stroke:none`;
+        return `<${sh.tag} ${at} style="${st}"/>`;
+      }).join('');
+      return `<g transform="${primTransform(p)}">${inner}</g>`;
+    }
+
+    function primStrokeHtml(p, sw) {
+      const inner = p.shapes.map(sh => {
+        const at = Object.entries(sh.attrs).map(([k, v]) => `${k}="${escAttr(v)}"`).join(' ');
+        return `<${sh.tag} ${at} fill="none" stroke="${strokeColor}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+      }).join('');
+      return `<g transform="${primTransform(p)}">${inner}</g>`;
+    }
+
+    function makeMask(node) {
+      const id = nextMaskId();
+      if (node.op === 'prim') {
+        defs.push(`<mask id="${id}" maskUnits="userSpaceOnUse" x="${bx}" y="${by}" width="${bw}" height="${bh}" style="mask-type:luminance">${bgRect('#000')}${primMaskHtml(node, '#fff')}</mask>`);
+        return id;
+      }
+      if (node.op === 'xform') {
+        const mid = makeMask(node.node);
+        defs.push(`<mask id="${id}" maskUnits="userSpaceOnUse" x="${bx}" y="${by}" width="${bw}" height="${bh}" style="mask-type:luminance">${bgRect('#000')}<g transform="${xformTransform(node)}"><rect x="${node.oldX}" y="${node.oldY}" width="${node.oldW}" height="${node.oldH}" style="fill:#fff;stroke:none" mask="url(#${mid})"/></g></mask>`);
+        return id;
+      }
+      const ma = makeMask(node.a);
+      const mb = makeMask(node.b);
+      if (node.op === 'union') {
+        defs.push(`<mask id="${id}" maskUnits="userSpaceOnUse" x="${bx}" y="${by}" width="${bw}" height="${bh}" style="mask-type:luminance">${bgRect('#000')}<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" style="fill:#fff;stroke:none" mask="url(#${ma})"/><rect x="${bx}" y="${by}" width="${bw}" height="${bh}" style="fill:#fff;stroke:none" mask="url(#${mb})"/></mask>`);
+      } else if (node.op === 'intersect') {
+        defs.push(`<mask id="${id}" maskUnits="userSpaceOnUse" x="${bx}" y="${by}" width="${bw}" height="${bh}" style="mask-type:luminance">${bgRect('#000')}<g mask="url(#${ma})"><rect x="${bx}" y="${by}" width="${bw}" height="${bh}" style="fill:#fff;stroke:none" mask="url(#${mb})"/></g></mask>`);
+      } else if (node.op === 'subtract') {
+        defs.push(`<mask id="${id}" maskUnits="userSpaceOnUse" x="${bx}" y="${by}" width="${bw}" height="${bh}" style="mask-type:luminance">${bgRect('#000')}<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" style="fill:#fff;stroke:none" mask="url(#${ma})"/><rect x="${bx}" y="${by}" width="${bw}" height="${bh}" style="fill:#000;stroke:none" mask="url(#${mb})"/></mask>`);
+      } else if (node.op === 'combine') {
+        defs.push(`<mask id="${id}" maskUnits="userSpaceOnUse" x="${bx}" y="${by}" width="${bw}" height="${bh}" style="mask-type:luminance">${bgRect('#000')}<g mask="url(#${ma})"><rect x="${bx}" y="${by}" width="${bw}" height="${bh}" style="fill:#fff;stroke:none"/><rect x="${bx}" y="${by}" width="${bw}" height="${bh}" style="fill:#000;stroke:none" mask="url(#${mb})"/></g><g mask="url(#${mb})"><rect x="${bx}" y="${by}" width="${bw}" height="${bh}" style="fill:#fff;stroke:none"/><rect x="${bx}" y="${by}" width="${bw}" height="${bh}" style="fill:#000;stroke:none" mask="url(#${ma})"/></g></mask>`);
+      }
+      return id;
+    }
+
+    function makeNotMask(maskId) {
+      const id = nextMaskId();
+      defs.push(`<mask id="${id}" maskUnits="userSpaceOnUse" x="${bx}" y="${by}" width="${bw}" height="${bh}" style="mask-type:luminance">${bgRect('#fff')}<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" style="fill:#000;stroke:none" mask="url(#${maskId})"/></mask>`);
+      return id;
+    }
+
+    function renderStroke(node, sw) {
+      if (node.op === 'prim') return primStrokeHtml(node, sw);
+      if (node.op === 'xform') return `<g transform="${xformTransform(node)}">${renderStroke(node.node, sw)}</g>`;
+      const ma = makeMask(node.a);
+      const mb = makeMask(node.b);
+      if (node.op === 'union') {
+        const na = makeNotMask(ma), nb = makeNotMask(mb);
+        return `<g mask="url(#${nb})">${renderStroke(node.a, sw)}</g><g mask="url(#${na})">${renderStroke(node.b, sw)}</g>`;
+      }
+      if (node.op === 'subtract') {
+        const nb = makeNotMask(mb);
+        return `<g mask="url(#${nb})">${renderStroke(node.a, sw)}</g><g mask="url(#${ma})">${renderStroke(node.b, sw)}</g>`;
+      }
+      if (node.op === 'intersect') {
+        return `<g mask="url(#${mb})">${renderStroke(node.a, sw)}</g><g mask="url(#${ma})">${renderStroke(node.b, sw)}</g>`;
+      }
+      return renderStroke(node.a, sw) + renderStroke(node.b, sw);
+    }
+
+    const rootMask = makeMask(ast);
+    const fillLayer = `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="${fillColor}" stroke="none" mask="url(#${rootMask})"/>`;
+    const isUnionTop = ast.op === 'union';
+    const strokeLayer = renderStroke(ast, isUnionTop ? (strokeW * 1.9) : strokeW);
+    const body = isUnionTop ? (strokeLayer + fillLayer) : (fillLayer + strokeLayer);
+    return `<svg viewBox="${bx} ${by} ${bw} ${bh}" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg"><defs>${defs.join('')}</defs>${body}</svg>`;
+  }
+
+  function spawnMergedShape(card, ast, box, baseStyle, label) {
+    const el = document.createElement('div');
+    el.className = 'ktsf-obj ktp-obj';
+    el.id = 'ktsf_' + Math.random().toString(36).slice(2, 8);
+    el.dataset.ktpType = 'merged';
+    el.dataset.ktpName = label;
+    el.dataset.ktpRot = '0';
+    el.dataset.ktpFlipX = '1';
+    el.dataset.ktpFlipY = '1';
+    el.dataset.ktsfAst = JSON.stringify(ast);
+    el.dataset.ktsfBox = JSON.stringify(box);
+    el.dataset.ktsfFill = baseStyle.fill;
+    el.dataset.ktsfStroke = baseStyle.stroke;
+    el.dataset.ktsfStrokeW = String(baseStyle.strokeW);
+    el.style.left = box.x + 'px';
+    el.style.top = box.y + 'px';
+    el.style.width = box.w + 'px';
+    el.style.height = box.h + 'px';
+    el.innerHTML = `<div class="ktp-obj-tools"><button type="button" data-ktp-dup title="Duplicate">+</button><button type="button" data-ktp-del title="Delete">X</button></div>${buildMergedSvg(ast, box, baseStyle.fill, baseStyle.stroke, baseStyle.strokeW)}<div class="ktp-rz"></div>`;
+    card.appendChild(el);
+    ensureId(el);
+    wireShapeObj(el);
+    return el;
+  }
+
+  function runMergeOp(op) {
+    const card = getActiveCard();
+    if (!card) return false;
+    const allShapes = getShapesOnCard(card);
+    if (!allShapes.length) return false; // Let Kaakitham handle native shapes!
+
+    let targets = getSelectedShapesOnCard(card);
+    if (targets.length < 2 && preservedSelection.length >= 2) {
+      targets = preservedSelection.filter(el => allShapes.includes(el));
+    }
+    if (targets.length < 2 && allShapes.length === 2) {
+      // Convenience for the common 2-shape case (e.g. Rectangle + Oval right on the slide)
+      targets = [...allShapes];
+    }
+    if (targets.length < 2) {
+      toast('Select 2+ shapes (Shift+Click or Select All Shapes) first.');
+      return true;
+    }
+
+    // Flush baseline snapshot BEFORE mutating DOM
+    attachObserver(card);
+    commitSlide(card);
+
+    const asts = targets.map(astFromShape);
+    const baseStyle = {
+      fill: asts[0].fill || '#2563eb',
+      stroke: asts[0].stroke || '#1e3a8a',
+      strokeW: Math.max(2, Math.min(5, asts[0].strokeW || 3))
+    };
+    const searchBox = getAstGlobalSearchBox(targets);
+    const pad = Math.ceil(baseStyle.strokeW) + 2;
+
+    if (op === 'fragment') {
+      let pieces = [asts[0]];
+      for (let i = 1; i < asts.length; i++) {
+        const nextAst = asts[i];
+        const newPieces = [];
+        let unionSoFar = pieces[0];
+        for (let k = 1; k < pieces.length; k++) unionSoFar = { op: 'union', a: unionSoFar, b: pieces[k] };
+        pieces.forEach(p => {
+          newPieces.push({ op: 'subtract', a: p, b: nextAst });
+          newPieces.push({ op: 'intersect', a: p, b: nextAst });
+        });
+        newPieces.push({ op: 'subtract', a: nextAst, b: unionSoFar });
+        pieces = newPieces.filter(pc => getTightBounds(pc, searchBox, pad) !== null).slice(0, 16);
+      }
+      if (!pieces.length) { toast('Nothing to fragment.'); return true; }
+      targets.forEach(el => el.remove());
+      const created = pieces.map((pc, idx) => {
+        const bx = getTightBounds(pc, searchBox, pad);
+        return spawnMergedShape(card, pc, bx, baseStyle, 'Fragment ' + (idx + 1));
+      });
+      setSelection(created);
+      commitSlide(card, `Fragment (${created.length} pieces)`);
+      toast(`Fragmented into ${created.length} shape(s) — drag them apart!`);
+      return true;
+    }
+
+    const combined = asts.slice(1).reduce((acc, cur) => ({ op, a: acc, b: cur }), asts[0]);
+    const tightBox = getTightBounds(combined, searchBox, pad);
+    if (!tightBox) {
+      toast(op === 'intersect' ? 'Shapes do not overlap — nothing to intersect.' : 'Resulting shape is empty.');
+      return true;
+    }
+    const label = op.charAt(0).toUpperCase() + op.slice(1);
+    targets.forEach(el => el.remove());
+    const out = spawnMergedShape(card, combined, tightBox, baseStyle, label);
+    setSelection([out]);
+    commitSlide(card, label + ' Shapes');
+    toast(`${label} complete`);
+    return true;
+  }
+
+  /* ============================================================
+     EVENT INTERCEPTORS (Capture Phase)
+     ============================================================ */
+  function isShapesPanelBtn(b) {
+    if (!b) return false;
+    const t = norm(b.textContent).toLowerCase();
+    return t === 'select all shapes' || !!MERGE_OPS[t];
+  }
+
+  document.addEventListener('mousedown', e => {
+    const b = e.target.closest('button');
+    const { undoBtn, redoBtn } = findUndoRedo();
+    if (b && (b === undoBtn || b === redoBtn || isShapesPanelBtn(b))) {
+      preservedSelection = [...selectedOrder];
+      b.setAttribute('data-ktsf-keep', '1');
+      return;
+    }
+    // Track drag/move/resize start on any ribbon shape
+    const sh = e.target.closest(SHAPE_SEL);
+    if (sh) {
+      const card = sh.closest('.page-card, .slide-card, .slide-canvas, .page-wrapper, .page') || sh.parentElement;
+      if (card) attachObserver(card);
+      inGesture = true;
+      gestureCard = card;
+      if (e.shiftKey) {
+        if (!selectedOrder.includes(sh)) setSelection([...selectedOrder, sh]);
+      } else {
+        setSelection([sh]);
+      }
+      return;
+    }
+    if (!e.target.closest('#ktp-bar, #ktp-menu, #ktp-modal, .ktp-panel')) {
+      setSelection([]);
+    }
+  }, true);
+
+  window.addEventListener('mouseup', () => {
+    if (!inGesture) return;
+    inGesture = false;
+    const c = gestureCard;
+    gestureCard = null;
+    if (c && document.body.contains(c)) {
+      setTimeout(() => commitSlide(c), 40);
+    }
+  }, true);
+
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const { undoBtn, redoBtn } = findUndoRedo();
+
+    if (b === undoBtn) {
+      if (doUndo()) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); }
+      return;
+    }
+    if (b === redoBtn) {
+      if (doRedo()) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); }
+      return;
+    }
+
+    const txt = norm(b.textContent).toLowerCase();
+    if (txt === 'select all shapes') {
+      const card = getActiveCard();
+      const all = getShapesOnCard(card);
+      if (all.length) {
+        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+        setSelection(all);
+        toast(`Selected ${all.length} shape(s)`);
+      }
+      return;
+    }
+    if (MERGE_OPS[txt]) {
+      if (runMergeOp(MERGE_OPS[txt])) {
+        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      }
+    }
+  }, true);
+
+  document.addEventListener('keydown', e => {
+    const ae = document.activeElement;
+    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.closest('#ktai-drawer, #ktd-pane, #ktt-morph-modal'))) return;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === 'z' && !e.shiftKey) {
+        if (doUndo()) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); }
+      } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
+        if (doRedo()) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); }
+      }
+    }
+  }, true);
+
+  function scan() {
+    document.querySelectorAll('.page-editable').forEach(ed => {
+      const card = ed.closest('.page-card, .slide-card, .slide-canvas, .page-wrapper, .page') || ed.parentElement;
+      if (card) attachObserver(card);
+    });
+    document.querySelectorAll(SHAPE_SEL).forEach(el => {
+      ensureId(el);
+      wireShapeObj(el);
+    });
+    syncUndoButtons();
+  }
+
+  window.__ktsfStatus = () => {
+    const { undoBtn, redoBtn } = findUndoRedo();
+    const card = getActiveCard();
+    const key = card ? getSlideKey(card) : null;
+    const st = key ? stacks.get(key) : null;
+    return {
+      foundUndoBtn: !!undoBtn,
+      foundRedoBtn: !!redoBtn,
+      shapesOnSlide: getShapesOnCard(card).length,
+      selectedCount: selectedOrder.length,
+      historyLen: st ? st.list.length : 0,
+      cursor: st ? st.cursor : -1,
+      recentLabels: st ? st.list.slice(-6).map(x => x.label) : []
+    };
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan);
+  else scan();
+  setInterval(scan, 650);
+})();
+</script>
+<!-- KT-SHAPE-FIX-END -->
 </body>
 </html>
