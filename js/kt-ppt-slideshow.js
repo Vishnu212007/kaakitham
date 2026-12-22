@@ -2,7 +2,7 @@
   if (window.__ktsLoaded) return;
   window.__ktsLoaded = true;
 
-  const PPT_TABS = ['Home','Insert','Design','Transitions','Animations','Slide Show'];
+  const PPT_TABS = ['Home','Insert','Design','Transitions','Animations','Slide Show','Record','Review','View'];
   const STORE_KEY = 'kaakitham_ppt_slideshow_v1';
   const TR_KEY    = 'kaakitham_ppt_transitions_v1';
 
