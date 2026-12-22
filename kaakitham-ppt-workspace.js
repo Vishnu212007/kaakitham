@@ -2941,12 +2941,16 @@
     global.__kktEasySelectInstalled = true;
 
     // Auto-decorate every shape added to any slide
-    const mo = new MutationObserver(() => {
-      const root = document.getElementById("kkt-ppt-root");
-      if (!root) return;
-      root.querySelectorAll(".kkt-ppt-obj:not([data-kkt-decorated='1'])").forEach(decorateShapeObj);
-    });
-    mo.observe(document.documentElement, { childList: true, subtree: true });
+    let _decTm = null;
+      const mo = new MutationObserver(() => {
+        const root = document.getElementById("kkt-ppt-root");
+        if (!root) return;
+        clearTimeout(_decTm);
+        _decTm = setTimeout(() => {
+          root.querySelectorAll(".kkt-ppt-obj:not([data-kkt-decorated='1'])").forEach(decorateShapeObj);
+        }, 120);
+      });
+      mo.observe(document.body || document.documentElement, { childList: true, subtree: true });
 
     // Capture-phase Ctrl/Cmd+Click multi-select support
     document.addEventListener("mousedown", (ev) => {
@@ -3206,13 +3210,21 @@
   function installFloatBarSync() {
     if (global.__kktFloatBarSyncInstalled) return;
     global.__kktFloatBarSyncInstalled = true;
-    const mo = new MutationObserver(() => requestAnimationFrame(positionFloatBar));
-    mo.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["class", "style"],
-      childList: true,
-      subtree: true
-    });
+    let _fbRaf = 0;
+      const scheduleFloatBar = () => {
+        if (_fbRaf) return;
+        _fbRaf = requestAnimationFrame(() => {
+          _fbRaf = 0;
+          positionFloatBar();
+        });
+      };
+      const mo = new MutationObserver(scheduleFloatBar);
+      mo.observe(document.body || document.documentElement, {
+        attributes: true,
+        attributeFilter: ["class", "style"],
+        childList: true,
+        subtree: true
+      });
     window.addEventListener("mouseup", () => setTimeout(positionFloatBar, 10));
     window.addEventListener("scroll", () => requestAnimationFrame(positionFloatBar), true);
     window.addEventListener("resize", () => requestAnimationFrame(positionFloatBar));
@@ -3445,8 +3457,12 @@
       makeExistingImagesEditableClean();
       wireCleanImageButtons();
     };
-    const mo = new MutationObserver(() => requestAnimationFrame(sweep));
-    mo.observe(document.documentElement, { childList: true, subtree: true });
+    let _swpTm = null;
+      const mo = new MutationObserver(() => {
+        clearTimeout(_swpTm);
+        _swpTm = setTimeout(() => requestAnimationFrame(sweep), 180);
+      });
+      mo.observe(document.body || document.documentElement, { childList: true, subtree: true });
     setTimeout(sweep, 200);
   }
   setTimeout(installV102CleanImageSuite, 250);
@@ -3641,7 +3657,10 @@
       });
     };
     markAll();
-    setInterval(markAll, 2000);
+    let _maTm = null;
+      const scheduleMarkAll = () => { clearTimeout(_maTm); _maTm = setTimeout(markAll, 200); };
+      document.addEventListener("kaakitham:tabchange", scheduleMarkAll);
+      document.addEventListener("pointerup", scheduleMarkAll, true);
 
     document.addEventListener("pointerdown", (ev) => {
       if (ev.button !== 0) return;
@@ -3776,7 +3795,10 @@
       });
     };
     markShapes();
-    setInterval(markShapes, 2000);
+    let _msTm = null;
+      const scheduleMarkShapes = () => { clearTimeout(_msTm); _msTm = setTimeout(markShapes, 200); };
+      document.addEventListener("kaakitham:tabchange", scheduleMarkShapes);
+      document.addEventListener("pointerup", scheduleMarkShapes, true);
 
     // Click to select + smooth GPU drag for blue shapes & images
     document.addEventListener("pointerdown", (ev) => {
