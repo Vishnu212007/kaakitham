@@ -76,6 +76,10 @@
     return ed ? (ed.closest('.page-card,.slide-card,.slide-canvas,.page-wrapper,.page') || ed.parentElement) : null;
   }
 
+  function getSlideKey(card) {
+    if (!card) return 'sl_0';
+    return getSlideKey(card);
+  }
   function getSlideIndex(card = getActiveCard()) {
     const eds = Array.from(document.querySelectorAll('.page-editable'));
     const ed = card ? card.querySelector('.page-editable') : null;
@@ -111,7 +115,7 @@
 
   function pushUndo(card) {
     if (!card || isApplying) return;
-    const key = 'sl_' + getSlideIndex(card);
+    const key = getSlideKey(card);
     if (!state.undoStacks.has(key)) state.undoStacks.set(key, { list: [], idx: -1 });
     const st = state.undoStacks.get(key);
     const snap = captureCardSnapshot(card);
@@ -160,7 +164,7 @@
 
   function undo() {
     const card = getActiveCard();
-    const st = state.undoStacks.get('sl_' + getSlideIndex(card));
+    const st = state.undoStacks.get(getSlideKey(card));
     if (!card || !st || st.idx <= 0) return false;
     st.idx -= 1;
     applySnapshot(card, st.list[st.idx]);
@@ -170,7 +174,7 @@
 
   function redo() {
     const card = getActiveCard();
-    const st = state.undoStacks.get('sl_' + getSlideIndex(card));
+    const st = state.undoStacks.get(getSlideKey(card));
     if (!card || !st || st.idx >= st.list.length - 1) return false;
     st.idx += 1;
     applySnapshot(card, st.list[st.idx]);
@@ -392,7 +396,7 @@
 
   window.__ktCoreAudit = () => {
     const card = getActiveCard();
-    const st = state.undoStacks.get('sl_' + getSlideIndex(card));
+    const st = state.undoStacks.get(getSlideKey(card));
     return {
       version: 3,
       hasJSZip: !!window.JSZip,
