@@ -838,9 +838,9 @@
 
       if (!hasHOff && !hasVOff && (hAlign === "left" || hAlign === "right") && hasWrap) {
         const marginCss = hAlign === "left"
-          ? `margin-right:${Math.max(8, distR).toFixed(1)}px;`
-          : `margin-left:${Math.max(8, distL).toFixed(1)}px;`;
-        return { html: buildImgMarkup(`float:${hAlign};${marginCss}`), wPt: 0 };
+          ? `margin-right:${Math.max(10, distR).toFixed(1)}px;margin-bottom:6px;`
+          : `margin-left:${Math.max(10, distL).toFixed(1)}px;margin-bottom:6px;`;
+        return { html: buildImgMarkup(`float:${hAlign};${marginCss}shape-outside:margin-box;`), wPt: 0 };
       }
       return {
         html: "",
@@ -900,8 +900,10 @@
     const ml = pPr.indLeftPt || 0;
     const mr = pPr.indRightPt || 0;
     let indentPt = 0;
-    if (pPr.firstLinePt) indentPt = pPr.firstLinePt;
-    else if (pPr.hangingPt) indentPt = -pPr.hangingPt;
+    if (align !== "center") {
+      if (pPr.firstLinePt) indentPt = pPr.firstLinePt;
+      else if (pPr.hangingPt) indentPt = -pPr.hangingPt;
+    }
 
     let lh = "1.15";
     if (pPr.lineVal !== undefined) {

@@ -510,3 +510,38 @@
     display: none !important;
   }
 }
+
+
+/* Keep multi-line header text aligned beside a floated logo (never wrapping underneath) */
+.kkt-docx-p:has(> img[style*="float:left"]),
+.kkt-docx-p:has(> span > img[style*="float:left"]) {
+  display: flow-root;
+  clear: both;
+}
+
+.kkt-docx-p > img[style*="float:left"],
+.kkt-docx-p > img[style*="float:right"] {
+  max-width: 42%;
+  height: auto;
+}
+
+.kkt-docx-p[style*="text-align:center"] {
+  text-indent: 0 !important;
+}
+
+.kkt-docx-tbl td {
+  vertical-align: middle;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+/* Mobile-safe fit inside narrow viewports */
+@media (max-width: 1100px) {
+  #kkt-ws-root.kkt-ws-docked {
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100vw !important;
+    max-width: 100vw !important;
+  }
+}
