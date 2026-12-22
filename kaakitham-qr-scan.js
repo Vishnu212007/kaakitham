@@ -9,7 +9,8 @@
 
   const $ = id => document.getElementById(id);
   const JSQR_CDN = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js';
-  const QRCODE_CDN = 'https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js';
+  const QRCODE_LOCAL = './vendor-qrcode.min.js';
+  const QRCODE_CDN = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';
   const FILE_EXT_RE = /\.(docx?|pdf|pptx?|zip|png|jpe?g|webp|txt|md)(?:$|[?#])/i;
 
   let modal = null;
@@ -122,9 +123,49 @@
   }
 
   function ensureQrCodeLib() {
-    if (window.QRCode) return Promise.resolve(window.QRCode);
-    if (!qrcodePromise) qrcodePromise = loadScriptOnce(QRCODE_CDN, 'QRCode').catch(err => { qrcodePromise = null; throw err; });
+    if (typeof window.qrcode === 'function') return Promise.resolve(window.qrcode);
+    if (!qrcodePromise) {
+      qrcodePromise = loadScriptOnce(QRCODE_LOCAL, 'qrcode')
+        .catch(() => loadScriptOnce(QRCODE_CDN, 'qrcode'))
+        .catch(err => { qrcodePromise = null; throw err; });
+    }
     return qrcodePromise;
+  }
+
+  function drawQrToCanvas(qrcodeFn, canvas, text, size) {
+    const px = size || 200;
+    const payload = String(text || '');
+    let qr = null;
+    try {
+      qr = qrcodeFn(0, 'M');
+      qr.addData(payload);
+      qr.make();
+    } catch (_) {
+      qr = qrcodeFn(0, 'L');
+      qr.addData(payload);
+      qr.make();
+    }
+    const count = qr.getModuleCount();
+    const quiet = 2;
+    const total = count + quiet * 2;
+    const scale = Math.max(1, Math.floor(px / total));
+    const drawSize = total * scale;
+    canvas.width = drawSize;
+    canvas.height = drawSize;
+    canvas.style.width = px + 'px';
+    canvas.style.height = px + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, drawSize, drawSize);
+    ctx.fillStyle = '#0f172a';
+    for (let r = 0; r < count; r++) {
+      for (let c = 0; c < count; c++) {
+        if (qr.isDark(r, c)) {
+          ctx.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale);
+        }
+      }
+    }
+    return true;
   }
 
   async function getDetector() {
@@ -543,21 +584,52 @@
     if (typeOut) typeOut.textContent = `${typeVal.toUpperCase()} QR`;
     if (urlOut) urlOut.textContent = `${built.note} (${built.url.length} chars)`;
     try {
-      const QRCode = await ensureQrCodeLib();
-      await QRCode.toCanvas(canvas, built.url, { width: 200, margin: 1, errorCorrectionLevel: 'M' });
+      const qrcodeFn = await ensureQrCodeLib();
+      drawQrToCanvas(qrcodeFn, canvas, built.url, 200);
+      canvas.dataset.qrReady = '1';
     } catch (err) {
+      canvas.dataset.qrReady = '0';
       if (urlOut) urlOut.textContent = err && err.message ? err.message : 'Could not render QR canvas.';
     }
   }
 
+  function wrapCanvasText(ctx, text, maxWidth, maxLines) {
+    const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return ['Kaakitham'];
+    const lines = [];
+    let line = words[0];
+    for (let i = 1; i < words.length; i++) {
+      const test = line + ' ' + words[i];
+      if (ctx.measureText(test).width <= maxWidth) {
+        line = test;
+      } else {
+        lines.push(line);
+        line = words[i];
+        if (lines.length === maxLines - 1) {
+          const rest = words.slice(i).join(' ');
+          let clipped = rest;
+          while (clipped.length > 3 && ctx.measureText(clipped + '…').width > maxWidth) {
+            clipped = clipped.slice(0, -1);
+          }
+          line = clipped === rest ? rest : clipped + '…';
+          break;
+        }
+      }
+    }
+    lines.push(line);
+    return lines;
+  }
+
   function downloadQrPosterPng() {
     const qrCanvas = $('ktQrGenCanvas');
-    if (!qrCanvas) return;
+    if (!qrCanvas || qrCanvas.dataset.qrReady !== '1') {
+      return notify('QR code is not ready yet — wait a moment and try again');
+    }
     const titleVal = (($('ktQrGenTitle') && $('ktQrGenTitle').value) || 'Kaakitham').trim();
     const typeVal = (($('ktQrGenType') && $('ktQrGenType').value) || 'word').toUpperCase();
     const out = document.createElement('canvas');
     out.width = 680;
-    out.height = 860;
+    out.height = 880;
     const ctx = out.getContext('2d');
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, out.width, out.height);
@@ -573,14 +645,17 @@
     ctx.strokeStyle = '#e2e8f0';
     ctx.lineWidth = 4;
     ctx.strokeRect(110, 175, 460, 460);
+    ctx.imageSmoothingEnabled = false;
     ctx.drawImage(qrCanvas, 125, 190, 430, 430);
+    ctx.imageSmoothingEnabled = true;
     ctx.fillStyle = '#0f172a';
-    ctx.font = '800 40px system-ui, sans-serif';
+    ctx.font = '800 34px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(titleVal.slice(0, 28), out.width / 2, 712);
+    const titleLines = wrapCanvasText(ctx, titleVal, 600, 2);
+    titleLines.forEach((ln, idx) => ctx.fillText(ln, out.width / 2, 702 + idx * 42));
     ctx.fillStyle = '#475569';
     ctx.font = '600 22px system-ui, sans-serif';
-    ctx.fillText('Scan with Kaakitham or any camera QR scanner', out.width / 2, 770);
+    ctx.fillText('Scan with Kaakitham or any camera QR scanner', out.width / 2, titleLines.length > 1 ? 806 : 768);
     const a = document.createElement('a');
     a.download = `kaakitham-qr-${titleVal.toLowerCase().replace(/\W+/g, '-') || 'doc'}.png`;
     a.href = out.toDataURL('image/png');
