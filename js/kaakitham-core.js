@@ -342,68 +342,59 @@
   async function resolveOrderedSlidePaths(zip) {
     const presFile = zip.file('ppt/presentation.xml');
     const relsFile = zip.file('ppt/_rels/presentation.xml.rels');
-    if (presFile && relsFile) {
-      try {
-        const presXml = await presFile.async('string');
-        const relsXml = await relsFile.async('string');
-        const relMap = new Map();
-        const ordered = [];
-
-        if (typeof DOMParser === 'function') {
-          const dp = new DOMParser();
-          const relsDoc = dp.parseFromString(relsXml, 'application/xml');
-          const presDoc = dp.parseFromString(presXml, 'application/xml');
-          const hasErr = (d) => !d || d.getElementsByTagName('parsererror').length > 0;
-          if (!hasErr(relsDoc) && !hasErr(presDoc)) {
-            const REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
-            const P_NS = 'http://schemas.openxmlformats.org/presentationml/2006/main';
-            const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-            const relEls = relsDoc.getElementsByTagNameNS(REL_NS, 'Relationship');
-            const relList = relEls.length ? relEls : relsDoc.getElementsByTagName('Relationship');
-            for (const el of Array.from(relList)) {
-              const id = el.getAttribute('Id');
-              const target = el.getAttribute('Target');
-              const type = el.getAttribute('Type') || '';
-              if (id && target && (!type || /\/slide$/i.test(type))) {
-                relMap.set(id, normalizeRelTarget(target));
-              }
-            }
-            const sldEls = presDoc.getElementsByTagNameNS(P_NS, 'sldId');
-            const sldList = sldEls.length ? sldEls : presDoc.getElementsByTagName('p:sldId');
-            for (const el of Array.from(sldList)) {
-              const rid = el.getAttributeNS(R_NS, 'id') || el.getAttribute('r:id');
-              const path = rid ? relMap.get(rid) : '';
-              if (path && zip.file(path)) ordered.push(path);
-            }
-            if (ordered.length) return ordered;
-          }
-        }
-
-        // Fallback regex parser (for non-DOMParser or partial XML fragments)
-        relMap.clear();
-        const tagRe = /<Relationship\b([^>]*?)\/?>/gi;
-        let tm;
-        while ((tm = tagRe.exec(relsXml)) !== null) {
-          const attrs = tm[1];
-          const idM = attrs.match(/\bId="([^"]+)"/i);
-          const tgtM = attrs.match(/\bTarget="([^"]+)"/i);
-          const typeM = attrs.match(/\bType="([^"]+)"/i);
-          if (idM && tgtM && (!typeM || /\/slide$/i.test(typeM[1]))) {
-            relMap.set(idM[1], normalizeRelTarget(tgtM[1]));
-          }
-        }
-        const sldRe = /<p:sldId\b[^>]*\br:id="([^"]+)"/gi;
-        let sm;
-        while ((sm = sldRe.exec(presXml)) !== null) {
-          const path = relMap.get(sm[1]);
-          if (path && zip.file(path)) ordered.push(path);
-        }
-        if (ordered.length) return ordered;
-      } catch {}
+    if (!presFile || !relsFile) {
+      throw new Error('Invalid PPTX package: missing ppt/presentation.xml or ppt/_rels/presentation.xml.rels');
     }
-    return Object.keys(zip.files)
-      .filter(p => /^ppt\/slides\/slide\d+\.xml$/i.test(p))
-      .sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
+
+    const presXml = await presFile.async('string');
+    const relsXml = await relsFile.async('string');
+    const relMap = new Map();
+    const ordered = [];
+    const REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
+    const P_NS = 'http://schemas.openxmlformats.org/presentationml/2006/main';
+    const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+
+    if (typeof DOMParser !== 'function') {
+      throw new Error('DOMParser is required for namespace-aware PPTX slide order resolution');
+    }
+
+    const dp = new DOMParser();
+    const relsDoc = dp.parseFromString(relsXml, 'application/xml');
+    const presDoc = dp.parseFromString(presXml, 'application/xml');
+    const hasErr = (d) => !d || d.getElementsByTagName('parsererror').length > 0;
+    if (hasErr(relsDoc) || hasErr(presDoc)) {
+      throw new Error('Malformed XML in ppt/presentation.xml or ppt/_rels/presentation.xml.rels');
+    }
+
+    const relEls = relsDoc.getElementsByTagNameNS(REL_NS, 'Relationship');
+    const relList = relEls.length ? relEls : relsDoc.getElementsByTagName('Relationship');
+    for (const el of Array.from(relList)) {
+      const mode = String(el.getAttribute('TargetMode') || '').trim();
+      if (/^external$/i.test(mode)) continue; // Ignore external relationships
+      const id = el.getAttribute('Id');
+      const target = el.getAttribute('Target');
+      const type = String(el.getAttribute('Type') || '').trim();
+      if (id && target && (!type || /\/slide$/i.test(type))) {
+        const resolved = normalizeRelTarget(target);
+        if (resolved) relMap.set(id, resolved);
+      }
+    }
+
+    const sldEls = presDoc.getElementsByTagNameNS(P_NS, 'sldId');
+    const sldList = sldEls.length ? sldEls : presDoc.getElementsByTagName('p:sldId');
+    if (!sldList.length) {
+      throw new Error('Invalid PPTX presentation.xml: no <p:sldId> entries found');
+    }
+
+    for (const el of Array.from(sldList)) {
+      const rid = el.getAttributeNS(R_NS, 'id') || el.getAttribute('r:id');
+      if (!rid) throw new Error('Invalid PPTX presentation.xml: <p:sldId> missing r:id');
+      const path = relMap.get(rid);
+      if (!path) throw new Error(`Invalid PPTX relationship: slide r:id="${rid}" not found or external/non-slide`);
+      if (!zip.file(path)) throw new Error(`Invalid PPTX package: missing slide file "${path}" for r:id="${rid}"`);
+      ordered.push(path);
+    }
+    return ordered;
   }
 
   async function finalizePptxBlob(blob) {
@@ -485,8 +476,33 @@
     assert('Secrets stay out of localStorage by default', !localStorage.getItem(SECRET_KEY) && loadSecrets().testKey === 'abc');
     clearSecrets();
 
-    // Test Undo/Redo on temporary shape without leaving junk behind
+    // Test Undo/Redo on temporary shape without leaving junk behind (plus nodeCache preservation)
     if (card) {
+      // Stable slide ID & clone deduplication (run before undo() sets rAF isApplying flag)
+      const origSlideId = getStableSlideId(card);
+      const clone = card.cloneNode(true);
+      clone.style.display = 'none';
+      const cloneSlideId = getStableSlideId(clone);
+      assert('Stable slide IDs unique on duplicate', !!(origSlideId && cloneSlideId && origSlideId !== cloneSlideId));
+
+      // Undo/Redo history isolated by stable ID after reordering & deletion
+      const parent = card.parentElement;
+      if (parent) {
+        const marker = document.createElement('div');
+        marker.style.display = 'none';
+        parent.insertBefore(marker, card);
+        const idAfterReorder = getStableSlideId(card);
+        parent.appendChild(clone);
+        const cloneKey = getStableSlideId(clone);
+        pushUndo(clone);
+        const hasCloneHistory = state.undoStacks.has(cloneKey);
+        clone.remove();
+        assert('Undo/Redo keys survive reorder & duplicate/delete', idAfterReorder === origSlideId && hasCloneHistory,
+          `idMatch=${idAfterReorder === origSlideId} hasCloneHistory=${hasCloneHistory}`);
+        state.undoStacks.delete(cloneKey);
+        marker.remove();
+      }
+
       pushUndo(card);
       const tmp = document.createElement('div');
       tmp.className = 'kt-shape';
@@ -497,13 +513,66 @@
       const okUndo = undo();
       const removedAfterUndo = !document.body.contains(tmp) && (!tmpId || !card.querySelector(`[data-kt-id="${tmpId}"]`));
       const okRedo = redo();
-      const restoredAfterRedo = !!(tmpId && card.querySelector(`[data-kt-id="${tmpId}"]`));
+      const sameNode = document.body.contains(tmp);
+      const restoredAfterRedo = !!(tmpId && card.querySelector(`[data-kt-id="${tmpId}"]`)) && sameNode;
       const okClean = undo(); // clean up
-      assert('Shape Undo/Redo round-trip', okUndo && removedAfterUndo && okRedo && restoredAfterRedo && okClean,
-        `undo=${okUndo} removed=${removedAfterUndo} redo=${okRedo} restored=${restoredAfterRedo}`);
+      assert('Shape Undo/Redo round-trip (nodeCache preserved)', okUndo && removedAfterUndo && okRedo && restoredAfterRedo && okClean,
+        `undo=${okUndo} removed=${removedAfterUndo} redo=${okRedo} restored=${restoredAfterRedo} sameNode=${sameNode}`);
     }
 
     assert('Scoped observers active (no docElement storm)', observedCount >= (card ? 1 : 0), `observers=${observedCount}`);
+    console.table(results);
+    return results;
+  };
+
+  /* Async OOXML self-tests: run await window.__ktRunAsyncTests() in DevTools Console */
+  window.__ktRunAsyncTests = async () => {
+    const results = [];
+    const assert = (name, cond, detail = '') => results.push({ test: name, pass: !!cond, detail });
+    if (!window.JSZip) {
+      assert('JSZip loaded for async OOXML tests', false);
+      console.table(results);
+      return results;
+    }
+
+    // 1. C-A-B slide ordering with ../ relative, ./ relative, /ppt/ absolute, custom prefixes, and ignored External rel
+    const z1 = new window.JSZip();
+    z1.file('ppt/presentation.xml',
+      '<?xml version="1.0" encoding="UTF-8"?>' +
+      '<pr:presentation xmlns:pr="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      '<pr:sldIdLst><pr:sldId id="256" rel:id="rIdC"/><pr:sldId id="257" rel:id="rIdA"/><pr:sldId id="258" rel:id="rIdB"/></pr:sldIdLst></pr:presentation>'
+    );
+    z1.file('ppt/_rels/presentation.xml.rels',
+      '<?xml version="1.0" encoding="UTF-8"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rIdExt" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com" TargetMode="External"/>' +
+      '<Relationship Target="../ppt/slides/slide3.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Id="rIdC"/>' +
+      '<Relationship Id="rIdA" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="/ppt/slides/slide1.xml"/>' +
+      '<Relationship Id="rIdB" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="./slides/slide2.xml"/>' +
+      '</Relationships>'
+    );
+    z1.file('ppt/slides/slide1.xml', '<p:sld><p:cSld/><p:clrMapOvr/></p:sld>');
+    z1.file('ppt/slides/slide2.xml', '<p:sld><p:cSld/><p:clrMapOvr/></p:sld>');
+    z1.file('ppt/slides/slide3.xml', '<p:sld><p:cSld/><p:clrMapOvr/></p:sld>');
+    const order = await resolveOrderedSlidePaths(z1);
+    assert('PPTX C-A-B order & rel path normalization',
+      order.join(',') === 'ppt/slides/slide3.xml,ppt/slides/slide1.xml,ppt/slides/slide2.xml',
+      order.join(' -> '));
+
+    // 2. Missing/invalid relationship must throw explicitly (not silently sort by filename)
+    const z2 = new window.JSZip();
+    z2.file('ppt/presentation.xml',
+      '<?xml version="1.0" encoding="UTF-8"?>' +
+      '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      '<p:sldIdLst><p:sldId id="256" r:id="rIdMissing"/></p:sldIdLst></p:presentation>'
+    );
+    z2.file('ppt/_rels/presentation.xml.rels',
+      '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>'
+    );
+    let threwMissing = false;
+    try { await resolveOrderedSlidePaths(z2); } catch { threwMissing = true; }
+    assert('Missing PPTX relationship throws explicitly', threwMissing);
+
     console.table(results);
     return results;
   };
@@ -527,7 +596,7 @@
     __v3: true, state, persistState, loadSecrets, saveSecrets, clearSecrets,
     getActiveCard, getSlideIndex, pushUndo, undo, redo, setActiveTab, syncWorkspaceLayout
   };
-  window.KaakithamExport = { finalizePptxBlob, buildTransitionXml, injectTransitionXml };
+  window.KaakithamExport = { finalizePptxBlob, resolveOrderedSlidePaths, normalizeRelTarget, buildTransitionXml, injectTransitionXml };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireObservers);
   else wireObservers();
