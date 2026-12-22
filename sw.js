@@ -1,5 +1,5 @@
-const STATIC_CACHE = 'kaakitham-static-v120';
-const RUNTIME_CACHE = 'kaakitham-runtime-v120';
+const STATIC_CACHE = 'kaakitham-static-v122';
+const RUNTIME_CACHE = 'kaakitham-runtime-v122';
 
 const CORE_ASSETS = [
   './',
@@ -43,7 +43,9 @@ const CORE_ASSETS = [
   './kaakitham-web-browser.js',
   './kaakitham-camera-scan.js',
   './kaakitham-qr-scan.js',
+  './vendor-qrcode.min.js',
   './scan.html',
+  './ppt-studio.html',
   './logo.png',
   './manifest.json'
 ];
