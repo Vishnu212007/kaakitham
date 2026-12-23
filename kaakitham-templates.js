@@ -1,0 +1,585 @@
+/* Kaakitham Template Gallery & Smart Doc<->Deck Repurposer (offline, zero-key) */
+(function () {
+  if (window.KaakithamTemplates) return;
+
+  const esc = (s) => (typeof escapeHtml === 'function'
+    ? escapeHtml(s)
+    : String(s ?? '').replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c])));
+
+  const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+
+  const TEMPLATES = [
+    {
+      id: 'exec-memo',
+      mode: 'word',
+      preset: 'executive-memo',
+      title: 'Executive Decision Memo',
+      badge: 'Word · Executive Memo',
+      desc: 'Structured leadership brief with summary callout, KPI table, options, and sign-off.',
+      pages: [
+        {
+          html:
+            '<h1>Executive Decision Memo</h1>' +
+            '<p><strong>To:</strong> Leadership Team &nbsp;|&nbsp; <strong>From:</strong> Product &amp; Engineering &nbsp;|&nbsp; <strong>Date:</strong> Today</p>' +
+            '<div class="kt-callout"><strong>Executive Summary:</strong> Adopt a unified local-first workflow to cut document turnaround time by 40% while keeping sensitive drafts offline.</div>' +
+            '<h2>1. Key Metrics &amp; Impact</h2>' +
+            '<table><thead><tr><th>Metric</th><th>Current</th><th>Target</th><th>Owner</th></tr></thead>' +
+            '<tbody><tr><td>Draft Turnaround</td><td>4.5 hrs</td><td>2.5 hrs</td><td>Ops Lead</td></tr>' +
+            '<tr><td>Template Reuse</td><td>22%</td><td>75%</td><td>Product</td></tr>' +
+            '<tr><td>Offline Readiness</td><td>Partial</td><td>100% PWA</td><td>Engineering</td></tr></tbody></table>' +
+            '<h2>2. Recommended Actions</h2>' +
+            '<ul><li>Approve standardized templates across quarterly reviews and client proposals.</li>' +
+            '<li>Enable Smart Doc-to-Deck repurposing for all executive readouts.</li>' +
+            '<li>Review adoption metrics at the end of Sprint 4.</li></ul>'
+        }
+      ]
+    },
+    {
+      id: 'ieee-paper',
+      mode: 'word',
+      preset: 'academic-ieee',
+      title: 'Academic / IEEE Paper',
+      badge: 'Word · Academic IEEE',
+      desc: 'Formal research paper starter with abstract, methodology, evaluation table, and references.',
+      pages: [
+        {
+          html:
+            '<h1>Zero-Backend Document Intelligence in Modern Web Browsers</h1>' +
+            '<p style="text-align:center;"><em>Author Name, Department of Computer Science</em></p>' +
+            '<p><strong>Abstract—</strong> This paper presents a local-first architecture for editing, converting, and validating OOXML and PDF artifacts entirely within client-side browser sandboxes.</p>' +
+            '<h2>I. Introduction</h2>' +
+            '<p>Browser-based productivity suites frequently depend on remote conversion pipelines that introduce latency and privacy exposure. Client-side OOXML synthesis eliminates server round-trips.</p>' +
+            '<h2>II. Methodology</h2>' +
+            '<ul><li>DOM-to-OOXML mapping for structured headings, callouts, and multi-column tables.</li>' +
+            '<li>Deterministic slide partitioning for automated presentation synthesis.</li></ul>' +
+            '<h2>III. Evaluation Summary</h2>' +
+            '<table><thead><tr><th>Benchmark</th><th>Local Engine</th><th>Cloud Baseline</th></tr></thead>' +
+            '<tbody><tr><td>DOCX Export (10 pages)</td><td>140 ms</td><td>1,420 ms</td></tr>' +
+            '<tr><td>Offline Availability</td><td>100%</td><td>0%</td></tr></tbody></table>' +
+            '<h2>IV. References</h2>' +
+            '<p>[1] ECMA-376 Office Open XML File Formats Standard.</p>'
+        }
+      ]
+    },
+    {
+      id: 'project-proposal',
+      mode: 'word',
+      preset: 'clean-report',
+      title: 'Client Project Proposal',
+      badge: 'Word · Clean Report',
+      desc: 'Multi-section proposal with scope, milestone schedule, deliverables, and next steps.',
+      pages: [
+        {
+          html:
+            '<h1>Project Proposal: Studio Modernization</h1>' +
+            '<p>Prepared for <strong>Client Partner</strong> — Comprehensive scope, delivery timeline, and commercial milestones.</p>' +
+            '<h2>1. Objectives &amp; Scope</h2>' +
+            '<ul><li>Deliver unified Word, PowerPoint, and PDF editing with offline PWA support.</li>' +
+            '<li>Automate document-to-presentation repurposing for stakeholder reviews.</li></ul>' +
+            '<h2>2. Delivery Schedule</h2>' +
+            '<table><thead><tr><th>Phase</th><th>Deliverable</th><th>Timeline</th></tr></thead>' +
+            '<tbody><tr><td>Phase 1</td><td>Discovery &amp; Architecture</td><td>Week 1–2</td></tr>' +
+            '<tr><td>Phase 2</td><td>Core Studio &amp; Export Pipeline</td><td>Week 3–5</td></tr>' +
+            '<tr><td>Phase 3</td><td>QA Verification &amp; Launch</td><td>Week 6</td></tr></tbody></table>' +
+            '<h2>3. Acceptance &amp; Next Steps</h2>' +
+            '<p>Confirm milestone dates and primary reviewers to initiate Phase 1 kickoff.</p>'
+        }
+      ]
+    },
+    {
+      id: 'exec-pitch-deck',
+      mode: 'ppt',
+      theme: 'midnight',
+      title: 'Executive Pitch Deck',
+      badge: 'PPT · 4 Slides · Midnight',
+      desc: 'Clean investor/leadership pitch with cover, problem-solution, KPI table, and key takeaway.',
+      pages: [
+        {
+          html: '<h1>Kaakitham Studio</h1><p>Local-first Word, PowerPoint &amp; PDF Workspace</p><p><strong>Executive Overview</strong></p>',
+          notes: 'Open with the core value proposition: zero-backend privacy and instant export.'
+        },
+        {
+          html: '<h1>Why Now: The Problem &amp; Opportunity</h1><ul><li>Teams juggle disconnected Word, slide, and PDF tools.</li><li>Cloud converters leak sensitive drafts and stall offline.</li><li>Unified client-side editing delivers instant DOCX, PPTX, and PDF parity.</li></ul>',
+          notes: 'Highlight the pain of context switching and cloud upload delays.'
+        },
+        {
+          html: '<h1>Traction &amp; Performance</h1><table><thead><tr><th>Metric</th><th>Q1</th><th>Q2</th><th>Change</th></tr></thead><tbody><tr><td>Active Workflows</td><td>1,200</td><td>2,850</td><td>+137%</td></tr><tr><td>Export Speed</td><td>320 ms</td><td>140 ms</td><td>2.3x faster</td></tr></tbody></table>',
+          notes: 'Walk through the Q1 to Q2 acceleration.'
+        },
+        {
+          html: '<h1>Key Takeaway &amp; Next Steps</h1><div class="kt-callout"><strong>One Workspace, Zero Lock-In:</strong> Draft once, repurpose across Word &amp; PowerPoint, and export everywhere.</div><ul><li>Approve rollout to pilot teams this month.</li></ul>',
+          notes: 'Close with a clear ask for pilot sign-off.'
+        }
+      ]
+    },
+    {
+      id: 'quarterly-review',
+      mode: 'ppt',
+      theme: 'indigo',
+      title: 'Quarterly Business Review',
+      badge: 'PPT · 4 Slides · Indigo',
+      desc: 'QBR deck covering agenda, KPI scorecard, wins & risks, and next-quarter priorities.',
+      pages: [
+        {
+          html: '<h1>Quarterly Business Review</h1><p>Performance Summary, Milestones &amp; Next-Quarter Roadmap</p>',
+          notes: 'Welcome stakeholders and frame the quarter in 30 seconds.'
+        },
+        {
+          html: '<h1>Quarter Highlights</h1><ul><li>Shipped offline-ready PWA templates and Smart Repurposer.</li><li>Reduced export regressions to zero across automated smoke suites.</li><li>Expanded MCP document builder compatibility.</li></ul>',
+          notes: 'Emphasize reliability and workflow speed.'
+        },
+        {
+          html: '<h1>KPI Scorecard</h1><table><thead><tr><th>Area</th><th>Goal</th><th>Actual</th><th>Status</th></tr></thead><tbody><tr><td>Reliability</td><td>99.5%</td><td>99.9%</td><td>On Track</td></tr><tr><td>Adoption</td><td>60%</td><td>74%</td><td>Exceeded</td></tr></tbody></table>',
+          notes: 'Call out adoption beating target by 14 points.'
+        },
+        {
+          html: '<h1>Next Quarter Priorities</h1><ul><li>Scale template library across product &amp; ops teams.</li><li>Automate end-to-end visual regression checks.</li><li>Deepen MCP server integrations for AI-assisted drafting.</li></ul>',
+          notes: 'Confirm owners for each priority before Q&A.'
+        }
+      ]
+    },
+    {
+      id: 'product-launch',
+      mode: 'ppt',
+      theme: 'emerald',
+      title: 'Product Launch Brief',
+      badge: 'PPT · 3 Slides · Emerald',
+      desc: 'Focused release brief with launch hero, feature matrix, and go-to-market checklist.',
+      pages: [
+        {
+          html: '<h1>Product Launch Brief</h1><p>Release Readiness, Key Capabilities &amp; Rollout Plan</p>',
+          notes: 'Introduce the release theme and target launch window.'
+        },
+        {
+          html: '<h1>What Is Shipping</h1><ul><li><strong>Template Gallery:</strong> Ready-to-edit Word &amp; slide starters.</li><li><strong>Smart Repurpose:</strong> Instant 1-click Word ↔ PowerPoint conversion.</li><li><strong>Hardened Security:</strong> Strict sanitization and session-scoped secrets.</li></ul>',
+          notes: 'Demo the 1-click repurpose flow if time permits.'
+        },
+        {
+          html: '<h1>Go-To-Market Checklist</h1><table><thead><tr><th>Workstream</th><th>Owner</th><th>Due</th></tr></thead><tbody><tr><td>Release Notes &amp; Docs</td><td>Product</td><td>T-3 Days</td></tr><tr><td>QA Smoke &amp; PWA Parity</td><td>QA</td><td>T-1 Day</td></tr></tbody></table>',
+          notes: 'Verify every workstream has a confirmed sign-off.'
+        }
+      ]
+    }
+  ];
+
+  function ensureStyles() {
+    if (document.getElementById('kt-templates-style')) return;
+    const st = document.createElement('style');
+    st.id = 'kt-templates-style';
+    st.textContent = [
+      '#ktTemplatesModal .modal-card{width:min(860px,96vw);max-height:90vh;display:flex;flex-direction:column;gap:14px;overflow:hidden;}',
+      '.ktt-header{display:flex;align-items:center;justify-content:space-between;gap:12px;}',
+      '.ktt-sub{font-size:.82rem;color:var(--text-muted);margin-top:2px;}',
+      '.ktt-repurpose-bar{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px;border-radius:var(--radius-md);background:var(--bg-subtle);border:1px solid var(--border);}',
+      '.ktt-rep-card{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:var(--radius-sm);background:var(--bg-surface);border:1px solid var(--border);}',
+      '.ktt-rep-card h3{margin:0;font-size:.9rem;}',
+      '.ktt-rep-card p{margin:0;font-size:.76rem;color:var(--text-muted);line-height:1.4;}',
+      '.ktt-rep-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:auto;}',
+      '.ktt-filter-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;}',
+      '.ktt-tabs{display:inline-flex;gap:6px;background:var(--bg-subtle);padding:4px;border-radius:var(--radius-sm);border:1px solid var(--border);}',
+      '.ktt-tab{border:0;background:transparent;color:var(--text-secondary);font:600 .78rem inherit;padding:6px 12px;border-radius:6px;cursor:pointer;}',
+      '.ktt-tab.active{background:var(--brand);color:#fff;}',
+      '.ktt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;overflow-y:auto;padding-right:2px;max-height:42vh;}',
+      '.ktt-card{display:flex;flex-direction:column;gap:8px;padding:13px;border-radius:var(--radius-md);border:1px solid var(--border);background:var(--bg-surface);transition:border-color .15s,transform .15s;}',
+      '.ktt-card:hover{border-color:var(--brand);transform:translateY(-1px);}',
+      '.ktt-badge{display:inline-block;align-self:flex-start;font-size:.68rem;font-weight:700;padding:3px 8px;border-radius:999px;background:var(--brand-soft);color:var(--brand);}',
+      '.ktt-card-title{font-weight:700;font-size:.9rem;color:var(--text-main);}',
+      '.ktt-card-desc{font-size:.76rem;color:var(--text-muted);line-height:1.4;flex:1;}',
+      '@media(max-width:680px){.ktt-repurpose-bar{grid-template-columns:1fr;}}'
+    ].join('');
+    document.head.appendChild(st);
+  }
+
+  function applyDocState({ mode, title, nextPages, stylePreset }) {
+    if (typeof createNewDocument !== 'function') return false;
+    createNewDocument(mode);
+    pages = nextPages;
+    activePageIndex = 0;
+    const titleEl = document.getElementById('docTitle');
+    if (titleEl && title) titleEl.value = title;
+    if (mode === 'word' && stylePreset) {
+      document.body.dataset.wordStylePreset = stylePreset;
+    } else if (mode === 'ppt') {
+      delete document.body.dataset.wordStylePreset;
+    }
+    if (typeof renderPages === 'function') renderPages();
+    if (typeof autoFitOnNarrowViewport === 'function') autoFitOnNarrowViewport();
+    if (typeof resetHistory === 'function') resetHistory();
+    if (typeof scheduleAutosave === 'function') scheduleAutosave();
+    return true;
+  }
+
+  function applyTemplate(templateId) {
+    const tpl = TEMPLATES.find((t) => t.id === templateId);
+    if (!tpl) return false;
+    const isSlide = tpl.mode === 'ppt';
+    const nextPages = tpl.pages.map((p) => ({
+      html: p.html,
+      isSlide,
+      theme: isSlide ? (tpl.theme || 'clean') : 'clean',
+      drawing: null,
+      boxes: [],
+      notes: p.notes || '',
+      pageSetup: isSlide ? undefined : { size: 'A4', orientation: 'portrait' }
+    }));
+    const ok = applyDocState({
+      mode: tpl.mode,
+      title: tpl.title,
+      nextPages,
+      stylePreset: tpl.preset
+    });
+    if (ok) {
+      closeModal();
+      if (typeof showToast === 'function') showToast(`Applied template "${tpl.title}"`);
+    }
+    return ok;
+  }
+
+  function extractStructuredSectionsFromPages(srcPages) {
+    const sections = [];
+    let current = { heading: '', items: [], tables: [], notes: [] };
+    const pushCurrent = () => {
+      if (current.heading || current.items.length || current.tables.length) {
+        sections.push(current);
+      }
+      current = { heading: '', items: [], tables: [], notes: [] };
+    };
+
+    srcPages.forEach((p) => {
+      const box = document.createElement('div');
+      box.innerHTML = p.html || '';
+      const children = Array.from(box.children);
+      if (!children.length && norm(box.textContent)) {
+        current.items.push(norm(box.textContent));
+        return;
+      }
+      children.forEach((el) => {
+        const tag = el.tagName;
+        if (/^H[1-3]$/.test(tag)) {
+          if (current.heading || current.items.length || current.tables.length) pushCurrent();
+          current.heading = norm(el.textContent);
+        } else if (tag === 'TABLE') {
+          current.tables.push(el.outerHTML);
+        } else if (tag === 'UL' || tag === 'OL') {
+          Array.from(el.querySelectorAll('li')).forEach((li) => {
+            const txt = norm(li.textContent);
+            if (txt) current.items.push(txt);
+          });
+        } else {
+          const txt = norm(el.textContent);
+          if (txt) current.items.push(txt);
+        }
+      });
+    });
+    pushCurrent();
+    return sections;
+  }
+
+  function shortenBullet(txt, maxLen = 140) {
+    if (txt.length <= maxLen) return txt;
+    return txt.slice(0, maxLen - 1).trimEnd() + '…';
+  }
+
+  function repurposeWordToPpt(theme = 'indigo') {
+    if (typeof syncAllEditablesToState === 'function') syncAllEditablesToState();
+    const src = Array.isArray(pages) ? pages.filter((p) => !p.isSlide) : [];
+    const targetSrc = src.length ? src : (Array.isArray(pages) ? pages : []);
+    if (!targetSrc.length) {
+      if (typeof showToast === 'function') showToast('Open or create a Word/PDF document first');
+      return false;
+    }
+
+    const rawTitle = norm((document.getElementById('docTitle') || {}).value) || 'Repurposed Presentation';
+    const sections = extractStructuredSectionsFromPages(targetSrc);
+    const deckTitle = (sections[0] && sections[0].heading) ? sections[0].heading : rawTitle;
+
+    const slides = [];
+    slides.push({
+      html: `<h1>${esc(deckTitle)}</h1><p>Executive Slide Deck · Repurposed from ${esc(rawTitle)}</p>`,
+      notes: 'Generated locally from active Word document.',
+      theme
+    });
+
+    const contentSections = sections.filter((s, i) => !(i === 0 && s.heading === deckTitle && !s.items.length && !s.tables.length));
+    const agendaTitles = contentSections.map((s) => s.heading).filter(Boolean).slice(0, 6);
+    if (agendaTitles.length >= 2) {
+      slides.push({
+        html: `<h1>Agenda</h1><ul>${agendaTitles.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`,
+        notes: 'Overview of document sections.',
+        theme
+      });
+    }
+
+    contentSections.forEach((sec, idx) => {
+      const heading = sec.heading || `Section ${idx + 1}`;
+      const bullets = sec.items;
+      for (let i = 0; i < Math.max(1, bullets.length); i += 5) {
+        const chunk = bullets.slice(i, i + 5);
+        if (!chunk.length && sec.tables.length) break;
+        const suffix = i > 0 ? ' (cont.)' : '';
+        const listHtml = chunk.length
+          ? `<ul>${chunk.map((b) => `<li>${esc(shortenBullet(b))}</li>`).join('')}</ul>`
+          : '<p>Key section summary.</p>';
+        slides.push({
+          html: `<h1>${esc(heading + suffix)}</h1>${listHtml}`,
+          notes: chunk.join('\n'),
+          theme
+        });
+      }
+      sec.tables.forEach((tblHtml, tIdx) => {
+        slides.push({
+          html: `<h1>${esc(heading)}${sec.tables.length > 1 ? ` (Table ${tIdx + 1})` : ''}</h1>${tblHtml}`,
+          notes: `Table extracted from "${heading}".`,
+          theme
+        });
+      });
+    });
+
+    slides.push({
+      html: `<h1>Key Takeaway</h1><div class="kt-callout"><strong>Summary:</strong> ${esc(deckTitle)} — ${contentSections.length} section(s) distilled into ${slides.length + 1} slides.</div>`,
+      notes: 'Closing summary slide.',
+      theme
+    });
+
+    const nextPages = slides.map((s) => ({
+      html: s.html,
+      isSlide: true,
+      theme: s.theme || 'indigo',
+      drawing: null,
+      boxes: [],
+      notes: s.notes || ''
+    }));
+
+    const ok = applyDocState({
+      mode: 'ppt',
+      title: `${rawTitle} (Deck)`,
+      nextPages
+    });
+    if (ok) {
+      closeModal();
+      if (typeof showToast === 'function') showToast(`Repurposed into ${nextPages.length} slides`);
+    }
+    return ok;
+  }
+
+  function repurposePptToWord(stylePreset = 'executive-memo') {
+    if (typeof syncAllEditablesToState === 'function') syncAllEditablesToState();
+    const src = Array.isArray(pages) ? pages : [];
+    if (!src.length) {
+      if (typeof showToast === 'function') showToast('Open or create a PowerPoint deck first');
+      return false;
+    }
+
+    const rawTitle = norm((document.getElementById('docTitle') || {}).value) || 'Presentation Brief';
+    const summaryRows = [];
+    const bodySections = [];
+
+    src.forEach((p, idx) => {
+      const box = document.createElement('div');
+      box.innerHTML = p.html || '';
+      const headingEl = box.querySelector('h1,h2,h3');
+      const slideTitle = norm(headingEl ? headingEl.textContent : '') || `Slide ${idx + 1}`;
+      if (headingEl) headingEl.remove();
+
+      const bullets = [];
+      const tables = [];
+      Array.from(box.children).forEach((el) => {
+        if (el.tagName === 'TABLE') {
+          tables.push(el.outerHTML);
+        } else if (el.tagName === 'UL' || el.tagName === 'OL') {
+          Array.from(el.querySelectorAll('li')).forEach((li) => {
+            const t = norm(li.textContent);
+            if (t) bullets.push(t);
+          });
+        } else {
+          const t = norm(el.textContent);
+          if (t) bullets.push(t);
+        }
+      });
+
+      const firstPoint = bullets[0] || (p.notes ? norm(p.notes) : 'Visual / table slide');
+      summaryRows.push(`<tr><td>${idx + 1}</td><td>${esc(slideTitle)}</td><td>${esc(shortenBullet(firstPoint, 90))}</td></tr>`);
+
+      let secHtml = `<h2>${idx + 1}. ${esc(slideTitle)}</h2>`;
+      if (bullets.length) {
+        secHtml += `<ul>${bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>`;
+      }
+      if (tables.length) {
+        secHtml += tables.join('');
+      }
+      if (norm(p.notes)) {
+        secHtml += `<div class="kt-callout"><strong>Speaker Notes:</strong> ${esc(norm(p.notes))}</div>`;
+      }
+      bodySections.push(secHtml);
+    });
+
+    const docHtml =
+      `<h1>${esc(rawTitle)} — Executive Brief</h1>` +
+      `<div class="kt-callout"><strong>Overview:</strong> Structured Word brief generated from ${src.length} presentation slide(s).</div>` +
+      `<h2>Slide Summary Matrix</h2>` +
+      `<table><thead><tr><th>#</th><th>Slide Topic</th><th>Key Point</th></tr></thead><tbody>${summaryRows.join('')}</tbody></table>` +
+      bodySections.join('');
+
+    const ok = applyDocState({
+      mode: 'word',
+      title: `${rawTitle} (Brief)`,
+      nextPages: [{
+        html: docHtml,
+        isSlide: false,
+        theme: 'clean',
+        drawing: null,
+        boxes: [],
+        pageSetup: { size: 'A4', orientation: 'portrait' }
+      }],
+      stylePreset
+    });
+    if (ok) {
+      closeModal();
+      if (typeof showToast === 'function') showToast(`Repurposed ${src.length} slide(s) into Word brief`);
+    }
+    return ok;
+  }
+
+  function renderGrid(filterMode = 'all') {
+    const grid = document.getElementById('kttTemplateGrid');
+    if (!grid) return;
+    const list = filterMode === 'all' ? TEMPLATES : TEMPLATES.filter((t) => t.mode === filterMode);
+    grid.innerHTML = list.map((t) => `
+      <div class="ktt-card">
+        <span class="ktt-badge">${esc(t.badge)}</span>
+        <div class="ktt-card-title">${esc(t.title)}</div>
+        <div class="ktt-card-desc">${esc(t.desc)}</div>
+        <button type="button" class="btn btn-sm btn-primary" data-ktt-apply="${esc(t.id)}">Use Template</button>
+      </div>
+    `).join('');
+    grid.querySelectorAll('[data-ktt-apply]').forEach((btn) => {
+      btn.addEventListener('click', () => applyTemplate(btn.getAttribute('data-ktt-apply')));
+    });
+  }
+
+  function ensureModal() {
+    ensureStyles();
+    let modal = document.getElementById('ktTemplatesModal');
+    if (modal) return modal;
+    modal = document.createElement('div');
+    modal.id = 'ktTemplatesModal';
+    modal.className = 'modal-overlay';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', 'Template Gallery and Smart Repurposer');
+    modal.innerHTML = [
+      '<div class="modal-card">',
+      '  <div class="ktt-header">',
+      '    <div><h2 style="margin:0;font-size:1.05rem;">Template Gallery &amp; Smart Repurpose</h2>',
+      '    <div class="ktt-sub">Start from curated Word/PPT templates or convert your open document in 1 click (100% offline).</div></div>',
+      '    <button type="button" class="btn btn-icon" id="kttCloseBtn" aria-label="Close"><i data-lucide="x" size="16"></i></button>',
+      '  </div>',
+      '  <div class="ktt-repurpose-bar">',
+      '    <div class="ktt-rep-card">',
+      '      <h3>Word / PDF &rarr; Slide Deck</h3>',
+      '      <p>Turns headings, bullets &amp; tables from the active document into a structured deck with speaker notes.</p>',
+      '      <div class="ktt-rep-controls">',
+      '        <select id="kttThemeSelect" class="input-sm" aria-label="Target slide theme">',
+      '          <option value="indigo">Theme: Indigo</option><option value="midnight">Theme: Midnight</option>',
+      '          <option value="emerald">Theme: Emerald</option><option value="clean">Theme: Clean</option>',
+      '          <option value="sunset">Theme: Sunset</option><option value="cream">Theme: Cream</option>',
+      '        </select>',
+      '        <button type="button" class="btn btn-sm btn-ppt" id="kttWordToPptBtn">Repurpose to Slides</button>',
+      '      </div>',
+      '    </div>',
+      '    <div class="ktt-rep-card">',
+      '      <h3>Slide Deck &rarr; Word Brief</h3>',
+      '      <p>Distills slide titles, tables &amp; speaker notes into an executive A4 Word report.</p>',
+      '      <div class="ktt-rep-controls">',
+      '        <select id="kttPresetSelect" class="input-sm" aria-label="Target Word preset">',
+      '          <option value="executive-memo">Preset: Executive Memo</option>',
+      '          <option value="clean-report">Preset: Clean Report</option>',
+      '          <option value="academic-ieee">Preset: Academic / IEEE</option>',
+      '          <option value="classic-letter">Preset: Classic Letter</option>',
+      '        </select>',
+      '        <button type="button" class="btn btn-sm btn-word" id="kttPptToWordBtn">Repurpose to Word</button>',
+      '      </div>',
+      '    </div>',
+      '  </div>',
+      '  <div class="ktt-filter-row">',
+      '    <strong style="font-size:.84rem;">Curated Starter Templates</strong>',
+      '    <div class="ktt-tabs" role="tablist">',
+      '      <button type="button" class="ktt-tab active" data-ktt-filter="all">All</button>',
+      '      <button type="button" class="ktt-tab" data-ktt-filter="word">Word</button>',
+      '      <button type="button" class="ktt-tab" data-ktt-filter="ppt">PowerPoint</button>',
+      '    </div>',
+      '  </div>',
+      '  <div class="ktt-grid" id="kttTemplateGrid"></div>',
+      '</div>'
+    ].join('');
+    document.body.appendChild(modal);
+
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeModal();
+    });
+    modal.querySelector('#kttCloseBtn').addEventListener('click', closeModal);
+    modal.querySelector('#kttWordToPptBtn').addEventListener('click', () => {
+      repurposeWordToPpt(modal.querySelector('#kttThemeSelect').value);
+    });
+    modal.querySelector('#kttPptToWordBtn').addEventListener('click', () => {
+      repurposePptToWord(modal.querySelector('#kttPresetSelect').value);
+    });
+    modal.querySelectorAll('[data-ktt-filter]').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        modal.querySelectorAll('[data-ktt-filter]').forEach((b) => b.classList.remove('active'));
+        tab.classList.add('active');
+        renderGrid(tab.getAttribute('data-ktt-filter'));
+      });
+    });
+
+    renderGrid('all');
+    if (typeof refreshIcons === 'function') refreshIcons();
+    return modal;
+  }
+
+  function openModal() {
+    const modal = ensureModal();
+    modal.classList.add('open');
+  }
+
+  function closeModal() {
+    const modal = document.getElementById('ktTemplatesModal');
+    if (modal) modal.classList.remove('open');
+  }
+
+  function registerPaletteCommands() {
+    const prev = window.buildPaletteCommands;
+    if (typeof prev !== 'function' || prev.__ktTemplatesWrapped) return;
+    const wrapped = function () {
+      prev.apply(this, arguments);
+      if (typeof paletteItems === 'undefined' || !Array.isArray(paletteItems)) return;
+      const entries = [
+        { label: 'Open Template Gallery & Smart Repurpose', kbd: '', run: openModal },
+        { label: 'Repurpose Active Word Doc to Slide Deck', kbd: '', run: () => repurposeWordToPpt('indigo') },
+        { label: 'Repurpose Active Slide Deck to Word Brief', kbd: '', run: () => repurposePptToWord('executive-memo') }
+      ];
+      entries.forEach((item) => {
+        if (!paletteItems.some((p) => p && p.label === item.label)) paletteItems.push(item);
+      });
+    };
+    wrapped.__ktTemplatesWrapped = true;
+    window.buildPaletteCommands = wrapped;
+  }
+
+  window.KaakithamTemplates = {
+    openModal,
+    closeModal,
+    applyTemplate,
+    repurposeWordToPpt,
+    repurposePptToWord,
+    listTemplates: () => TEMPLATES.map(({ id, mode, title, badge }) => ({ id, mode, title, badge }))
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', registerPaletteCommands);
+  } else {
+    registerPaletteCommands();
+  }
+})();

@@ -942,12 +942,18 @@
   async function importPptxFixed(arrayBufferOrFile, mountContainer) {
     const zip = await JSZip.loadAsync(arrayBufferOrFile);
     const presEl = await readXml(zip, "ppt/presentation.xml");
+    if (!presEl) {
+      throw new Error("Invalid PPTX package: missing or malformed ppt/presentation.xml");
+    }
     const sldSz = child(presEl, "sldSz");
     const slideW = Math.round(numAttr(sldSz, "cx", 12192000) / EMU_PER_PX);
     const slideH = Math.round(numAttr(sldSz, "cy", 6858000) / EMU_PER_PX);
 
     const presRels = await readRels(zip, "ppt/presentation.xml");
     const sldIds = children(child(presEl, "sldIdLst"), "sldId");
+    if (!sldIds.length) {
+      throw new Error("Invalid PPTX presentation.xml: no <p:sldId> entries found");
+    }
     const theme = await loadTheme(zip);
     const tableStyles = await loadTableStyles(zip);
     const blobCache = {};
@@ -967,10 +973,18 @@
 
     for (let i = 0; i < sldIds.length; i++) {
       const rId = getRelAttr(sldIds[i], "id");
+      if (!rId) {
+        throw new Error(`Invalid PPTX presentation.xml: slide ${i + 1} missing r:id`);
+      }
       const slideRel = presRels[rId];
-      if (!slideRel) continue;
+      if (!slideRel || slideRel.external || (slideRel.type && !/\/slide$/i.test(slideRel.type))) {
+        throw new Error(`Invalid PPTX slide relationship for r:id="${rId}"`);
+      }
 
       const slideEl = await readXml(zip, slideRel.target);
+      if (!slideEl) {
+        throw new Error(`Invalid PPTX package: missing or malformed slide XML "${slideRel.target}"`);
+      }
       const cSld = child(slideEl, "cSld");
       const spTree = child(cSld, "spTree");
       const ctx = await loadSlideContext(zip, slideRel.target, slideEl, i + 1, theme, tableStyles, blobCache, debugLog);

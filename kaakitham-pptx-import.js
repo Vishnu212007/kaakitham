@@ -455,30 +455,31 @@
         }
         const stages = res ? Array.from(tmpHost.querySelectorAll('.kkt-slide-stage')) : [];
         if (stages.length) {
+          const zip = await JSZip.loadAsync(arrayBuffer);
+          const presFile = zip.file('ppt/presentation.xml');
           let notesList = [];
-          try {
-            const zip = await JSZip.loadAsync(arrayBuffer);
-            const presFile = zip.file('ppt/presentation.xml');
-            if (presFile) {
+          if (presFile) {
+            try {
               const presDoc = new DOMParser().parseFromString(await presFile.async('string'), 'application/xml');
               const presRels = await readRels(zip, 'ppt/presentation.xml');
               const sldIdLst = desc(presDoc, 'sldIdLst');
               const sPaths = sldIdLst ? kids(sldIdLst, 'sldId').map(el => {
                 const rid = el.getAttribute('r:id') || el.getAttribute('id') || '';
-                return presRels[rid] ? presRels[rid].target : '';
+                const rel = rid ? presRels[rid] : null;
+                return (rel && !rel.external && (!rel.type || /\/slide$/i.test(rel.type))) ? rel.target : '';
               }).filter(Boolean) : [];
               for (const spPath of sPaths) {
                 const sRels = await readRels(zip, spPath);
                 const notesRel = Object.values(sRels).find(r => r.type.includes('notesSlide'));
                 let n = '';
-                if (notesRel && zip.file(notesRel.target)) {
+                if (notesRel && !notesRel.external && zip.file(notesRel.target)) {
                   const nDoc = new DOMParser().parseFromString(await zip.file(notesRel.target).async('string'), 'application/xml');
                   n = Array.from(nDoc.getElementsByTagName('*')).filter(nd => ln(nd) === 't').map(nd => nd.textContent || '').join(' ').trim();
                 }
                 notesList.push(n);
               }
-            }
-          } catch (_) {}
+            } catch (_) {}
+          }
           window.__ktNeedsPptxAutoFit = true;
           const natW = res.slideW || 960;
           const natH = res.slideH || 540;
@@ -500,15 +501,19 @@
           }));
         }
       } catch (err) {
+        if (/Invalid PPTX/i.test(err && err.message ? err.message : '')) throw err;
         console.warn('[Kaakitham PPTX Importer] KaakithamPptxFix failed, using fallback:', err);
       }
     }
     try {
       const zip = await JSZip.loadAsync(arrayBuffer);
       const presFile = zip.file('ppt/presentation.xml');
-      if (!presFile) return null;
+      if (!presFile) throw new Error('Invalid PPTX package: missing ppt/presentation.xml');
 
       const presDoc = new DOMParser().parseFromString(await presFile.async('string'), 'application/xml');
+      if (presDoc.getElementsByTagName('parsererror').length > 0) {
+        throw new Error('Invalid PPTX package: malformed ppt/presentation.xml');
+      }
       const sldSz = desc(presDoc, 'sldSz');
       const cx = sldSz ? (Number(sldSz.getAttribute('cx')) || 12192000) : 12192000;
       const cy = sldSz ? (Number(sldSz.getAttribute('cy')) || 6858000) : 6858000;
@@ -519,18 +524,22 @@
 
       const presRels = await readRels(zip, 'ppt/presentation.xml');
       const sldIdLst = desc(presDoc, 'sldIdLst');
-      let slidePaths = [];
-      if (sldIdLst) {
-        kids(sldIdLst, 'sldId').forEach(el => {
-          const rid = el.getAttribute('r:id') || el.getAttribute('id') || '';
-          if (presRels[rid]) slidePaths.push(presRels[rid].target);
-        });
+      const sldIdNodes = sldIdLst ? kids(sldIdLst, 'sldId') : [];
+      if (!sldIdNodes.length) {
+        throw new Error('Invalid PPTX presentation.xml: no <p:sldId> entries found');
       }
-      if (!slidePaths.length) {
-        slidePaths = Object.keys(zip.files)
-          .filter(k => /^ppt\/slides\/slide\d+\.xml$/i.test(k))
-          .sort((a, b) => (parseInt(a.match(/\d+/)[0], 10) || 0) - (parseInt(b.match(/\d+/)[0], 10) || 0));
-      }
+      const slidePaths = sldIdNodes.map((el, idx) => {
+        const rid = el.getAttribute('r:id') || el.getAttribute('id') || '';
+        if (!rid) throw new Error(`Invalid PPTX presentation.xml: slide ${idx + 1} missing r:id`);
+        const rel = presRels[rid];
+        if (!rel || rel.external || (rel.type && !/\/slide$/i.test(rel.type))) {
+          throw new Error(`Invalid PPTX slide relationship for r:id="${rid}"`);
+        }
+        if (!zip.file(rel.target)) {
+          throw new Error(`Invalid PPTX package: missing slide XML "${rel.target}"`);
+        }
+        return rel.target;
+      });
 
       const themeFile = zip.file('ppt/theme/theme1.xml');
       const { fonts, colors } = parseTheme(themeFile ? await themeFile.async('string') : '');

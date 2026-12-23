@@ -117,6 +117,7 @@
     if (!stage) return;
     const el = ev.target && ev.target.closest && ev.target.closest('.kkt-ppt-obj, .kkt-ppt-shape');
     if (!el || !stage.contains(el)) return;
+    if (el.classList.contains('kkt-ppt-obj') && el.closest('#kkt-ppt-root')) return;
     if (ev.target.closest('.kkt-ppt-rz-handle, .kkt-txt-drag-grip')) return;
 
     const cs = getComputedStyle(el);

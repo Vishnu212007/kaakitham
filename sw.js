@@ -1,5 +1,5 @@
-const STATIC_CACHE = 'kaakitham-static-v182';
-const RUNTIME_CACHE = 'kaakitham-runtime-v182';
+const STATIC_CACHE = 'kaakitham-static-v184';
+const RUNTIME_CACHE = 'kaakitham-runtime-v184';
 
 const CORE_ASSETS = [
   './',
@@ -7,9 +7,8 @@ const CORE_ASSETS = [
   './kaakitham-pptx-import-fix.js',
   './kaakitham-pptx-import-fix.css',
   './kaakitham-pptx-autohook.js',
-  './kaakitham-docx-import-fix.js',
-  './kaakitham-docx-import-fix.css',
   './kaakitham-docx-autohook.js',
+  './kaakitham-templates.js',
   './kaakitham-word-workspace.js',
   './kaakitham-word-workspace.css',
   './kaakitham-ppt-workspace.js',
@@ -45,7 +44,8 @@ const CORE_ASSETS = [
   './kaakitham-qr-scan.js',
   './vendor-qrcode.min.js',
   './scan.html',
-  './ppt-studio.html',
+  './screenshots/desktop-wide.png',
+  './screenshots/mobile-narrow.png',
   './logo.png',
   './manifest.json'
 ];

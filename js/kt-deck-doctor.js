@@ -3,6 +3,9 @@
   window.__ktDeckDoctorLoaded = true;
 
   const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
+  const escHtml = s => String(s || '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
 
   function parseRgb(str) {
     const m = String(str || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
@@ -117,7 +120,7 @@
 
     const { slideCount, issues } = scanDeck();
     const listHtml = issues.length
-      ? issues.map(it => `<div style="padding:7px 9px;margin-top:6px;border-radius:8px;background:${it.level === 'warn' ? '#fef3c7' : '#eff6ff'};color:#1e293b;"><b>Slide ${it.slide}:</b> ${it.msg}</div>`).join('')
+      ? issues.map(it => `<div style="padding:7px 9px;margin-top:6px;border-radius:8px;background:${it.level === 'warn' ? '#fef3c7' : '#eff6ff'};color:#1e293b;"><b>Slide ${Number(it.slide) || 1}:</b> ${escHtml(it.msg)}</div>`).join('')
       : `<div style="padding:10px;border-radius:8px;background:#dcfce7;color:#14532d;margin-top:6px;">All ${slideCount} slide(s) look clean! No duplicate titles, missing alt text, or low-contrast blocks detected.</div>`;
 
     panel.innerHTML = `

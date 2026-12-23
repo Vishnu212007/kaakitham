@@ -502,14 +502,19 @@ test('Word document builder supports classic-letter Times New Roman fontFamily, 
   assert.match(a5Xml, /w:pgSz[^>]*w:w="8391"[^>]*w:h="11906"/);
 });
 
-test('qr-share-handler validates document types, overrides unsafe MIMEs, and enforces CORS origins', () => {
+test('qr-share-handler validates document types, enforces canonical extension MIMEs, and checks CORS origins', () => {
   const pptMeta = resolveQrShareMetadata('../../Presentation1.pptx', 'application/octet-stream');
   assert.equal(pptMeta.fileName, 'Presentation1.pptx');
   assert.equal(pptMeta.contentType, 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
 
-  const safeKtdoc = resolveQrShareMetadata('Deck.ktdoc', 'text/html');
-  assert.equal(safeKtdoc.contentType, 'application/json; charset=utf-8');
+  const pptZipCompat = resolveQrShareMetadata('Presentation1.pptx', 'application/zip');
+  assert.equal(pptZipCompat.contentType, 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
 
+  const ktdocMeta = resolveQrShareMetadata('Deck.ktdoc', 'application/json');
+  assert.equal(ktdocMeta.contentType, 'application/json; charset=utf-8');
+
+  assert.throws(() => resolveQrShareMetadata('Deck.ktdoc', 'text/html'), /Rejected unsafe MIME/);
+  assert.throws(() => resolveQrShareMetadata('Report.pdf', 'image/png'), /does not match file extension/);
   assert.throws(() => resolveQrShareMetadata('evil.html', 'text/html'), /Unsupported file type/);
   assert.throws(() => resolveQrShareMetadata('xss.svg', 'image/svg+xml'), /Unsupported file type/);
 

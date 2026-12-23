@@ -44,12 +44,21 @@ export function resolveQrShareMetadata(rawName, suppliedContentType = '') {
     throw new Error(`Unsupported file type "${ext || '(none)'}" for QR sharing. Allowed: docx, pptx, pdf, zip, txt, md, json, png, jpg, webp.`);
   }
   const canonicalMime = ALLOWED_QR_SHARE_EXTENSIONS.get(ext);
+  const canonicalBase = canonicalMime.split(';')[0].trim().toLowerCase();
   const supplied = String(suppliedContentType || '').split(';')[0].trim().toLowerCase();
-  // Never serve active HTML/SVG MIME types from QR share downloads
-  const safeMime = (supplied && supplied !== 'application/octet-stream' && !/(html|svg|javascript|xml)/i.test(supplied))
-    ? supplied
-    : canonicalMime;
-  return { fileName: cleanName, ext, contentType: safeMime };
+  // Reject active script/HTML MIME claims and cross-category MIME mismatches; always serve canonical extension MIME
+  if (supplied && supplied !== 'application/octet-stream' && supplied !== canonicalBase) {
+    if (/(html|svg|javascript|ecmascript)/i.test(supplied)) {
+      throw new Error(`Rejected unsafe MIME type "${supplied}" for "${ext}".`);
+    }
+    const isZipContainer = (ext === '.docx' || ext === '.pptx' || ext === '.zip') && supplied === 'application/zip';
+    const isJsonCompat = (ext === '.ktdoc' || ext === '.json') && supplied === 'application/json';
+    const isPlainText = (ext === '.txt' || ext === '.md') && supplied.startsWith('text/');
+    if (!isZipContainer && !isJsonCompat && !isPlainText) {
+      throw new Error(`MIME type "${supplied}" does not match file extension "${ext}".`);
+    }
+  }
+  return { fileName: cleanName, ext, contentType: canonicalMime };
 }
 
 export function decodeBase64SharePayload(base64Str, maxBytes = MAX_QR_SHARE_BYTES) {

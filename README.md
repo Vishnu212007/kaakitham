@@ -13,7 +13,7 @@ A local-first, zero-backend browser studio for **Word, PDF, PowerPoint & ZIP** w
 - **Adjustable Images**: Click or insert any image to reveal 8 resize handles (zoom-aware, aspect-preserving corners + edge resize), quick size presets (`25%`/`50%`/`75%`/`100%`), alignment/float wrap modes (Inline, Left, Center, Right, Float/Free Move drag), 90° rotation, opacity slider, rounded/border toggle, horizontal flip, replace, and delete.
 - **Interactive Forms & PDF Auto-Detect**: Insert draggable/resizable form controls (`Text Field`, `Checkbox`, `Radio Group`, `Dropdown`, `Date Field`) onto pages, auto-detect and fill AcroForm widget fields from uploaded PDFs with filled values preserved on PDF export, **Export Form Data (.json)**, and **Clear Form Values**.
 - **Annotations, Shapes & Reader Mode**: Add sticky-note comments with a comments counter, draggable/resizable SVG shapes (`Rectangle`, `Circle`, `Arrow`, `Line`) with stroke/fill colors, 1-click **Show/Hide Annotations** toggle, and a distraction-free **Reader Mode** (Single Page / Two-Page Spread).
-- **Productivity & Views**: Welcome Studio with Popular PDF Tools, Word/PowerPoint/PDF and JPG/PNG conversion shortcuts (opening converted Word docs directly in the editor + `.docx` download), and Recent Docs history; `localStorage` autosave, Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), Find & Replace (`Ctrl+F`), Command Palette (`Ctrl+K`), Presentation Mode (`F5`), and Light/Dark theme persistence.
+- **Productivity & Views**: Welcome Studio with Popular PDF Tools, **Template Gallery & Smart Doc↔Deck Repurposer** (6 curated Word/PPT starter templates + 1-click offline Word→Slides and Slides→Word Brief conversion), Word/PowerPoint/PDF and JPG/PNG conversion shortcuts, and Recent Docs history; `localStorage` autosave, Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), Find & Replace (`Ctrl+F`), Command Palette (`Ctrl+K`), Presentation Mode (`F5`), and Light/Dark theme persistence.
 - **PDF Studio & Batch Operations**:
   - **Combine**: Merge multiple `.pdf`, `.docx`, and `.pptx` files with drag-to-reorder queue.
   - **Compress**: Shrink PDFs, images, and videos locally in your browser with configurable quality presets; **Video Compression** adds max resolution (`Auto`/`Original`/`1080p`–`360p`), FPS (`30`/`24`/`15`), mute audio toggle, bitrate/size estimate, live progress, cancel, and preview modal.
@@ -90,7 +90,9 @@ kaakitham/
 ├── kaakitham-msppt.js          # PowerPoint Pro ribbon & slide workspace enhancements
 ├── kaakitham-word-ultra.js     # Word ruler, overflow, equations, footnotes & comments
 ├── kaakitham-ai-studio.js      # Bring-your-own-key AI drafting for Word and PowerPoint
+├── kaakitham-templates.js      # Curated Word/PPT Template Gallery & offline Smart Doc↔Deck Repurposer
 ├── kaakitham-web-browser.js    # Online Browser, Web Search & Page Reader / Clipper
+├── .agents/skills/kaakitham-doc-studio/SKILL.md # AI agent skill for authoring & verifying Kaakitham Word/PPT/PDF workflows
 ├── mcp-server/                 # Optional remote MCP service for AI document generation & web browsing
 ├── .well-known/assetlinks.json # Android Digital Asset Links template for Play Store TWA
 ├── .nojekyll                   # Ensures GitHub Pages serves .well-known/assetlinks.json
@@ -166,6 +168,7 @@ Kaakitham Studio can be packaged as an Android Trusted Web Activity (TWA) app po
 
 ## Store Diagnostics & Release Notes
 
-- Added `/store-stats` (optional `KAAKITHAM_STATS_TOKEN` via `x-stats-token`) and `recomputeStoredBytes()` for `KAAKITHAM_STORE_DIR`.
+- Added `/store-stats` (loopback-only unless `KAAKITHAM_STATS_TOKEN` is provided via `x-stats-token`), automatic disk persistence on `storeFile()`, and `recomputeStoredBytes()` for `KAAKITHAM_STORE_DIR`.
+- Added **Template Gallery & Smart Doc↔Deck Repurposer** (`kaakitham-templates.js`) and repository AI agent skill [`.agents/skills/kaakitham-doc-studio/SKILL.md`](./.agents/skills/kaakitham-doc-studio/SKILL.md).
 - Sorted layered PPTX objects by `zIndex` and normalized `rotate` angles in `document-builders.js`.
 - Note: `storedDecks` and `storedWordDocuments` remain in-memory unless snapshotted separately.

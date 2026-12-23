@@ -54,17 +54,20 @@
   }
 
   function sanitizeFragmentHtml(raw) {
-    const div = document.createElement('div');
-    div.innerHTML = String(raw || '');
-    div.querySelectorAll('script,iframe,object,embed,link,meta,style').forEach(n => n.remove());
-    div.querySelectorAll('*').forEach(el => {
+    const doc = new DOMParser().parseFromString(String(raw || ''), 'text/html');
+    const root = doc && doc.body;
+    if (!root) return '';
+    root.querySelectorAll('script,iframe,object,embed,link,meta,style,base,form').forEach(n => n.remove());
+    root.querySelectorAll('*').forEach(el => {
       Array.from(el.attributes).forEach(attr => {
-        if (/^on/i.test(attr.name) || /^javascript:/i.test(attr.value || '')) {
+        const name = attr.name.toLowerCase();
+        const val = String(attr.value || '').replace(/[\u0000-\u0020]+/g, '');
+        if (/^on/i.test(name) || name === 'srcdoc' || /^(?:javascript|vbscript|data:text\/html):?/i.test(val)) {
           el.removeAttribute(attr.name);
         }
       });
     });
-    return div.innerHTML;
+    return root.innerHTML;
   }
 
   function encodePayloadBase64Url(obj) {

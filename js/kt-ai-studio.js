@@ -3,6 +3,7 @@
   window.__ktaiLoaded = true;
 
   const STORE_KEY = 'kaakitham_ai_studio_v2';
+  const SECRET_KEY = 'kaakitham_ai_studio_secrets_v2';
   const TR_KEY = 'kaakitham_ppt_transitions_v1';
   const MCP_URL = 'https://kaakitham.onrender.com/mcp';
   const DEFAULT_PHOTO = 'https://images.unsplash.com/photo-1502602898657-3e91760cbb34?w=1200';
@@ -73,13 +74,38 @@
 
   let cfg = defaults();
   try {
-    cfg = Object.assign(defaults(), JSON.parse(localStorage.getItem(STORE_KEY) || '{}'));
+    const parsed = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+    const sec = JSON.parse(sessionStorage.getItem(SECRET_KEY) || '{}');
+    cfg = Object.assign(defaults(), parsed);
+    // Migrate legacy keys out of localStorage into sessionStorage
+    if (parsed.geminiKey || parsed.openaiKey) {
+      if (parsed.geminiKey && !sec.geminiKey) sec.geminiKey = parsed.geminiKey;
+      if (parsed.openaiKey && !sec.openaiKey) sec.openaiKey = parsed.openaiKey;
+      try { sessionStorage.setItem(SECRET_KEY, JSON.stringify(sec)); } catch {}
+      delete parsed.geminiKey;
+      delete parsed.openaiKey;
+      try { localStorage.setItem(STORE_KEY, JSON.stringify(parsed)); } catch {}
+    }
+    cfg.geminiKey = sec.geminiKey || '';
+    cfg.openaiKey = sec.openaiKey || '';
     // Heal any previously saved corrupted Markdown URLs or non-existent placeholder model IDs
     if (!cfg.openaiUrl || cfg.openaiUrl.includes('[')) cfg.openaiUrl = 'https://api.openai.com/v1/chat/completions';
     if (!cfg.geminiModel || cfg.geminiModel === 'gemini-3.5-flash-lite') cfg.geminiModel = 'gemini-2.5-flash';
     if (!cfg.openaiModel || cfg.openaiModel === 'gpt-6-luna') cfg.openaiModel = 'gpt-4o-mini';
   } catch {}
-  const saveCfg = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(cfg)); } catch {} };
+  const saveCfg = () => {
+    try {
+      const publicCfg = Object.assign({}, cfg, { geminiKey: '', openaiKey: '' });
+      delete publicCfg.geminiKey;
+      delete publicCfg.openaiKey;
+      localStorage.setItem(STORE_KEY, JSON.stringify(publicCfg));
+      if (cfg.geminiKey || cfg.openaiKey) {
+        sessionStorage.setItem(SECRET_KEY, JSON.stringify({ geminiKey: cfg.geminiKey || '', openaiKey: cfg.openaiKey || '' }));
+      } else {
+        sessionStorage.removeItem(SECRET_KEY);
+      }
+    } catch {}
+  };
 
   let history = [];
   let lastEditable = null;
@@ -1147,7 +1173,7 @@
   document.addEventListener('click', e => {
     const b = e.target.closest('button, [role="button"]');
     if (!b || b.closest('#ktai-drawer, #ktai-fab')) return;
-    if (b.getBoundingClientRect().top < 110 && /ai\s*studio/i.test(norm(b.textContent))) {
+    if (b.id === 'ktAiOpen') {
       origBtnRef = b;
       if (bypassNext) { bypassNext = false; return; }
       e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();

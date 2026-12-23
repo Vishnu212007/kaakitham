@@ -158,7 +158,14 @@ async function runBrowserSmoke() {
 
     await cdp('Runtime.enable');
     await cdp('Page.enable');
-    await new Promise(r => setTimeout(r, 1400));
+    for (let i = 0; i < 30; i++) {
+      const ready = await cdp('Runtime.evaluate', {
+        returnByValue: true,
+        expression: `typeof createNewDocument === 'function' && typeof window.openKaakithamQrModal === 'function'`
+      });
+      if (ready?.result?.value) break;
+      await new Promise(r => setTimeout(r, 250));
+    }
 
     const checkResult = await cdp('Runtime.evaluate', {
       returnByValue: true,

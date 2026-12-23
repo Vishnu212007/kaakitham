@@ -50,9 +50,9 @@ const RATE_LIMIT_PER_IP = 60;
 
 const generatedFiles = new Map();
 
-// __kktBacklogAll5: safe fileId, accurate storedBytes recomputation, diagnostics
-function isSafeStoreId(id) {
-  return typeof id === 'string' && /^[A-Za-z0-9_-]{6,128}$/.test(id);
+// __kktStoreHardened: safe fileId validation, idempotent hydration & diagnostics
+function isSafeFileId(fileId) {
+  return typeof fileId === 'string' && /^[A-Za-z0-9_-]{6,128}$/.test(fileId);
 }
 
 function recomputeStoredBytes() {
@@ -63,11 +63,6 @@ function recomputeStoredBytes() {
   }
   storedBytes = total;
   return storedBytes;
-}
-
-// __kktStoreHardened: safe fileId validation, idempotent hydration & diagnostics
-function isSafeFileId(fileId) {
-  return typeof fileId === 'string' && /^[A-Za-z0-9_-]{6,128}$/.test(fileId);
 }
 
 function getStoreDiagnostics(now = Date.now()) {
@@ -138,7 +133,7 @@ function hydrateDownloadsFromDisk(now = Date.now()) {
 }
 
 function removeDownloadFromDisk(fileId) {
-  if (!STORE_DIR || !isSafeStoreId(fileId)) return;
+  if (!STORE_DIR || !isSafeFileId(fileId)) return;
   fs.rmSync(path.join(STORE_DIR, `${fileId}.bin`), { force: true });
   fs.rmSync(path.join(STORE_DIR, `${fileId}.json`), { force: true });
 }
@@ -270,7 +265,7 @@ function storeFile({ buffer, fileName, contentType, ttlMinutes, ttlHours, deckId
   const fileId = randomBytes(24).toString('base64url');
   const { effectiveMinutes, effectiveHours, ttlMs } = resolveTtlMs(ttlMinutes, ttlHours);
   const expiresAt = Date.now() + ttlMs;
-  generatedFiles.set(fileId, {
+  const entry = {
     fileId,
     deckId,
     documentId,
@@ -278,9 +273,13 @@ function storeFile({ buffer, fileName, contentType, ttlMinutes, ttlHours, deckId
     fileName,
     contentType,
     expiresAt,
+    ttlMinutes: effectiveMinutes,
+    ttlHours: effectiveHours,
     summary
-  });
+  };
+  generatedFiles.set(fileId, entry);
   storedBytes += buffer.length;
+  persistDownloadToDisk(entry, buffer);
   return {
     fileId,
     url: createDownloadUrl(fileId),
@@ -1606,6 +1605,13 @@ const httpServer = createHttpServer(async (req, res) => {
         const expectedBuf = Buffer.from(token, 'utf8');
         const providedBuf = typeof provided === 'string' ? Buffer.from(provided, 'utf8') : null;
         if (!providedBuf || providedBuf.length !== expectedBuf.length || !timingSafeEqual(providedBuf, expectedBuf)) {
+          res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ error: 'Forbidden' }));
+          return;
+        }
+      } else {
+        const ip = requestIp(req);
+        if (ip !== '127.0.0.1' && ip !== '::1' && ip !== '::ffff:127.0.0.1') {
           res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify({ error: 'Forbidden' }));
           return;

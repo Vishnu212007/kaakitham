@@ -573,6 +573,19 @@
     try { await resolveOrderedSlidePaths(z2); } catch { threwMissing = true; }
     assert('Missing PPTX relationship throws explicitly', threwMissing);
 
+    // 3. Importers must reject missing slide relationships explicitly (no filename-sorting fallback)
+    if (window.KaakithamPptxFix && typeof window.KaakithamPptxFix.importPptxFixed === 'function') {
+      const z2Buf = await z2.generateAsync({ type: 'arraybuffer' });
+      let importerThrew = false;
+      try {
+        const tmp = document.createElement('div');
+        await window.KaakithamPptxFix.importPptxFixed(z2Buf, tmp);
+      } catch {
+        importerThrew = true;
+      }
+      assert('PPTX importer rejects missing slide relationship explicitly', importerThrew);
+    }
+
     console.table(results);
     return results;
   };

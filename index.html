@@ -1721,8 +1721,6 @@
   </style>
 
   <link rel="stylesheet" href="./kaakitham-pptx-import-fix.css">
-
-  <link rel="stylesheet" href="./kaakitham-docx-import-fix.css">
   <link rel="stylesheet" href="./kaakitham-word-workspace.css?v=v88">
   <link rel="stylesheet" href="./kaakitham-ppt-workspace.css?v=v117">
 
@@ -1798,6 +1796,9 @@
       </button>
       <button class="btn btn-sm" id="navBtnZip" onclick="openStudioTool('zip')" title="ZIP Create & Browse">
         <i data-lucide="file-archive" size="14"></i> <span class="btn-label-hide-sm">ZIP</span>
+      </button>
+      <button class="btn btn-sm" id="ktTemplatesBtn" onclick="window.KaakithamTemplates && window.KaakithamTemplates.openModal()" title="Template Gallery & Smart Doc↔Deck Repurpose">
+        <i data-lucide="layout-template" size="14"></i> <span class="btn-label-hide-sm">Templates</span>
       </button>
       <button class="btn btn-sm" id="navBtnHome" onclick="goHome()" title="Welcome Studio">
         <i data-lucide="home" size="14"></i>
@@ -2012,6 +2013,7 @@
               <button class="btn" onclick="document.getElementById('convertWordInput').click()" title="Convert PowerPoint slides or images into a Word document"><i data-lucide="file-symlink" size="14"></i> Convert to Word</button>
               <button class="btn" onclick="window.openKaakithamWebBrowser && window.openKaakithamWebBrowser()" title="Browse, search, read & clip web pages into Kaakitham"><i data-lucide="globe" size="14"></i> Online Browser</button>
               <button class="btn" onclick="window.openKaakithamQrModal && window.openKaakithamQrModal('scan')" title="Scan a QR code to open a Word, PPT, or PDF document"><i data-lucide="qr-code" size="14"></i> QR Scan</button>
+              <button class="btn" onclick="window.KaakithamTemplates && window.KaakithamTemplates.openModal()" title="Start from Word/PPT templates or repurpose active documents"><i data-lucide="layout-template" size="14"></i> Templates &amp; Repurpose</button>
             </div>
           </div>
 
@@ -5507,9 +5509,9 @@
     <script src="./kaakitham-ppt-workspace.js?v=v117"></script>
 <script src="./kaakitham-pptx-autohook.js"></script>
 
-  <script src="./kaakitham-docx-import-fix.js"></script>
     <script src="./kaakitham-word-workspace.js?v=v88"></script>
 <script src="./kaakitham-docx-autohook.js"></script>
+<script src="./kaakitham-templates.js"></script>
 
 <!-- KT-PPT-INSERT-PHASE2-START -->
 <script defer src="./js/kt-ppt-insert.js"></script>

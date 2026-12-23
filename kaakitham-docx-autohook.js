@@ -38,23 +38,19 @@
     }, 120);
   }
 
+  const OPEN_INPUT_IDS = new Set(["openWordInput", "anyFileInput"]);
+
   document.addEventListener("change", (e) => {
     const t = e.target;
-    if (t && t.tagName === "INPUT" && t.type === "file") handleFileList(t.files, e);
+    if (t && t.tagName === "INPUT" && t.type === "file" && OPEN_INPUT_IDS.has(t.id)) {
+      handleFileList(t.files, e);
+    }
   }, true);
 
   document.addEventListener("drop", (e) => {
+    if (e.target && e.target.closest && e.target.closest("#studioHub")) return;
     if (e.dataTransfer && e.dataTransfer.files) handleFileList(e.dataTransfer.files, e);
   }, true);
-
-  const prevClick = HTMLInputElement.prototype.click;
-  HTMLInputElement.prototype.click = function () {
-    if (this && this.type === "file" && !this.__kktDocxWsBound) {
-      this.__kktDocxWsBound = true;
-      this.addEventListener("change", (ev) => handleFileList(this.files, ev));
-    }
-    return prevClick.apply(this, arguments);
-  };
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", ensurePill);
