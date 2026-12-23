@@ -105,8 +105,13 @@
 
       window.speechSynthesis.speak = function (utterance) {
         if (utterance && typeof utterance.addEventListener === 'function') {
-          utterance.addEventListener('end', () => setTimeout(clearReadAloudHighlights, 50), { once: true });
-          utterance.addEventListener('error', clearReadAloudHighlights, { once: true });
+          const onFinish = () => setTimeout(() => {
+            if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending) {
+              clearReadAloudHighlights();
+            }
+          }, 50);
+          utterance.addEventListener('end', onFinish, { once: true });
+          utterance.addEventListener('error', onFinish, { once: true });
         }
         startReadAloudWatcher();
         return origSpeak(utterance);
@@ -289,7 +294,8 @@
     /* Keep Show Ruler visible in Web Layout */
     if (/\bshow ruler\b|\bruler\b/i.test(label)) {
       setTimeout(() => {
-        const isActive = btn.classList.contains('active') || btn.getAttribute('aria-pressed') === 'true';
+        const ruler = document.getElementById('mswRuler');
+        const isActive = (ruler ? !ruler.hidden : false) || btn.classList.contains('active') || btn.getAttribute('aria-pressed') === 'true';
         document.body.classList.toggle('kt-ruler-force', isActive);
       }, 30);
     }

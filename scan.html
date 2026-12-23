@@ -327,15 +327,32 @@
       }
     };
 
+    const isFileOrDownloadUrl = (rawUrl) => {
+      if (!rawUrl) return false;
+      try {
+        const p = new URL(rawUrl, location.href).pathname;
+        return /\.(docx?|pdf|pptx?|zip|png|jpe?g|webp|txt|md|json|ktdoc)(?:$|[?#])/i.test(p) || /\/download\//i.test(p);
+      } catch {
+        return false;
+      }
+    };
+
     const docType = (params.get("t") || params.get("type") || "word").toLowerCase();
     const word = (params.get("w") || "Invoice 04").trim();
     const msg = (params.get("m") || `Scanned ${word} via Kaakitham`).trim();
     const to = (params.get("to") || "").replace(/[^\d]/g, "");
-    const fileParam = params.get("file") ? safeUrl(params.get("file"), "") : "";
+    const rawOpenParam = params.get("open") ? safeUrl(params.get("open"), "") : "";
+    const rawUrlParam = params.get("url") ? safeUrl(params.get("url"), "") : "";
+    const fileParam = (params.get("file") ? safeUrl(params.get("file"), "") : "")
+      || (isFileOrDownloadUrl(rawOpenParam) ? rawOpenParam : "")
+      || (isFileOrDownloadUrl(rawUrlParam) ? rawUrlParam : "");
     const app = (params.get("app") || "wa").toLowerCase();
 
     // Build Kaakitham editor deep-link so clicking Open launches the exact doc/file
-    const openObj = new URL(safeUrl(params.get("open") || baseAppUrl));
+    const effectiveOpenTarget = (!isFileOrDownloadUrl(rawOpenParam) && rawOpenParam)
+      || (!isFileOrDownloadUrl(rawUrlParam) && rawUrlParam)
+      || baseAppUrl;
+    const openObj = new URL(effectiveOpenTarget);
     if (fileParam) openObj.searchParams.set("file", fileParam);
     if (params.get("kt")) openObj.searchParams.set("kt", params.get("kt"));
     if (params.get("docId")) openObj.searchParams.set("docId", params.get("docId"));
@@ -400,7 +417,7 @@
     if (params.has("w")) wordInput.value = word;
     if (params.has("m")) msgInput.value = msg;
     if (params.has("to")) toInput.value = to;
-    if (params.has("open") || fileParam) openInput.value = fileParam || openObj.href;
+    if (params.has("open") || params.has("url") || fileParam) openInput.value = fileParam || openObj.href;
     if (params.has("app")) appInput.value = app;
     if (["word", "ppt", "pdf", "zip"].includes(docType)) typeInput.value = docType;
 
@@ -412,7 +429,12 @@
       const cleanTo = toInput.value.trim().replace(/[^\d]/g, "");
       if (cleanTo) u.searchParams.set("to", cleanTo);
       const rawOpen = safeUrl(openInput.value.trim() || baseAppUrl);
-      u.searchParams.set("open", rawOpen);
+      if (isFileOrDownloadUrl(rawOpen)) {
+        u.searchParams.set("file", rawOpen);
+        u.searchParams.set("open", baseAppUrl);
+      } else {
+        u.searchParams.set("open", rawOpen);
+      }
       u.searchParams.set("app", appInput.value);
       u.hash = "kk=1";
       return u.toString();

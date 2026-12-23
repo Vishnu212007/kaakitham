@@ -292,16 +292,26 @@
 
     const activeMarked = document.querySelector('#pagesWrapper .doc-page.active-page');
     if (activeMarked) activeMarked.classList.remove('active-page');
+    const hadCapturing = document.body.classList.contains('kaakitham-capturing');
+    const hadFormsCapturing = document.body.classList.contains('kaakitham-forms-capturing');
     document.body.classList.add('kaakitham-capturing', 'kaakitham-forms-capturing');
 
     const domPages = Array.from(document.querySelectorAll('#pagesWrapper .doc-page'));
     const hasRotated = currentPages.some(p => p && (((Number(p.rotation) || 0) % 360) + 360) % 360 !== 0);
     if (hasRotated) {
-      domPages.forEach(card => {
+      domPages.forEach((card, idx) => {
+        const p = currentPages[idx];
+        const dims = (p && p.pdfBgWidth && p.pdfBgHeight)
+          ? { width: Number(p.pdfBgWidth), height: Number(p.pdfBgHeight) }
+          : (p && typeof window.getKaakithamPageDimensions === 'function'
+              ? window.getKaakithamPageDimensions(p)
+              : (p && p.isSlide ? { width: 960, height: 540 } : { width: 794, height: 1123 }));
         card.style.position = '';
         card.style.top = '';
         card.style.left = '';
-        card.style.width = '';
+        card.style.width = dims.width + 'px';
+        card.style.height = dims.height + 'px';
+        card.style.minHeight = dims.height + 'px';
         card.style.transformOrigin = '';
         card.style.transform = '';
       });
@@ -327,13 +337,25 @@
         if (!canvas || canvas.width <= 0 || canvas.height <= 0) continue;
 
         if (p.rotation) {
-          canvas = rotateCanvasIfNeeded(canvas, p.rotation);
+          const rotCanvas = rotateCanvasIfNeeded(canvas, p.rotation);
+          if (rotCanvas !== canvas) {
+            canvas.width = 0;
+            canvas.height = 0;
+          }
+          canvas = rotCanvas;
         }
         if (grayscaleEnabled) {
-          canvas = toGrayscaleCanvas(canvas);
+          const grayCanvas = toGrayscaleCanvas(canvas);
+          if (grayCanvas !== canvas) {
+            canvas.width = 0;
+            canvas.height = 0;
+          }
+          canvas = grayCanvas;
         }
 
         const pngBlob = await canvasToPngBlob(canvas);
+        canvas.width = 0;
+        canvas.height = 0;
         blobs.push(pngBlob);
       }
 
@@ -369,7 +391,8 @@
       console.error('[Kaakitham Page Images]', err);
       notify(err && err.message ? err.message : 'Failed to export page images');
     } finally {
-      document.body.classList.remove('kaakitham-capturing', 'kaakitham-forms-capturing');
+      if (!hadCapturing) document.body.classList.remove('kaakitham-capturing');
+      if (!hadFormsCapturing) document.body.classList.remove('kaakitham-forms-capturing');
       if (activeMarked) activeMarked.classList.add('active-page');
       if (hasRotated && typeof window.renderPages === 'function') {
         window.renderPages();
@@ -443,7 +466,12 @@
       });
 
       if (grayscaleEnabled) {
-        fullCanvas = toGrayscaleCanvas(fullCanvas);
+        const grayCanvas = toGrayscaleCanvas(fullCanvas);
+        if (grayCanvas !== fullCanvas) {
+          fullCanvas.width = 0;
+          fullCanvas.height = 0;
+        }
+        fullCanvas = grayCanvas;
       }
 
       if (isSlide) {
@@ -469,6 +497,8 @@
         slices.push({ canvas: sliceCanvas, isSlide: false });
         y += sliceH;
       }
+      fullCanvas.width = 0;
+      fullCanvas.height = 0;
       return slices;
     } finally {
       host.remove();
@@ -496,18 +526,31 @@
       const buf = await file.arrayBuffer();
       const pdfDoc = await pdfjsLib.getDocument({ data: buf }).promise;
       const pagesOut = [];
-      for (let pNum = 1; pNum <= pdfDoc.numPages; pNum++) {
-        const page = await pdfDoc.getPage(pNum);
-        const vp = page.getViewport({ scale: currentImageScale });
-        let c = document.createElement('canvas');
-        c.width = Math.max(1, Math.round(vp.width));
-        c.height = Math.max(1, Math.round(vp.height));
-        const ctx = c.getContext('2d');
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, c.width, c.height);
-        await page.render({ canvasContext: ctx, viewport: vp }).promise;
-        if (grayscaleEnabled) c = toGrayscaleCanvas(c);
-        pagesOut.push({ canvas: c, isSlide: vp.width > vp.height, customPt: [vp.width, vp.height] });
+      try {
+        for (let pNum = 1; pNum <= pdfDoc.numPages; pNum++) {
+          const page = await pdfDoc.getPage(pNum);
+          const vp = page.getViewport({ scale: currentImageScale });
+          let c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(vp.width));
+          c.height = Math.max(1, Math.round(vp.height));
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, c.width, c.height);
+          await page.render({ canvasContext: ctx, viewport: vp }).promise;
+          if (grayscaleEnabled) {
+            const gray = toGrayscaleCanvas(c);
+            if (gray !== c) {
+              c.width = 0;
+              c.height = 0;
+            }
+            c = gray;
+          }
+          pagesOut.push({ canvas: c, isSlide: vp.width > vp.height, customPt: [vp.width, vp.height] });
+        }
+      } finally {
+        if (pdfDoc && typeof pdfDoc.destroy === 'function') {
+          await pdfDoc.destroy().catch(() => {});
+        }
       }
       return pagesOut;
     }
@@ -569,6 +612,8 @@
       const x = Math.max(0, +((w - dw) / 2).toFixed(2));
       const y = Math.max(0, +((h - dh) / 2).toFixed(2));
       pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', x, y, dw, dh);
+      c.width = 0;
+      c.height = 0;
     });
 
     if (!pdf) throw new Error('No pages rendered');
@@ -595,7 +640,10 @@
     const zip = new window.JSZip();
     const pad = Math.max(2, String(renderedPages.length).length);
     for (let index = 0; index < renderedPages.length; index++) {
-      const blob = await canvasToPngBlob(renderedPages[index].canvas);
+      const c = renderedPages[index].canvas;
+      const blob = await canvasToPngBlob(c);
+      c.width = 0;
+      c.height = 0;
       zip.file(`page_${String(index + 1).padStart(pad, '0')}.png`, blob);
     }
     return zip.generateAsync({
@@ -752,7 +800,10 @@
           } else {
             const pad = Math.max(2, String(rendered.length).length);
             for (let pIdx = 0; pIdx < rendered.length; pIdx++) {
-              const pngBlob = await canvasToPngBlob(rendered[pIdx].canvas);
+              const c = rendered[pIdx].canvas;
+              const pngBlob = await canvasToPngBlob(c);
+              c.width = 0;
+              c.height = 0;
               const entryName = rendered.length === 1
                 ? `${baseName}.png`
                 : `${baseName}_page_${String(pIdx + 1).padStart(pad, '0')}.png`;
@@ -776,7 +827,9 @@
       }
     }
 
-    if (!batchCancelRequested && successCount > 0) {
+    if (batchCancelRequested) {
+      if (progressText) progressText.textContent = 'Cancelled.';
+    } else if (successCount > 0) {
       if (progressText) progressText.textContent = 'Packaging ZIP archive…';
       try {
         const zipBlob = await zip.generateAsync({

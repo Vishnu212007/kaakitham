@@ -43,6 +43,7 @@
   });
 
   function getSlideIdx() {
+    if (typeof activePageIndex === 'number') return activePageIndex;
     if (typeof currentPageIndex === 'number') return currentPageIndex;
     const eds = Array.from(document.querySelectorAll('.page-editable'));
     const ed = getActiveEditable();
@@ -52,13 +53,13 @@
 
   function getActiveEditable() {
     if (lastEditable && document.body.contains(lastEditable) && isVis(lastEditable)) return lastEditable;
-    return document.querySelector('.page-card.active .page-editable, .slide.active .page-editable, .page.active .page-editable, .page-editable');
+    return document.querySelector('.doc-page.active-page .page-editable, .page-card.active .page-editable, .slide.active .page-editable, .page.active .page-editable, .page-editable');
   }
 
   function getActiveSlideCard() {
     const ed = getActiveEditable();
     if (!ed) return null;
-    const card = ed.closest('.page-card, .slide-card, .slide-canvas, .page-wrapper, .page') || ed.parentElement;
+    const card = ed.closest('.doc-page, .page-card, .slide-card, .slide-canvas, .page-wrapper, .page') || ed.parentElement;
     if (card && getComputedStyle(card).position === 'static') card.style.position = 'relative';
     return card;
   }
@@ -559,7 +560,7 @@
         const cs = document.getElementById('kth1FCase').checked;
         const all = document.getElementById('kth1FAllSlides').checked;
         const scopes = all ? Array.from(document.querySelectorAll('.page-editable')) : [getActiveEditable()].filter(Boolean);
-        const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\</body>'), cs ? 'g' : 'gi');
+        const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), cs ? 'g' : 'gi');
         scopes.forEach(ed => {
           const w = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
           const nodes = []; let n;
@@ -742,7 +743,7 @@
         if (keys.length) {
           addMsep(m); addMhdr(m, 'Existing Sections');
           keys.forEach(k => addMi(m, `§ ${sections[k]}`, () => {
-            const thumbs = document.querySelectorAll('.slide-thumb, .thumb, [data-slide-idx]');
+            const thumbs = document.querySelectorAll('.thumb-card, .slide-thumb, .thumb, [data-slide-idx]');
             if (thumbs[k]) thumbs[k].click();
           }, `Slide ${k + 1}`));
           addMsep(m);
@@ -1000,8 +1001,53 @@
     return bar;
   }
 
+  function isPptAddonAllowed() {
+    const ribbon = document.getElementById('mspptRibbon');
+    if (!ribbon || ribbon.hidden) return false;
+    if (!document.body.classList.contains('msppt-active')) return false;
+    if (document.getElementById('kkt-ppt-root')) return false;
+    if (window.KaakithamPptWorkspace && typeof window.KaakithamPptWorkspace.isActive === 'function' && window.KaakithamPptWorkspace.isActive()) return false;
+    return true;
+  }
+
+  function hideAuxiliaryPanes() {
+    closeMenu();
+    const fp = document.getElementById('kth1-find-panel');
+    if (fp && fp.classList.contains('open')) {
+      clearHighlights();
+      fp.classList.remove('open');
+    }
+    const sp = document.getElementById('kth1-sel-panel');
+    if (sp) sp.classList.remove('open');
+    document.querySelectorAll('[data-kt-offset-owner="kth1"]').forEach(el => {
+      el.style.marginTop = '';
+      delete el.dataset.ktOffsetOwner;
+    });
+  }
+
+  function attachModeObservers() {
+    if (typeof MutationObserver !== 'function') return;
+    if (!document.body.dataset.kth1BodyObs) {
+      document.body.dataset.kth1BodyObs = '1';
+      new MutationObserver(() => syncBar()).observe(document.body, {
+        attributes: true,
+        attributeFilter: ['class'],
+        childList: true
+      });
+    }
+    const rib = document.getElementById('mspptRibbon');
+    if (rib && !rib.dataset.kth1RibObs) {
+      rib.dataset.kth1RibObs = '1';
+      new MutationObserver(() => syncBar()).observe(rib, {
+        attributes: true,
+        attributeFilter: ['hidden', 'class', 'style']
+      });
+    }
+  }
+
   /* Mount directly below Kaakitham's native Home PPT ribbon strip */
   function findHomeRibbonAnchor() {
+    if (!isPptAddonAllowed()) return null;
     const newSlideBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'New Slide' && isVis(b));
     if (!newSlideBtn) return null;
     // Walk up to the horizontal ribbon container that holds New Slide, Duplicate, Delete, Layout, Font, Paragraph
@@ -1017,10 +1063,14 @@
   }
 
   function syncBar() {
-    const anchor = findHomeRibbonAnchor();
+    attachModeObservers();
+    const allowed = isPptAddonAllowed();
+    const anchor = allowed ? findHomeRibbonAnchor() : null;
     let bar = document.getElementById('kth1-bar');
-    if (!anchor) {
+    if (!allowed || !anchor) {
       if (bar) bar.classList.remove('kth1-show');
+      if (!allowed) hideAuxiliaryPanes();
+      else closeMenu();
       return;
     }
     if (!bar) bar = buildBar();
@@ -1061,5 +1111,6 @@
   document.addEventListener('click', () => setTimeout(() => { syncBar(); wireExisting(); }, 50), true);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { syncBar(); wireExisting(); });
   else { syncBar(); wireExisting(); }
-  document.addEventListener('kaakitham:tabchange', () => setTimeout(() => { syncBar(); wireExisting(); }, 30));
+  document.addEventListener('kaakitham:tabchange', () => { syncBar(); wireExisting(); setTimeout(() => { syncBar(); wireExisting(); }, 30); });
+  document.addEventListener('kaakitham:modechange', () => { syncBar(); wireExisting(); setTimeout(() => { syncBar(); wireExisting(); }, 30); });
 })();

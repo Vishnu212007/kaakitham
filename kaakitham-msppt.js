@@ -314,6 +314,7 @@
       tabButtons[key].setAttribute('aria-selected', String(active));
     });
     Object.keys(panels).forEach(key => panels[key].classList.toggle('active', key === name));
+    document.dispatchEvent(new CustomEvent('kaakitham:tabchange', { detail: { tab: name, source: 'msppt' } }));
   }
 
   function layoutMarkup(layout, title) {
@@ -462,7 +463,8 @@
       ['1. List', 'insertOrderedList', 'Toggle numbered list'],
       ['Left', 'justifyLeft', 'Align Left'],
       ['Center', 'justifyCenter', 'Align Center'],
-      ['Right', 'justifyRight', 'Align Right']
+      ['Right', 'justifyRight', 'Align Right'],
+      ['Justify', 'justifyFull', 'Justify text']
     ].forEach(([label, command, desc]) => {
       button(paraGroup, label, () => {
         if (typeof restoreSavedSelection === 'function') restoreSavedSelection();
@@ -981,14 +983,215 @@
 
     const exp = group(panel, 'Save & Export');
     button(exp, 'Export PPTX', () => {
-      if (typeof window.kaakithamExportPptx === 'function') window.kaakithamExportPptx();
-      else if (typeof exportToPptx === 'function') exportToPptx();
+      if (typeof window.exportToPPTX === 'function') window.exportToPPTX();
       else notify('Open Export menu to save .pptx');
     });
     button(exp, 'Export PDF', () => {
-      if (typeof exportToPdf === 'function') exportToPdf();
+      if (typeof window.exportToPDF === 'function') window.exportToPDF();
       else $('exportPdfBtn')?.click();
     });
+  }
+
+  function extractSlidePlainText(slide) {
+    if (!slide) return '';
+    const parts = [];
+    const collectHtml = html => {
+      if (!html) return;
+      const tmp = document.createElement('div');
+      tmp.innerHTML = String(html);
+      tmp.querySelectorAll('p,li,h1,h2,h3,h4,h5,h6,tr,div,br').forEach(node => {
+        if (node.tagName === 'BR') node.replaceWith('\n');
+      });
+      const txt = (tmp.innerText || tmp.textContent || '')
+        .replace(/\r\n/g, '\n')
+        .split('\n')
+        .map(line => line.replace(/\s+/g, ' ').trim())
+        .filter(Boolean)
+        .join('\n');
+      if (txt) parts.push(txt);
+    };
+    collectHtml(slide.html);
+    if (Array.isArray(slide.boxes)) {
+      slide.boxes.forEach(box => {
+        if (box && box.html) collectHtml(box.html);
+      });
+    }
+    return parts.join('\n').trim();
+  }
+
+  function computeLineDiffSummary(baseText, otherText) {
+    const aLines = String(baseText || '').split('\n').map(s => s.trim()).filter(Boolean);
+    const bLines = String(otherText || '').split('\n').map(s => s.trim()).filter(Boolean);
+    const aSet = new Set(aLines);
+    const bSet = new Set(bLines);
+    const removed = aLines.filter(line => !bSet.has(line));
+    const added = bLines.filter(line => !aSet.has(line));
+    return { removed, added };
+  }
+
+  function showDeckCompareModal(comparedSlides, fileName) {
+    const activeSlides = Array.isArray(pages) ? pages.filter(isSlidePage) : [];
+    const otherSlides = Array.isArray(comparedSlides) ? comparedSlides : [];
+    const maxCount = Math.max(activeSlides.length, otherSlides.length);
+    const rows = [];
+    let modifiedCount = 0;
+    let addedCount = 0;
+    let removedCount = 0;
+    let unchangedCount = 0;
+
+    for (let i = 0; i < maxCount; i++) {
+      const a = activeSlides[i] || null;
+      const b = otherSlides[i] || null;
+      const aTitle = a ? firstTitle(a.html) : '';
+      const bTitle = b ? firstTitle(b.html) : '';
+      const aText = a ? extractSlidePlainText(a) : '';
+      const bText = b ? extractSlidePlainText(b) : '';
+      let status = 'unchanged';
+      let diff = { removed: [], added: [] };
+      if (!a && b) {
+        status = 'added';
+        addedCount++;
+        diff.added = bText ? bText.split('\n').slice(0, 4) : [];
+      } else if (a && !b) {
+        status = 'removed';
+        removedCount++;
+        diff.removed = aText ? aText.split('\n').slice(0, 4) : [];
+      } else if (aTitle !== bTitle || aText !== bText) {
+        status = 'modified';
+        modifiedCount++;
+        diff = computeLineDiffSummary(aText, bText);
+      } else {
+        unchangedCount++;
+      }
+      rows.push({ index: i + 1, status, aTitle, bTitle, aText, bText, diff });
+    }
+
+    let modal = $('mspptCompareModal');
+    if (modal) modal.remove();
+    modal = document.createElement('div');
+    modal.id = 'mspptCompareModal';
+    modal.className = 'msppt-modal-backdrop open';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', 'Deck comparison summary');
+
+    const card = document.createElement('div');
+    card.className = 'msppt-modal-card';
+    card.style.width = 'min(760px, 96vw)';
+
+    const statusBadge = status => {
+      const styles = {
+        unchanged: 'background:#dcfce7;color:#166534;',
+        modified: 'background:#fef3c7;color:#92400e;',
+        added: 'background:#dbeafe;color:#1e40af;',
+        removed: 'background:#fee2e2;color:#991b1b;'
+      };
+      const labels = {
+        unchanged: 'Unchanged',
+        modified: 'Modified',
+        added: 'Added in Compared',
+        removed: 'Only in Active'
+      };
+      return `<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:.7rem;font-weight:700;${styles[status] || ''}">${labels[status] || status}</span>`;
+    };
+
+    const rowsHtml = rows.length
+      ? rows.map(row => {
+        const titleLine = row.status === 'modified' && row.aTitle !== row.bTitle
+          ? `<div style="font-size:.78rem;margin-top:4px;"><strong>Title:</strong> <span style="text-decoration:line-through;opacity:.75;">${escapeHtml(row.aTitle || '(Untitled)')}</span> → <span>${escapeHtml(row.bTitle || '(Untitled)')}</span></div>`
+          : `<div style="font-size:.78rem;margin-top:4px;"><strong>Title:</strong> ${escapeHtml(row.bTitle || row.aTitle || '(Untitled)')}</div>`;
+        let diffHtml = '';
+        if (row.status === 'modified') {
+          const remHtml = row.diff.removed.slice(0, 3).map(l => `<div style="color:#b91c1c;">− ${escapeHtml(l)}</div>`).join('');
+          const addHtml = row.diff.added.slice(0, 3).map(l => `<div style="color:#15803d;">+ ${escapeHtml(l)}</div>`).join('');
+          diffHtml = (remHtml || addHtml)
+            ? `<div style="margin-top:6px;padding:6px 8px;border-radius:6px;background:var(--bg-subtle);font-size:.74rem;line-height:1.45;">${remHtml}${addHtml}</div>`
+            : `<div style="margin-top:4px;font-size:.74rem;color:var(--text-muted);">Formatting or whitespace differences detected.</div>`;
+        } else if (row.status === 'added' && row.diff.added.length) {
+          diffHtml = `<div style="margin-top:6px;padding:6px 8px;border-radius:6px;background:#eff6ff;font-size:.74rem;color:#1e3a8a;">${row.diff.added.map(l => `+ ${escapeHtml(l)}`).join('<br>')}</div>`;
+        } else if (row.status === 'removed' && row.diff.removed.length) {
+          diffHtml = `<div style="margin-top:6px;padding:6px 8px;border-radius:6px;background:#fef2f2;font-size:.74rem;color:#991b1b;">${row.diff.removed.map(l => `− ${escapeHtml(l)}`).join('<br>')}</div>`;
+        }
+        return `<div style="padding:10px 12px;border:1px solid var(--border);border-radius:8px;margin-top:8px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <strong style="font-size:.84rem;">Slide ${row.index}</strong>
+            ${statusBadge(row.status)}
+          </div>
+          ${titleLine}
+          ${diffHtml}
+        </div>`;
+      }).join('')
+      : '<div style="padding:12px;color:var(--text-muted);">No slides to compare.</div>';
+
+    card.innerHTML =
+      '<div class="msppt-modal-header"><h2>Compare Decks</h2>' +
+      '<button type="button" class="tool-btn msppt-button msppt-close" id="mspptCompareClose">Close</button></div>' +
+      `<div style="font-size:.8rem;color:var(--text-secondary);margin-bottom:8px;">Comparing active deck (<strong>${activeSlides.length}</strong> slide${activeSlides.length === 1 ? '' : 's'}) against <strong>${escapeHtml(fileName || 'Selected Deck')}</strong> (<strong>${otherSlides.length}</strong> slide${otherSlides.length === 1 ? '' : 's'})</div>` +
+      `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;font-size:.76rem;">` +
+      `<span style="padding:4px 9px;border-radius:6px;background:#fef3c7;color:#92400e;">Modified: <strong>${modifiedCount}</strong></span>` +
+      `<span style="padding:4px 9px;border-radius:6px;background:#dbeafe;color:#1e40af;">Added: <strong>${addedCount}</strong></span>` +
+      `<span style="padding:4px 9px;border-radius:6px;background:#fee2e2;color:#991b1b;">Removed: <strong>${removedCount}</strong></span>` +
+      `<span style="padding:4px 9px;border-radius:6px;background:#dcfce7;color:#166534;">Unchanged: <strong>${unchangedCount}</strong></span>` +
+      `</div>` +
+      `<div style="max-height:52vh;overflow:auto;padding-right:2px;">${rowsHtml}</div>` +
+      '<div class="msppt-modal-actions"><button type="button" class="tool-btn msppt-button msppt-primary" id="mspptCompareDone">Done</button></div>';
+
+    modal.appendChild(card);
+    document.body.appendChild(modal);
+    const close = () => modal.remove();
+    $('mspptCompareClose').addEventListener('click', close);
+    $('mspptCompareDone').addEventListener('click', close);
+    modal.addEventListener('click', e => { if (e.target === modal) close(); });
+    modal.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+    $('mspptCompareClose').focus();
+  }
+
+  async function compareDecksWithFile(file) {
+    if (!file) return null;
+    try {
+      let comparedSlides = [];
+      if (/\.pptx$/i.test(file.name)) {
+        const buf = await file.arrayBuffer();
+        comparedSlides = await extractKaakithamPptxSlides(buf, file.name);
+      } else {
+        const raw = JSON.parse(await file.text());
+        const list = Array.isArray(raw)
+          ? raw
+          : (Array.isArray(raw && raw.pages) ? raw.pages : (Array.isArray(raw && raw.slides) ? raw.slides : []));
+        const slideOnly = list.some(isSlidePage) ? list.filter(isSlidePage) : list;
+        comparedSlides = slideOnly.map((item, idx) => ({
+          html: typeof item?.html === 'string' ? item.html : `<h1>${escapeHtml(item?.title || `Slide ${idx + 1}`)}</h1>`,
+          boxes: Array.isArray(item?.boxes) ? item.boxes : [],
+          isSlide: true
+        }));
+      }
+      showDeckCompareModal(comparedSlides, file.name);
+      return comparedSlides;
+    } catch (err) {
+      notify(`Could not compare deck: ${err && err.message ? err.message : 'invalid file'}`);
+      return null;
+    }
+  }
+
+  function openCompareDecksPicker() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.pptx,.ktdoc,.json';
+    input.hidden = true;
+    const cleanup = () => {
+      if (input.parentNode) input.remove();
+    };
+    input.addEventListener('cancel', () => {
+      cleanup();
+    });
+    input.addEventListener('change', async () => {
+      const file = input.files && input.files[0];
+      cleanup();
+      if (!file) return;
+      await compareDecksWithFile(file);
+    });
+    document.body.appendChild(input);
+    input.click();
   }
 
   function buildReviewPanel() {
@@ -1049,6 +1252,14 @@
     button(comments, 'Speaker Notes', () => {
       const notesInput = $('mspptNotesInput') || document.querySelector('[data-msppt-notes]');
       if (notesInput) {
+        if (notesInput.hidden) {
+          notesInput.hidden = false;
+          const toggle = notesInput.closest('#mspptSpeakerNotes')?.querySelector('.msppt-notes-head button');
+          if (toggle) {
+            toggle.textContent = 'Collapse';
+            toggle.setAttribute('aria-expanded', 'true');
+          }
+        }
         notesInput.focus();
         notesInput.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       } else {
@@ -1057,10 +1268,7 @@
     });
 
     const cmp = group(panel, 'Compare');
-    button(cmp, 'Compare Decks', () => {
-      if (typeof $('pdfToolsCompare')?.click === 'function') $('pdfToolsCompare').click();
-      else notify('Compare tool is in the Review / PDF bar');
-    });
+    button(cmp, 'Compare Decks', openCompareDecksPicker, 'Compare active deck against a .pptx, .ktdoc, or .json deck');
   }
 
   function buildViewPanel() {
@@ -1281,9 +1489,17 @@
     const page = currentPage();
     const editingSlide = typeof viewMode !== 'undefined' && viewMode === 'editor' && isSlidePage(page);
     const ribbonOpen = !!($('editRibbon') && $('editRibbon').classList.contains('open'));
+    const prevActive = document.body.classList.contains('msppt-active');
+    const prevHidden = ribbon ? ribbon.hidden : true;
     document.body.classList.toggle('msppt-active', editingSlide);
     if (ribbon) ribbon.hidden = !(editingSlide && ribbonOpen);
     updateRibbonState();
+    const nextHidden = ribbon ? ribbon.hidden : true;
+    if (prevActive !== editingSlide || prevHidden !== nextHidden) {
+      document.dispatchEvent(new CustomEvent('kaakitham:modechange', {
+        detail: { mspptActive: editingSlide, ribbonVisible: !nextHidden }
+      }));
+    }
   }
 
   function applyBackground(element, page) {
@@ -2827,6 +3043,8 @@
     }, 'Collapse or expand speaker notes');
     toggle.setAttribute('aria-expanded', 'true');
     const textarea = document.createElement('textarea');
+    textarea.id = 'mspptNotesInput';
+    textarea.dataset.mspptNotes = '1';
     textarea.value = typeof page.notes === 'string' ? page.notes : '';
     textarea.placeholder = 'Add private presenter notes for this slide…';
     textarea.setAttribute('aria-label', 'Speaker notes for active slide');
@@ -4055,7 +4273,10 @@
       setSlideAnimation,
       setSlideStagger,
       getVisibleSlideIndexes: slideShowIndices,
-      applyLayout
+      applyLayout,
+      compareDecks: openCompareDecksPicker,
+      compareDecksWithFile,
+      compareDecksWithSlides: showDeckCompareModal
     };
     if (typeof window.renderPresentSlide === 'function') {
       const render = window.renderPresentSlide;

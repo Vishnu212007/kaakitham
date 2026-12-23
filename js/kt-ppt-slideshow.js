@@ -73,13 +73,14 @@
   /* Slide Helpers */
   function getAllCards() {
     const eds = Array.from(document.querySelectorAll('.page-editable'));
-    const cards = eds.map(ed => ed.closest('.page-card, .slide-card, .slide-canvas, .page-wrapper, .page') || ed.parentElement).filter(Boolean);
+    const cards = eds.map(ed => ed.closest('.doc-page, .page-card, .slide-card, .slide-canvas, .page-wrapper, .page') || ed.parentElement).filter(Boolean);
     return Array.from(new Set(cards));
   }
   function getSlideIdx() {
+    if (typeof activePageIndex === 'number') return activePageIndex;
     if (typeof currentPageIndex === 'number') return currentPageIndex;
     const eds = Array.from(document.querySelectorAll('.page-editable'));
-    const act = document.querySelector('.page-card.active .page-editable, .slide.active .page-editable, .page.active .page-editable');
+    const act = document.querySelector('.doc-page.active-page .page-editable, .page-card.active .page-editable, .slide.active .page-editable, .page.active .page-editable');
     if (act) { const i = eds.indexOf(act); if (i >= 0) return i; }
     const vis = eds.findIndex(isVis);
     return vis >= 0 ? vis : 0;
@@ -443,14 +444,14 @@
   /* Full-Screen Show Player + Rehearsal Mode */
   let showCtx = null;
 
-  function launchShow({ mode = 'beginning', rehearse = false } = {}) {
-    const startIdx = mode === 'current' ? getSlideIdx() : 0;
+  function launchShow({ mode = 'beginning', rehearse = false, startAt = null } = {}) {
+    const startIdx = typeof startAt === 'number' ? startAt : (mode === 'current' ? getSlideIdx() : 0);
     if (!rehearse && state.usePresenterView && state.setup.showType === 'speaker' && mode !== 'force-full') {
       launchPresenterView(mode, startIdx);
       return;
     }
     const seq = buildSequence(mode, startIdx);
-    let pos = mode === 'current' ? Math.max(0, seq.indexOf(startIdx)) : 0;
+    let pos = (typeof startAt === 'number' || mode === 'current') ? Math.max(0, seq.indexOf(startIdx)) : 0;
     let tool = 'pointer';
     let curtain = '';
     let autoTm = null;
@@ -791,7 +792,7 @@
     document.getElementById('ktsPvClr').onclick = () => ink.clear();
     document.getElementById('ktsPvBlk').onclick = () => { curtain = curtain ? '' : '#000'; pushToAudience(seq[pos], curtain); toast(curtain ? 'Audience screen blacked out' : 'Audience screen resumed'); };
     document.getElementById('ktsPvAud').onclick = () => openAudienceWindow(seq[pos]);
-    document.getElementById('ktsPvFull').onclick = () => { const cur = seq[pos]; exit(); launchShow({ mode: 'force-full', rehearse: false }); };
+    document.getElementById('ktsPvFull').onclick = () => { const cur = seq[pos]; exit(); launchShow({ mode: 'force-full', rehearse: false, startAt: cur }); };
     document.getElementById('ktsPvEnd').onclick = exit;
     pv.querySelectorAll('[data-ptl]').forEach(b => b.onclick = () => {
       tool = b.dataset.ptl;
@@ -1157,10 +1158,45 @@
     return best;
   }
 
+  function isPptAddonAllowed() {
+    const ribbon = document.getElementById('mspptRibbon');
+    if (!ribbon || ribbon.hidden) return false;
+    if (!document.body.classList.contains('msppt-active')) return false;
+    if (document.getElementById('kkt-ppt-root')) return false;
+    if (window.KaakithamPptWorkspace && typeof window.KaakithamPptWorkspace.isActive === 'function' && window.KaakithamPptWorkspace.isActive()) return false;
+    return true;
+  }
+
+  function attachModeObservers() {
+    if (typeof MutationObserver !== 'function') return;
+    if (!document.body.dataset.ktsBodyObs) {
+      document.body.dataset.ktsBodyObs = '1';
+      new MutationObserver(() => syncBar()).observe(document.body, {
+        attributes: true,
+        attributeFilter: ['class'],
+        childList: true
+      });
+    }
+    const rib = document.getElementById('mspptRibbon');
+    if (rib && !rib.dataset.ktsRibObs) {
+      rib.dataset.ktsRibObs = '1';
+      new MutationObserver(() => syncBar()).observe(rib, {
+        attributes: true,
+        attributeFilter: ['hidden', 'class', 'style']
+      });
+    }
+  }
+
   function setWorkspaceOffset(ribbonBottom, heightPx) {
     if (shiftedTarget && document.body.contains(shiftedTarget) && shiftedTarget.dataset.ktOffsetOwner === 'kts') {
       shiftedTarget.style.marginTop = '';
       delete shiftedTarget.dataset.ktOffsetOwner;
+    }
+    if (!heightPx) {
+      document.querySelectorAll('[data-kt-offset-owner="kts"]').forEach(el => {
+        el.style.marginTop = '';
+        delete el.dataset.ktOffsetOwner;
+      });
     }
     shiftedTarget = null;
     if (!heightPx) return;
@@ -1169,7 +1205,7 @@
       const r = el.getBoundingClientRect();
       return r.top >= ribbonBottom - 4 && r.top <= ribbonBottom + 18 && r.width >= window.innerWidth * 0.75 && r.height >= 220;
     });
-    if (target) {
+    if (target && (!target.dataset.ktOffsetOwner || target.dataset.ktOffsetOwner === 'kts')) {
       target.style.marginTop = heightPx + 'px';
       target.dataset.ktOffsetOwner = 'kts';
       shiftedTarget = target;
@@ -1177,16 +1213,20 @@
   }
 
   function syncBar() {
-    const strip = findPptTabStrip();
+    attachModeObservers();
+    const allowed = isPptAddonAllowed();
+    const strip = allowed ? findPptTabStrip() : null;
     let bar = document.getElementById('kts-bar');
-    if (!strip) {
-      if (bar) bar.classList.remove('kts-open');
+    if (!allowed || !strip) {
+      if (bar) { bar.classList.remove('kts-open'); bar.style.display = 'none'; }
+      closeMenu();
       setWorkspaceOffset(0, 0);
       return;
     }
     const active = detectActiveTab(strip);
     if (active !== 'Slide Show') {
       if (bar) { bar.classList.remove('kts-open'); bar.style.display = 'none'; }
+      closeMenu();
       renderedKey = '';
       setWorkspaceOffset(0, 0);
       return;
@@ -1207,10 +1247,10 @@
   }
 
   window.__ktsStatus = () => {
-    const s = findPptTabStrip();
+    const s = isPptAddonAllowed() ? findPptTabStrip() : null;
     const b = document.getElementById('kts-bar');
     const r = b ? b.getBoundingClientRect() : null;
-    return { hasStrip: !!s, activeTab: s ? detectActiveTab(s) : null, barOpen: b ? b.classList.contains('kts-open') : false, slideIdx: getSlideIdx(), hiddenCount: Object.keys(state.hidden).length, customShows: state.customShows.length, rect: r ? { top:Math.round(r.top), w:Math.round(r.width), h:Math.round(r.height) } : null };
+    return { allowed: isPptAddonAllowed(), hasStrip: !!s, activeTab: s ? detectActiveTab(s) : null, barOpen: b ? b.classList.contains('kts-open') : false, slideIdx: getSlideIdx(), hiddenCount: Object.keys(state.hidden).length, customShows: state.customShows.length, rect: r ? { top:Math.round(r.top), w:Math.round(r.width), h:Math.round(r.height) } : null };
   };
 
   document.addEventListener('click', e => {
@@ -1243,7 +1283,7 @@
       return;
     }
     // F5 / Shift+F5 shortcuts when PPT ribbon is open (use Ctrl+Shift+R to hard refresh)
-    if (e.key === 'F5' && !e.ctrlKey && !e.metaKey && findPptTabStrip()) {
+    if (e.key === 'F5' && !e.ctrlKey && !e.metaKey && isPptAddonAllowed() && findPptTabStrip()) {
       e.preventDefault();
       launchShow({ mode: e.shiftKey ? 'current' : 'beginning' });
     }
@@ -1252,5 +1292,6 @@
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', syncBar);
   else syncBar();
-  document.addEventListener('kaakitham:tabchange', () => setTimeout(syncBar, 30));
+  document.addEventListener('kaakitham:tabchange', () => { syncBar(); setTimeout(syncBar, 30); });
+  document.addEventListener('kaakitham:modechange', () => { syncBar(); setTimeout(syncBar, 30); });
 })();

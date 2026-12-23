@@ -376,8 +376,27 @@
           nw = Math.max(24, Math.round(nh * aspect));
         }
         if (selectedFloatItem) {
-          if (dir.includes('w')) nl = Math.max(0, Math.round(origLeft + (origW - nw)));
-          if (dir.includes('n')) nt = Math.max(0, Math.round(origTop + (origH - nh)));
+          if (dir.includes('w')) {
+            const rawLeft = Math.round(origLeft + (origW - nw));
+            if (rawLeft < 0) {
+              nl = 0;
+              nw = Math.max(24, origLeft + origW);
+              nh = Math.max(24, Math.round(nw / aspect));
+            } else {
+              nl = rawLeft;
+            }
+          }
+          if (dir.includes('n')) {
+            const rawTop = Math.round(origTop + (origH - nh));
+            if (rawTop < 0) {
+              nt = 0;
+              nh = Math.max(24, origTop + origH);
+              nw = Math.max(24, Math.round(nh * aspect));
+              if (dir.includes('w')) nl = Math.max(0, Math.round(origLeft + (origW - nw)));
+            } else {
+              nt = rawTop;
+            }
+          }
         }
       }
 
@@ -613,22 +632,33 @@
     });
   }
 
+  function applyCssFallbackTransform(img, floatItem) {
+    const rot = Number((floatItem && floatItem.rot !== undefined) ? floatItem.rot : (img.dataset.kaakithamRot || 0)) || 0;
+    const flip = (floatItem && floatItem.flip !== undefined) ? !!floatItem.flip : (img.dataset.kaakithamFlip === '1');
+    const parts = [];
+    if (rot) parts.push(`rotate(${rot}deg)`);
+    if (flip) parts.push('scaleX(-1)');
+    img.style.transform = parts.join(' ');
+  }
+
   async function rotateSelectedImage(deg) {
     if (!selectedImg || !selectedImg.isConnected) return;
     const img = selectedImg;
-    const curW = Math.max(24, selectedFloatItem ? selectedFloatItem.width : (img.offsetWidth || 240));
-    const curH = Math.max(24, selectedFloatItem ? selectedFloatItem.height : (img.offsetHeight || 180));
+    const floatItem = selectedFloatItem;
+    const curW = Math.max(24, floatItem ? floatItem.width : (img.offsetWidth || 240));
+    const curH = Math.max(24, floatItem ? floatItem.height : (img.offsetHeight || 180));
 
     try {
       const res = await transformImageViaCanvas(img, 'rotate', deg);
       isMutatingInternally = true;
       try {
         img.src = res.dataUrl;
-        if (selectedFloatItem) {
-          selectedFloatItem.src = res.dataUrl;
+        if (floatItem) {
+          floatItem.src = res.dataUrl;
+          delete floatItem.rot;
           if (res.swap) {
-            selectedFloatItem.width = curH;
-            selectedFloatItem.height = curW;
+            floatItem.width = curH;
+            floatItem.height = curW;
             const wrap = img.closest('.kaakitham-float-img-item');
             if (wrap) {
               wrap.style.width = curH + 'px';
@@ -648,10 +678,11 @@
       notify(`Rotated image ${deg > 0 ? '+90°' : '-90°'}`);
     } catch (_) {
       // Fallback CSS rotation if cross-origin canvas is tainted
-      const prev = Number(img.dataset.kaakithamRot || 0);
+      const prev = Number((floatItem && floatItem.rot) || img.dataset.kaakithamRot || 0);
       const next = ((prev + deg) % 360 + 360) % 360;
       img.dataset.kaakithamRot = String(next);
-      img.style.transform = next ? `rotate(${next}deg)` : '';
+      if (floatItem) floatItem.rot = next;
+      applyCssFallbackTransform(img, floatItem);
       commitChanges();
       positionOverlayAndToolbar();
     }
@@ -660,21 +691,27 @@
   async function flipSelectedImage() {
     if (!selectedImg || !selectedImg.isConnected) return;
     const img = selectedImg;
+    const floatItem = selectedFloatItem;
     try {
       const res = await transformImageViaCanvas(img, 'flipH', 0);
       isMutatingInternally = true;
       try {
         img.src = res.dataUrl;
-        if (selectedFloatItem) selectedFloatItem.src = res.dataUrl;
+        if (floatItem) {
+          floatItem.src = res.dataUrl;
+          delete floatItem.flip;
+        }
         commitChanges();
       } finally {
         isMutatingInternally = false;
       }
       notify('Flipped image horizontally');
     } catch (_) {
-      const flipped = img.dataset.kaakithamFlip === '1';
-      img.dataset.kaakithamFlip = flipped ? '0' : '1';
-      img.style.transform = flipped ? '' : 'scaleX(-1)';
+      const flipped = floatItem ? !!floatItem.flip : (img.dataset.kaakithamFlip === '1');
+      const nextFlip = !flipped;
+      img.dataset.kaakithamFlip = nextFlip ? '1' : '0';
+      if (floatItem) floatItem.flip = nextFlip;
+      applyCssFallbackTransform(img, floatItem);
       commitChanges();
     }
   }
@@ -699,6 +736,8 @@
         if (targetFloat) {
           targetFloat.src = dataUrl;
           targetFloat.alt = file.name;
+        } else if (targetImg.style.height && targetImg.style.height !== 'auto') {
+          targetImg.style.height = 'auto';
         }
         commitChanges();
       } finally {
@@ -707,6 +746,7 @@
       requestAnimationFrame(positionOverlayAndToolbar);
       notify(`Replaced image with ${file.name}`);
     };
+    reader.onerror = () => notify('Could not read replacement image');
     reader.readAsDataURL(file);
   }
 
@@ -745,6 +785,9 @@
     img.src = itemData.src;
     img.alt = itemData.alt || 'Image';
     img.style.opacity = String(itemData.opacity ?? 1);
+    if (itemData.rot) img.dataset.kaakithamRot = String(itemData.rot);
+    if (itemData.flip) img.dataset.kaakithamFlip = '1';
+    if (itemData.rot || itemData.flip) applyCssFallbackTransform(img, itemData);
     applyRoundedStyle(img, !!itemData.rounded);
     wrap.appendChild(img);
 
@@ -918,6 +961,7 @@
       const wrap = $('presentSlideWrap');
       const card = wrap ? wrap.querySelector('.doc-page') : null;
       if (!p || !card || !Array.isArray(p.images)) return;
+      card.querySelectorAll('.kaakitham-float-img-item').forEach(n => n.remove());
       p.images.forEach(item => {
         card.appendChild(createFloatingImageElement(idx, item, false));
       });
@@ -975,8 +1019,9 @@
 
   const origPalette = window.buildPaletteCommands;
   window.buildPaletteCommands = function () {
-    if (typeof origPalette === 'function') origPalette();
-    paletteItems.push(
+    if (typeof origPalette === 'function') origPalette.apply(this, arguments);
+    if (typeof paletteItems === 'undefined' || !Array.isArray(paletteItems)) return;
+    const entries = [
       { label: 'Adjust Selected Image', kbd: '', run: adjustFirstOrSelectedImage },
       { label: 'Insert Adjustable Image…', kbd: '', run: () => { if (typeof triggerInsertImage === 'function') triggerInsertImage(); } },
       {
@@ -995,7 +1040,12 @@
           deleteSelectedImage();
         }
       }
-    );
+    ];
+    entries.forEach(entry => {
+      if (!paletteItems.some(item => item && item.label === entry.label)) {
+        paletteItems.push(entry);
+      }
+    });
   };
 
   if (getPages().length > 0) {

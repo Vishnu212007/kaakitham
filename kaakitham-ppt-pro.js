@@ -46,8 +46,20 @@
     });
   }
 
+  function getPagesList() {
+    if (typeof pages !== 'undefined' && Array.isArray(pages)) return pages;
+    if (Array.isArray(window.pages)) return window.pages;
+    return [];
+  }
+
+  function getActiveSlide() {
+    const list = getPagesList();
+    const idx = typeof activePageIndex === 'number' ? activePageIndex : 0;
+    return list[idx] || null;
+  }
+
   function applyLayout(layout) {
-    const page = pages[activePageIndex];
+    const page = getActiveSlide();
     if (!page || !page.isSlide) return showToast('Select a slide first');
     if (!['title', 'content', 'columns', 'comparison', 'image-caption', 'blank'].includes(layout)) return;
     const source = document.createElement('div');
@@ -85,7 +97,7 @@
   }
 
   function setTransition(transition) {
-    const page = pages[activePageIndex];
+    const page = getActiveSlide();
     if (!page || !page.isSlide) return showToast('Select a slide first');
     page.transition = ['none', 'fade', 'slide', 'zoom'].includes(transition) ? transition : 'none';
     pushHistorySnapshot();
@@ -93,10 +105,14 @@
   }
 
   function renderSpeakerNotes() {
-    document.querySelectorAll('.ppt-pro-notes').forEach(panel => panel.remove());
-    const page = pages[activePageIndex];
+    document.querySelectorAll('.ppt-pro-notes').forEach(panel => {
+      clearTimeout(panel._historyTimer);
+      panel.remove();
+    });
+    const page = getActiveSlide();
     if (!page || !page.isSlide || viewMode !== 'editor') return;
-    const card = document.querySelectorAll('#pagesWrapper .doc-page')[activePageIndex];
+    const idx = typeof activePageIndex === 'number' ? activePageIndex : 0;
+    const card = document.querySelectorAll('#pagesWrapper .doc-page')[idx];
     const frame = card && card.closest('.page-frame');
     if (!frame) return;
     const panel = document.createElement('div');
@@ -126,9 +142,9 @@
   }
 
   function syncSlideControls() {
-    const page = pages[activePageIndex];
+    const page = getActiveSlide();
     const controls = $('pptProControls');
-    if (controls) controls.style.display = viewMode === 'editor' && page && page.isSlide ? 'inline-flex' : 'none';
+    if (controls) controls.style.display = typeof viewMode !== 'undefined' && viewMode === 'editor' && page && page.isSlide ? 'inline-flex' : 'none';
     const layout = $('pptProLayout');
     const transition = $('pptProTransition');
     if (page && page.isSlide) {
@@ -170,11 +186,13 @@
       const previousRenderPresentSlide = window.renderPresentSlide;
       window.renderPresentSlide = function () {
         previousRenderPresentSlide.apply(this, arguments);
-        const page = pages[presentIndex];
+        const list = getPagesList();
+        const page = typeof presentIndex === 'number' ? list[presentIndex] : null;
         notes.textContent = page && typeof page.notes === 'string' && page.notes.trim()
           ? page.notes
           : 'No speaker notes for this slide.';
-        const card = $('presentSlideWrap').querySelector('.doc-page');
+        const wrap = $('presentSlideWrap');
+        const card = wrap ? wrap.querySelector('.doc-page') : null;
         const transition = page && page.transition;
         if (!card || !transition || transition === 'none' || typeof card.animate !== 'function') return;
         const options = {
@@ -191,6 +209,7 @@
     const previousBuildPalette = window.buildPaletteCommands;
     window.buildPaletteCommands = function () {
       previousBuildPalette.apply(this, arguments);
+      if (typeof paletteItems === 'undefined' || !Array.isArray(paletteItems)) return;
       const commands = [
         { label: 'Slide Layout: Title Slide', run: () => applyLayout('title') },
         { label: 'Slide Layout: Title & Content', run: () => applyLayout('content') },

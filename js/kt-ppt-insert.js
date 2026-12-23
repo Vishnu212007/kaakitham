@@ -74,16 +74,17 @@
 
   function getActiveEditable() {
     if (lastEditable && document.body.contains(lastEditable) && isVis(lastEditable)) return lastEditable;
-    return document.querySelector('.page-card.active .page-editable, .slide.active .page-editable, .page.active .page-editable, .page-editable');
+    return document.querySelector('.doc-page.active-page .page-editable, .page-card.active .page-editable, .slide.active .page-editable, .page.active .page-editable, .page-editable');
   }
   function getActiveSlideCard() {
     const ed = getActiveEditable();
     if (!ed) return null;
-    const card = ed.closest('.page-card, .slide-card, .slide-canvas, .page-wrapper, .page') || ed.parentElement;
+    const card = ed.closest('.doc-page, .page-card, .slide-card, .slide-canvas, .page-wrapper, .page') || ed.parentElement;
     if (card && getComputedStyle(card).position === 'static') card.style.position = 'relative';
     return card;
   }
   function getSlideIdx() {
+    if (typeof activePageIndex === 'number') return activePageIndex;
     if (typeof currentPageIndex === 'number') return currentPageIndex;
     const eds = Array.from(document.querySelectorAll('.page-editable'));
     const i = eds.indexOf(getActiveEditable());
@@ -91,7 +92,7 @@
   }
   function switchToSlide(oneBasedIdx) {
     const idx = Math.max(0, oneBasedIdx - 1);
-    const thumbs = Array.from(document.querySelectorAll('.slide-thumb, .thumb, [data-slide-idx], [data-page-idx]'));
+    const thumbs = Array.from(document.querySelectorAll('.thumb-card, .slide-thumb, .thumb, [data-slide-idx], [data-page-idx]'));
     if (thumbs[idx]) { thumbs[idx].click(); toast(`Jumped to Slide ${idx + 1}`); return; }
     const eds = document.querySelectorAll('.page-editable');
     if (eds[idx]) { eds[idx].scrollIntoView({ behavior: 'smooth', block: 'center' }); eds[idx].focus(); toast(`Slide ${idx + 1}`); }
@@ -793,8 +794,24 @@
         });
         addMi(m, 'Embed Custom SVG...', () => {
           const svg = prompt('Paste <svg>...</svg> markup:', '<svg viewBox="0 0 120 60" xmlns="http://www.w3.org/2000/svg"><rect width="120" height="60" rx="12" fill="#ea580c"/><text x="60" y="38" fill="#fff" font-size="20" text-anchor="middle" font-family="sans-serif">SVG</text></svg>');
-          if (svg && /^\s*<svg[\s>]/i.test(svg) && !/<script/i.test(svg) && !/on\w+=/i.test(svg)) {
-            addSlideObj(`<div style="width:100%;height:100%">${svg}</div>`, 200, 100, 'SVG Object');
+          const safeSvg = (() => {
+            if (!svg || !/^\s*<svg[\s>]/i.test(svg)) return '';
+            const doc = new DOMParser().parseFromString(svg, 'text/html');
+            const root = doc.body.querySelector('svg');
+            if (!root) return '';
+            root.querySelectorAll('script,foreignObject,iframe,object,embed,link,meta,base').forEach(n => n.remove());
+            root.querySelectorAll('*').forEach(el => {
+              Array.from(el.attributes).forEach(at => {
+                const n = at.name.toLowerCase();
+                const v = (at.value || '').trim();
+                if (n.startsWith('on') || n === 'srcdoc') el.removeAttribute(at.name);
+                else if (/^(href|xlink:href|src)$/i.test(n) && /^(javascript|vbscript|data:text\/html)/i.test(v)) el.removeAttribute(at.name);
+              });
+            });
+            return root.outerHTML;
+          })();
+          if (safeSvg) {
+            addSlideObj(`<div style="width:100%;height:100%">${safeSvg}</div>`, 200, 100, 'SVG Object');
           } else toast('Provide safe <svg>...</svg> markup without scripts.');
         });
       });
@@ -879,8 +896,46 @@
     return bar;
   }
 
+  function isPptAddonAllowed() {
+    const ribbon = document.getElementById('mspptRibbon');
+    if (!ribbon || ribbon.hidden) return false;
+    if (!document.body.classList.contains('msppt-active')) return false;
+    if (document.getElementById('kkt-ppt-root')) return false;
+    if (window.KaakithamPptWorkspace && typeof window.KaakithamPptWorkspace.isActive === 'function' && window.KaakithamPptWorkspace.isActive()) return false;
+    return true;
+  }
+
+  function hideAuxiliaryPanes() {
+    closeMenu();
+    document.querySelectorAll('[data-kt-offset-owner="kth2"]').forEach(el => {
+      el.style.marginTop = '';
+      delete el.dataset.ktOffsetOwner;
+    });
+  }
+
+  function attachModeObservers() {
+    if (typeof MutationObserver !== 'function') return;
+    if (!document.body.dataset.kth2BodyObs) {
+      document.body.dataset.kth2BodyObs = '1';
+      new MutationObserver(() => syncBar()).observe(document.body, {
+        attributes: true,
+        attributeFilter: ['class'],
+        childList: true
+      });
+    }
+    const rib = document.getElementById('mspptRibbon');
+    if (rib && !rib.dataset.kth2RibObs) {
+      rib.dataset.kth2RibObs = '1';
+      new MutationObserver(() => syncBar()).observe(rib, {
+        attributes: true,
+        attributeFilter: ['hidden', 'class', 'style']
+      });
+    }
+  }
+
   /* Mount strictly beneath Kaakitham's native Insert PPT ribbon strip */
   function findInsertRibbonAnchor() {
+    if (!isPptAddonAllowed()) return null;
     const msBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Merge Shapes' && isVis(b));
     if (!msBtn) return null;
     let cur = msBtn.parentElement;
@@ -895,10 +950,14 @@
   }
 
   function syncBar() {
-    const anchor = findInsertRibbonAnchor();
+    attachModeObservers();
+    const allowed = isPptAddonAllowed();
+    const anchor = allowed ? findInsertRibbonAnchor() : null;
     let bar = document.getElementById('kth2-bar');
-    if (!anchor) {
+    if (!allowed || !anchor) {
       if (bar) bar.classList.remove('kth2-show');
+      if (!allowed) hideAuxiliaryPanes();
+      else closeMenu();
       return;
     }
     if (!bar) bar = buildBar();
@@ -920,5 +979,6 @@
   document.addEventListener('click', () => setTimeout(() => { syncBar(); wireExisting(); }, 50), true);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { syncBar(); wireExisting(); });
   else { syncBar(); wireExisting(); }
-  document.addEventListener('kaakitham:tabchange', () => setTimeout(() => { syncBar(); wireExisting(); }, 30));
+  document.addEventListener('kaakitham:tabchange', () => { syncBar(); wireExisting(); setTimeout(() => { syncBar(); wireExisting(); }, 30); });
+  document.addEventListener('kaakitham:modechange', () => { syncBar(); wireExisting(); setTimeout(() => { syncBar(); wireExisting(); }, 30); });
 })();

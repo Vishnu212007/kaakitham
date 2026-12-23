@@ -9,7 +9,7 @@
     '.pdf-tools-modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;}',
     '.pdf-tools-scroll{overflow:auto;min-height:0;flex:1;}',
     '.pdf-tools-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;padding:4px;}',
-    '.pdf-tools-organizer-card{min-width:0;padding:8px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-subtle);cursor:grab;}',
+    '.pdf-tools-organizer-card{min-width:0;padding:8px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-subtle);cursor:grab;overflow:hidden;}',
     '.pdf-tools-organizer-card.dragging{opacity:.45;}',
     '.pdf-tools-organizer-card.drag-over{outline:2px solid var(--brand);}',
     '.pdf-tools-thumb{height:205px;overflow:hidden;display:flex;align-items:center;justify-content:center;padding:18px;background:#fff;color:#0f172a;border:1px solid #d5dbe5;box-shadow:0 2px 6px rgba(15,23,42,.08);text-align:left;white-space:pre-wrap;word-break:break-word;font:10px/1.35 Inter,system-ui,sans-serif;}',
@@ -60,6 +60,12 @@
     return modal;
   }
 
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      document.querySelectorAll('.pdf-tools-modal.open').forEach(modal => modal.classList.remove('open'));
+    }
+  });
+
   const organizerModal = makeModal('pdfToolsOrganizerModal', 'Visual Page Organizer');
   organizerModal.innerHTML = [
     '<div class="pdf-tools-modal-head"><strong>Visual Page Organizer</strong>',
@@ -94,8 +100,19 @@
       card.dataset.index = String(index);
       const thumb = document.createElement('div');
       thumb.className = 'pdf-tools-thumb';
-      thumb.style.transform = `rotate(${Number(page.rotation) || 0}deg)`;
-      thumb.textContent = pageText(page.html) || (page.isSlide ? 'Blank slide' : 'Blank page');
+      const rot = Number(page.rotation) || 0;
+      const swap = rot === 90 || rot === 270;
+      thumb.style.transform = swap ? `rotate(${rot}deg) scale(0.75)` : (rot ? `rotate(${rot}deg)` : '');
+      if (page.pdfBg) {
+        thumb.style.padding = '4px';
+        const img = document.createElement('img');
+        img.src = page.pdfBg;
+        img.alt = `Page ${index + 1}`;
+        img.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block;';
+        thumb.appendChild(img);
+      } else {
+        thumb.textContent = pageText(page.html) || (page.isSlide ? 'Blank slide' : 'Blank page');
+      }
       card.appendChild(thumb);
       const actions = document.createElement('div');
       actions.className = 'pdf-tools-organizer-actions';
@@ -150,7 +167,7 @@
   function applyOrganizer() {
     if (typeof syncAllEditablesToState === 'function') syncAllEditablesToState();
     pages = clonePages(organizerPages);
-    activePageIndex = Math.min(activePageIndex, pages.length - 1);
+    activePageIndex = Math.max(0, Math.min(activePageIndex, pages.length - 1));
     renderPages();
     pushHistorySnapshot();
     scheduleAutosave();
@@ -191,10 +208,11 @@
     const button = $('pdfToolsUnlockRun');
     button.disabled = true;
     $('pdfToolsUnlockError').textContent = 'Rendering PDF pages...';
+    let pdfDocument = null;
     try {
       const data = new Uint8Array(await file.arrayBuffer());
       const password = $('pdfToolsUnlockPassword').value || undefined;
-      const pdfDocument = await pdfjsLib.getDocument({ data, password }).promise;
+      pdfDocument = await pdfjsLib.getDocument({ data, password }).promise;
       const { jsPDF } = window.jspdf;
       let output = null;
       for (let pageNumber = 1; pageNumber <= pdfDocument.numPages; pageNumber++) {
@@ -229,6 +247,9 @@
         ? (incorrectPassword ? 'Incorrect password. Check it and try again.' : 'This PDF requires a password.')
         : (error && error.message ? `Could not unlock this PDF: ${error.message}` : 'Could not unlock this PDF.');
     } finally {
+      if (pdfDocument && typeof pdfDocument.destroy === 'function') {
+        await pdfDocument.destroy().catch(() => {});
+      }
       button.disabled = false;
     }
   }
@@ -272,7 +293,7 @@
 
   function currentDocumentText() {
     if (!Array.isArray(pages) || pages.length === 0) throw new Error('Open a document or choose two files.');
-    return pages.map(page => pageText(page.html)).join('\n\n');
+    return pages.map(page => pageText(page.html) || String((page && page.pdfExtractedText) || '')).join('\n\n');
   }
 
   async function readDocumentText(file) {
@@ -288,22 +309,28 @@
       if (!window.pdfjsLib) throw new Error('PDF text extraction is unavailable. Reload the page and try again.');
       const documentProxy = await pdfjsLib.getDocument({ data: new Uint8Array(buffer) }).promise;
       const lines = [];
-      for (let pageNumber = 1; pageNumber <= documentProxy.numPages; pageNumber++) {
-        const page = await documentProxy.getPage(pageNumber);
-        const content = await page.getTextContent();
-        let line = '';
-        content.items.forEach(item => {
-          if (!item || typeof item.str !== 'string') return;
-          line += item.str;
-          if (item.hasEOL) {
-            lines.push(line);
-            line = '';
-          } else {
-            line += ' ';
-          }
-        });
-        if (line.trim()) lines.push(line);
-        lines.push('');
+      try {
+        for (let pageNumber = 1; pageNumber <= documentProxy.numPages; pageNumber++) {
+          const page = await documentProxy.getPage(pageNumber);
+          const content = await page.getTextContent();
+          let line = '';
+          content.items.forEach(item => {
+            if (!item || typeof item.str !== 'string') return;
+            line += item.str;
+            if (item.hasEOL) {
+              lines.push(line);
+              line = '';
+            } else {
+              line += ' ';
+            }
+          });
+          if (line.trim()) lines.push(line);
+          lines.push('');
+        }
+      } finally {
+        if (documentProxy && typeof documentProxy.destroy === 'function') {
+          await documentProxy.destroy().catch(() => {});
+        }
       }
       return lines.join('\n');
     }
@@ -395,6 +422,7 @@
       if (row.type === 'remove') return `<p><del class="kt-del">${escapeDiffHtml(row.left)}</del></p>`;
       return `<p>${escapeDiffHtml(row.left)}</p>`;
     }).join('');
+    if (typeof generateId === 'function') currentDocId = generateId();
     pages = [{
       html: `<h1>Document Comparison</h1>${linesHtml || '<p>No differences found.</p>'}`,
       isSlide: false,
@@ -456,18 +484,25 @@
 
   $('pdfBatesApply').addEventListener('click', () => {
     if (!Array.isArray(pages) || !pages.length) return;
+    if (typeof viewMode !== 'undefined' && viewMode !== 'editor' && typeof setViewMode === 'function') {
+      setViewMode('editor');
+    }
     const prefix = String($('pdfBatesPrefix').value || '').slice(0, 24);
-    const start = Math.max(1, parseInt($('pdfBatesStart').value || '1', 10));
-    const digits = Math.max(1, Math.min(8, parseInt($('pdfBatesDigits').value || '4', 10)));
+    const start = Math.max(1, parseInt($('pdfBatesStart').value, 10) || 1);
+    const digits = Math.max(1, Math.min(8, parseInt($('pdfBatesDigits').value, 10) || 4));
     const pos = $('pdfBatesPos').value || 'bottom-right';
 
     pages.forEach((p, idx) => {
       if (!p) return;
       if (!Array.isArray(p.stamps)) p.stamps = [];
       p.stamps = p.stamps.filter(s => !String(s.id || '').startsWith('bates_'));
-      const dims = typeof window.getKaakithamPageDimensions === 'function'
+      const baseDims = typeof window.getKaakithamPageDimensions === 'function'
         ? window.getKaakithamPageDimensions(p)
         : (p.isSlide ? { width: 960, height: 540 } : { width: 794, height: 1123 });
+      const dims = {
+        width: p.pdfBgWidth || baseDims.width,
+        height: p.pdfBgHeight || baseDims.height
+      };
       const label = prefix + String(start + idx).padStart(digits, '0');
       const w = Math.max(110, Math.min(220, label.length * 12 + 32));
       const left = pos === 'bottom-left' ? 36 : Math.max(36, dims.width - w - 36);
@@ -518,6 +553,7 @@
     const previousBuildPalette = window.buildPaletteCommands;
     window.buildPaletteCommands = function () {
       previousBuildPalette.apply(this, arguments);
+      if (typeof paletteItems === 'undefined' || !Array.isArray(paletteItems)) return;
       const commands = [
         { label: 'Organize Pages', run: openOrganizer },
         { label: 'Unlock PDF', run: openUnlock },

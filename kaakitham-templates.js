@@ -169,7 +169,7 @@
     const st = document.createElement('style');
     st.id = 'kt-templates-style';
     st.textContent = [
-      '#ktTemplatesModal .modal-card{width:min(860px,96vw);max-height:90vh;display:flex;flex-direction:column;gap:14px;overflow:hidden;}',
+      '#ktTemplatesModal .modal-card{width:min(860px,96vw);max-width:860px;max-height:90vh;display:flex;flex-direction:column;gap:14px;overflow:hidden;}',
       '.ktt-header{display:flex;align-items:center;justify-content:space-between;gap:12px;}',
       '.ktt-sub{font-size:.82rem;color:var(--text-muted);margin-top:2px;}',
       '.ktt-repurpose-bar{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px;border-radius:var(--radius-md);background:var(--bg-subtle);border:1px solid var(--border);}',
@@ -237,6 +237,30 @@
     return ok;
   }
 
+  function extractNodesIntoSection(nodes, pushSection, getCurrent) {
+    Array.from(nodes || []).forEach((el) => {
+      const tag = el.tagName;
+      if (/^H[1-3]$/.test(tag)) {
+        const cur = getCurrent();
+        if (cur.heading || cur.items.length || cur.tables.length) pushSection();
+        getCurrent().heading = norm(el.textContent);
+      } else if (tag === 'TABLE') {
+        getCurrent().tables.push(el.outerHTML);
+      } else if (tag === 'UL' || tag === 'OL') {
+        Array.from(el.querySelectorAll('li')).forEach((li) => {
+          const txt = norm(li.textContent);
+          if (txt) getCurrent().items.push(txt);
+        });
+      } else if (tag === 'DIV' && !el.classList.contains('kt-callout') &&
+                 el.querySelector('h1,h2,h3,p,ul,ol,table,div,blockquote')) {
+        extractNodesIntoSection(el.children, pushSection, getCurrent);
+      } else {
+        const txt = norm(el.textContent);
+        if (txt) getCurrent().items.push(txt);
+      }
+    });
+  }
+
   function extractStructuredSectionsFromPages(srcPages) {
     const sections = [];
     let current = { heading: '', items: [], tables: [], notes: [] };
@@ -246,31 +270,23 @@
       }
       current = { heading: '', items: [], tables: [], notes: [] };
     };
+    const getCurrent = () => current;
 
     srcPages.forEach((p) => {
-      const box = document.createElement('div');
-      box.innerHTML = p.html || '';
-      const children = Array.from(box.children);
-      if (!children.length && norm(box.textContent)) {
-        current.items.push(norm(box.textContent));
-        return;
+      const fragments = [p.html || ''];
+      if (Array.isArray(p.boxes)) {
+        p.boxes.forEach((b) => { if (b && b.html) fragments.push(b.html); });
       }
-      children.forEach((el) => {
-        const tag = el.tagName;
-        if (/^H[1-3]$/.test(tag)) {
-          if (current.heading || current.items.length || current.tables.length) pushCurrent();
-          current.heading = norm(el.textContent);
-        } else if (tag === 'TABLE') {
-          current.tables.push(el.outerHTML);
-        } else if (tag === 'UL' || tag === 'OL') {
-          Array.from(el.querySelectorAll('li')).forEach((li) => {
-            const txt = norm(li.textContent);
-            if (txt) current.items.push(txt);
-          });
-        } else {
-          const txt = norm(el.textContent);
-          if (txt) current.items.push(txt);
+      fragments.forEach((frag) => {
+        if (!frag) return;
+        const box = document.createElement('div');
+        box.innerHTML = frag;
+        const children = Array.from(box.children);
+        if (!children.length && norm(box.textContent)) {
+          current.items.push(norm(box.textContent));
+          return;
         }
+        extractNodesIntoSection(children, pushCurrent, getCurrent);
       });
     });
     pushCurrent();
@@ -293,6 +309,10 @@
 
     const rawTitle = norm((document.getElementById('docTitle') || {}).value) || 'Repurposed Presentation';
     const sections = extractStructuredSectionsFromPages(targetSrc);
+    if (!sections.length) {
+      if (typeof showToast === 'function') showToast('Add some text to your document before repurposing');
+      return false;
+    }
     const deckTitle = (sections[0] && sections[0].heading) ? sections[0].heading : rawTitle;
 
     const slides = [];
@@ -385,19 +405,34 @@
 
       const bullets = [];
       const tables = [];
-      Array.from(box.children).forEach((el) => {
-        if (el.tagName === 'TABLE') {
-          tables.push(el.outerHTML);
-        } else if (el.tagName === 'UL' || el.tagName === 'OL') {
-          Array.from(el.querySelectorAll('li')).forEach((li) => {
-            const t = norm(li.textContent);
+      const collectEls = (nodes) => {
+        Array.from(nodes || []).forEach((el) => {
+          if (el.tagName === 'TABLE') {
+            tables.push(el.outerHTML);
+          } else if (el.tagName === 'UL' || el.tagName === 'OL') {
+            Array.from(el.querySelectorAll('li')).forEach((li) => {
+              const t = norm(li.textContent);
+              if (t) bullets.push(t);
+            });
+          } else if (el.tagName === 'DIV' && !el.classList.contains('kt-callout') &&
+                     el.querySelector('h1,h2,h3,p,ul,ol,table,div,blockquote')) {
+            collectEls(el.children);
+          } else {
+            const t = norm(el.textContent);
             if (t) bullets.push(t);
-          });
-        } else {
-          const t = norm(el.textContent);
-          if (t) bullets.push(t);
-        }
-      });
+          }
+        });
+      };
+      collectEls(box.children);
+      if (Array.isArray(p.boxes)) {
+        p.boxes.forEach((b) => {
+          if (!b || !b.html) return;
+          const fb = document.createElement('div');
+          fb.innerHTML = b.html;
+          if (fb.children.length) collectEls(fb.children);
+          else if (norm(fb.textContent)) bullets.push(norm(fb.textContent));
+        });
+      }
 
       const firstPoint = bullets[0] || (p.notes ? norm(p.notes) : 'Visual / table slide');
       summaryRows.push(`<tr><td>${idx + 1}</td><td>${esc(slideTitle)}</td><td>${esc(shortenBullet(firstPoint, 90))}</td></tr>`);
@@ -465,7 +500,7 @@
     if (modal) return modal;
     modal = document.createElement('div');
     modal.id = 'ktTemplatesModal';
-    modal.className = 'modal-overlay';
+    modal.className = 'modal-backdrop';
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-label', 'Template Gallery and Smart Repurposer');
@@ -518,6 +553,9 @@
 
     modal.addEventListener('click', (e) => {
       if (e.target === modal) closeModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && modal.classList.contains('open')) closeModal();
     });
     modal.querySelector('#kttCloseBtn').addEventListener('click', closeModal);
     modal.querySelector('#kttWordToPptBtn').addEventListener('click', () => {

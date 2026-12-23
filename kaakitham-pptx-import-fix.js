@@ -62,7 +62,7 @@
     if (!f) return null;
     const txt = await f.async("text");
     const doc = domParser.parseFromString(txt, "application/xml");
-    return doc.querySelector("parsererror") ? null : doc.documentElement;
+    return doc.getElementsByTagName("parsererror").length > 0 ? null : doc.documentElement;
   }
 
   function resolvePartPath(basePart, target) {
@@ -224,7 +224,7 @@
   }
 
   // Theme & table styles loading
-  async function loadTheme(zip) {
+  async function loadTheme(zip, presRels) {
     const fallback = {
       colors: {
         dk1: "#000000", lt1: "#FFFFFF", dk2: "#0E2841", lt2: "#E8E8E8",
@@ -241,7 +241,8 @@
       lnStyles: []
     };
 
-    const themeEl = await readXml(zip, "ppt/theme/theme1.xml");
+    const themeRel = presRels ? Object.values(presRels).find((r) => !r.external && r.target && /\/theme$/i.test(r.type)) : null;
+    const themeEl = await readXml(zip, (themeRel && themeRel.target) || "ppt/theme/theme1.xml");
     if (!themeEl) return fallback;
 
     const elements = child(themeEl, "themeElements");
@@ -290,12 +291,14 @@
     if (grad) {
       const stops = children(child(grad, "gsLst"), "gs");
       if (stops.length) {
+        const lin = child(grad, "lin");
+        const ang = lin ? Math.round(numAttr(lin, "ang", 5400000) / 60000) + 90 : 180;
         const cssStops = stops.map((gs) => {
           const pos = Math.round(numAttr(gs, "pos", 0) / 1000);
           const col = resolveColorFromContainer(gs, theme, clrMap) || "#000000";
           return `${col} ${pos}%`;
         });
-        return `linear-gradient(180deg, ${cssStops.join(", ")})`;
+        return `linear-gradient(${ang}deg, ${cssStops.join(", ")})`;
       }
     }
     return null;
@@ -337,7 +340,8 @@
     if (!typeface) return theme.fonts.minor;
     if (typeface === "+mj-lt" || typeface === "+mj-cs") return theme.fonts.major;
     if (typeface === "+mn-lt" || typeface === "+mn-cs") return theme.fonts.minor;
-    return `"${typeface}", "Calibri", "Segoe UI", Arial, sans-serif`;
+    const safe = String(typeface).replace(/['"<>;\\]/g, "").trim();
+    return safe ? `"${safe}", "Calibri", "Segoe UI", Arial, sans-serif` : theme.fonts.minor;
   }
 
   // Unwrap <mc:AlternateContent> in any tree
@@ -436,7 +440,7 @@
     let layoutRels = {}, masterRels = {};
     let layoutShowMaster = true, layoutBgPr = null, masterBgPr = null;
 
-    const layoutRel = Object.values(rels).find((r) => r.type.endsWith("/slideLayout"));
+    const layoutRel = Object.values(rels).find((r) => !r.external && r.target && r.type.endsWith("/slideLayout"));
     if (layoutRel) {
       const layoutEl = await readXml(zip, layoutRel.target);
       if (layoutEl) {
@@ -447,7 +451,7 @@
         layoutPh = indexPlaceholders(layoutSpTree);
         layoutRels = await readRels(zip, layoutRel.target);
 
-        const masterRel = Object.values(layoutRels).find((r) => r.type.endsWith("/slideMaster"));
+        const masterRel = Object.values(layoutRels).find((r) => !r.external && r.target && r.type.endsWith("/slideMaster"));
         if (masterRel) {
           const masterEl = await readXml(zip, masterRel.target);
           if (masterEl) {
@@ -572,16 +576,24 @@
   function renderTxBody(txBody, ctx, styleEl, phType, opts = {}) {
     if (!txBody) return "";
     const bodyPr = child(txBody, "bodyPr");
+    const phBodyPr = Array.isArray(opts.phChain)
+      ? opts.phChain.map((item) => child(item.txBody, "bodyPr")).find(Boolean) || null
+      : null;
     const lstStyle = child(txBody, "lstStyle");
-    const anchor = bodyPr?.getAttribute("anchor") || opts.anchor || "t";
+    const anchor = bodyPr?.getAttribute("anchor") || phBodyPr?.getAttribute("anchor") || opts.anchor || "t";
     const justify = anchor === "ctr" ? "center" : anchor === "b" ? "flex-end" : "flex-start";
 
-    const padL = numAttr(bodyPr, "lIns", opts.padL ?? 91440) / EMU_PER_PX;
-    const padR = numAttr(bodyPr, "rIns", opts.padR ?? 91440) / EMU_PER_PX;
-    const padT = numAttr(bodyPr, "tIns", opts.padT ?? 45720) / EMU_PER_PX;
-    const padB = numAttr(bodyPr, "bIns", opts.padB ?? 45720) / EMU_PER_PX;
+    const insVal = (attr, def) => {
+      if (bodyPr && bodyPr.getAttribute(attr) !== null) return numAttr(bodyPr, attr, def);
+      if (phBodyPr && phBodyPr.getAttribute(attr) !== null) return numAttr(phBodyPr, attr, def);
+      return def;
+    };
+    const padL = insVal("lIns", opts.padL ?? 91440) / EMU_PER_PX;
+    const padR = insVal("rIns", opts.padR ?? 91440) / EMU_PER_PX;
+    const padT = insVal("tIns", opts.padT ?? 45720) / EMU_PER_PX;
+    const padB = insVal("bIns", opts.padB ?? 45720) / EMU_PER_PX;
 
-    const normAutofit = child(bodyPr, "normAutofit");
+    const normAutofit = child(bodyPr, "normAutofit") || child(phBodyPr, "normAutofit");
     const fontScale = normAutofit ? numAttr(normAutofit, "fontScale", 100000) / 100000 : 1;
 
     const fontRef = child(styleEl, "fontRef");
@@ -593,8 +605,24 @@
     const pHtml = paragraphs.map((p) => {
       const pPr = child(p, "pPr");
       const lvl = numAttr(pPr, "lvl", 0);
+      const lvlTag = `lvl${lvl + 1}pPr`;
+      const styleTag = phType === "title" || phType === "ctrTitle" ? "titleStyle"
+        : phType === "body" || phType === "subTitle" ? "bodyStyle" : "otherStyle";
+      const inhPPr = [
+        pPr,
+        child(lstStyle, lvlTag),
+        ...(Array.isArray(opts.phChain) ? opts.phChain.map((it) => child(child(it.txBody, "lstStyle"), lvlTag)) : []),
+        child(child(ctx.txStyles, styleTag), lvlTag)
+      ].filter(Boolean);
+      const firstPAttr = (attr) => {
+        for (const node of inhPPr) {
+          const val = node.getAttribute(attr);
+          if (val !== null && val !== "") return val;
+        }
+        return "";
+      };
       const algnMap = { l: "left", ctr: "center", r: "right", just: "justify" };
-      const algn = algnMap[pPr?.getAttribute("algn")] || opts.defaultAlign || "left";
+      const algn = algnMap[firstPAttr("algn")] || opts.defaultAlign || "left";
       const marL = numAttr(pPr, "marL", 0) / EMU_PER_PX;
       const indent = numAttr(pPr, "indent", 0) / EMU_PER_PX;
 
@@ -727,8 +755,14 @@
     const vw = Math.max(0.01, 1 - l - ri);
     const vh = Math.max(0.01, 1 - t - b);
 
+    const tf = [
+      r.rot ? `rotate(${r.rot.toFixed(2)}deg)` : "",
+      r.flipH ? "scaleX(-1)" : "",
+      r.flipV ? "scaleY(-1)" : ""
+    ].filter(Boolean).join(" ");
+    const tfStyle = tf ? `transform:${tf};` : "";
     const imgStyle = `position:absolute;width:${(100 / vw).toFixed(2)}%;height:${(100 / vh).toFixed(2)}%;left:${((-l * 100) / vw).toFixed(2)}%;top:${((-t * 100) / vh).toFixed(2)}%;object-fit:fill;`;
-    return `<div class="kkt-el kkt-pic" style="left:${r.x.toFixed(2)}px;top:${r.y.toFixed(2)}px;width:${r.w.toFixed(2)}px;height:${r.h.toFixed(2)}px;overflow:hidden;"><img src="${url}" alt="" style="${imgStyle}" draggable="false"></div>`;
+    return `<div class="kkt-el kkt-pic" style="left:${r.x.toFixed(2)}px;top:${r.y.toFixed(2)}px;width:${r.w.toFixed(2)}px;height:${r.h.toFixed(2)}px;overflow:hidden;${tfStyle}"><img src="${url}" alt="" style="${imgStyle}" draggable="false"></div>`;
   }
 
   // Shape rendering (fill + border + text + full placeholder chain)
@@ -868,8 +902,8 @@
         : (isBandRow ? ((rIdx - (isFirstRowOn ? 1 : 0)) % 2 === 0 ? band1St : band2St) : {});
       const cells = children(tr, "tc").map((tc, cIdx) => {
         if (tc.getAttribute("hMerge") === "1" || tc.getAttribute("vMerge") === "1") return "";
-        const colSpan = numAttr(tc, "gridSpan", 1);
-        const rowSpan = numAttr(tc, "rowSpan", 1);
+        const colSpan = Math.max(1, Math.round(numAttr(tc, "gridSpan", 1)));
+        const rowSpan = Math.max(1, Math.round(numAttr(tc, "rowSpan", 1)));
         const tcPr = child(tc, "tcPr");
         const directFill = resolveFillFromNode(tcPr, ctx.theme, ctx.clrMap);
         const fill = directFill === "NONE" ? "transparent"
@@ -906,7 +940,7 @@
     const tbl = child(graphicData, "tbl");
     if (tbl) return renderTable(tbl, r, ctx);
 
-    const diagRel = Object.values(ctx.rels).find((rel) => rel.type.endsWith("/diagramDrawing"));
+    const diagRel = Object.values(ctx.rels).find((rel) => !rel.external && rel.target && rel.type.endsWith("/diagramDrawing"));
     if (diagRel) {
       const drawRoot = await readXml(ctx.zip, diagRel.target);
       const spTree = child(drawRoot, "spTree");
@@ -954,7 +988,7 @@
     if (!sldIds.length) {
       throw new Error("Invalid PPTX presentation.xml: no <p:sldId> entries found");
     }
-    const theme = await loadTheme(zip);
+    const theme = await loadTheme(zip, presRels);
     const tableStyles = await loadTableStyles(zip);
     const blobCache = {};
     const debugLog = [];
@@ -1007,10 +1041,11 @@
       }
       const fgLayerHtml = await renderTree(spTree, ctx, { ox: 0, oy: 0, sx: 1, sy: 1 }, false);
 
+      const safeBg = String(bgFill || '#FFFFFF').replace(/["<>]/g, '');
       const wrap = document.createElement("div");
       wrap.className = "kkt-slide-wrap";
       wrap.dataset.slideIndex = String(i + 1);
-      wrap.innerHTML = `<div class="kkt-slide-stage" style="width:${slideW}px;height:${slideH}px;background:${bgFill};">${bgLayerHtml}${fgLayerHtml}</div>`;
+      wrap.innerHTML = `<div class="kkt-slide-stage" style="width:${slideW}px;height:${slideH}px;background:${safeBg};">${bgLayerHtml}${fgLayerHtml}</div>`;
       mountContainer.appendChild(wrap);
       ro.observe(wrap);
     }

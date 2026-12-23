@@ -135,6 +135,34 @@
   background: #1e40af;
 }
 
+.kkt-ws-select {
+  height: 23px;
+  padding: 0 4px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.kkt-ws-select:hover,
+.kkt-ws-select:focus {
+  border-color: #93c5fd;
+  outline: none;
+}
+
+.kkt-ws-font-select {
+  max-width: 132px;
+}
+
+.kkt-ws-size-select {
+  max-width: 60px;
+}
+
 .kkt-ws-chk {
   display: inline-flex;
   align-items: center;

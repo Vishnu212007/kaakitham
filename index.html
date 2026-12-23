@@ -1721,8 +1721,8 @@
   </style>
 
   <link rel="stylesheet" href="./kaakitham-pptx-import-fix.css">
-  <link rel="stylesheet" href="./kaakitham-word-workspace.css?v=v88">
-  <link rel="stylesheet" href="./kaakitham-ppt-workspace.css?v=v117">
+  <link rel="stylesheet" href="./kaakitham-word-workspace.css">
+  <link rel="stylesheet" href="./kaakitham-ppt-workspace.css">
 
 <link rel="stylesheet" href="./js/kaakitham-addons.css">
 </head>
@@ -2747,10 +2747,8 @@
       if (typeof syncAllEditablesToState === 'function') {
         try { syncAllEditablesToState(); } catch (_) {}
       }
-      const cur = typeof captureHistorySnapshot === 'function' ? captureHistorySnapshot() : null;
-      if (cur && undoStack.length > 0 && undoStack[undoStack.length - 1] !== cur) {
-        undoStack.push(cur);
-        if (undoStack.length > 50) undoStack.shift();
+      if (typeof pushHistorySnapshot === 'function') {
+        pushHistorySnapshot(false);
       }
     }
 
@@ -3033,7 +3031,14 @@
 
     function restoreSavedSelection() {
       const sel = window.getSelection();
-      if (lastSelectionRange && isInsideEditor(lastSelectionRange.commonAncestorContainer)) {
+      if (sel && sel.rangeCount > 0) {
+        const curRange = sel.getRangeAt(0);
+        if (isInsideEditor(curRange.commonAncestorContainer)) {
+          lastSelectionRange = curRange.cloneRange();
+          return true;
+        }
+      }
+      if (lastSelectionRange && lastSelectionRange.startContainer && lastSelectionRange.startContainer.isConnected && isInsideEditor(lastSelectionRange.commonAncestorContainer)) {
         try {
           const ancestorEl = lastSelectionRange.commonAncestorContainer.nodeType === 3
             ? lastSelectionRange.commonAncestorContainer.parentElement
@@ -3054,12 +3059,23 @@
     }
 
     function updateRibbonActiveStates() {
-      const cmds = ['bold', 'italic', 'underline', 'strikeThrough', 'justifyLeft', 'justifyCenter', 'justifyRight', 'insertUnorderedList', 'insertOrderedList'];
+      const cmds = ['bold', 'italic', 'underline', 'strikeThrough', 'justifyLeft', 'justifyCenter', 'justifyRight', 'justifyFull', 'insertUnorderedList', 'insertOrderedList'];
+      let blockAlign = '';
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && isInsideEditor(sel.anchorNode)) {
+        const anchorEl = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+        const block = anchorEl && anchorEl.closest('p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,div.kt-callout,td,th');
+        if (block) {
+          blockAlign = ((block.style && block.style.textAlign) || block.getAttribute('align') || getComputedStyle(block).textAlign || '').toLowerCase();
+        }
+      }
       cmds.forEach(cmd => {
         const btn = document.querySelector(`.tool-btn[data-cmd="${cmd}"]`);
         if (!btn) return;
         try {
-          btn.classList.toggle('active', document.queryCommandState(cmd));
+          let active = document.queryCommandState(cmd);
+          if (!active && cmd === 'justifyFull' && blockAlign === 'justify') active = true;
+          btn.classList.toggle('active', active);
         } catch (_) {}
       });
     }
@@ -3072,31 +3088,133 @@
       }
     });
 
+    function clearDescendantFontOverrides(container) {
+      if (!container) return;
+      container.querySelectorAll('font[face], span[style*="font-family"]').forEach(child => {
+        if (child.tagName === 'FONT') child.removeAttribute('face');
+        if (child.style) {
+          child.style.fontFamily = '';
+          if (!child.getAttribute('style')) child.removeAttribute('style');
+        }
+      });
+    }
+
     function applyLetterType(fontVal) {
       if (viewMode !== 'editor' || pages.length === 0 || !fontVal) return;
       restoreSavedSelection();
+      const primaryFont = String(fontVal).split(',')[0].replace(/['"]/g, '').trim();
+      if (!primaryFont) return;
+
+      const famSel = document.getElementById('fontFamilySelect');
+      const matchedOpt = famSel
+        ? Array.from(famSel.options).find(opt =>
+            opt.value === fontVal ||
+            opt.value.split(',')[0].replace(/['"]/g, '').trim().toLowerCase() === primaryFont.toLowerCase()
+          )
+        : null;
+      const rawStack = matchedOpt ? matchedOpt.value : String(fontVal);
+      const cssStack = rawStack.split(',').map(part => {
+        const clean = part.trim().replace(/^['"]|['"]$/g, '');
+        if (!clean) return '';
+        return /\s/.test(clean) ? `"${clean}"` : clean;
+      }).filter(Boolean).join(', ') || `"${primaryFont}"`;
+      if (famSel && matchedOpt) famSel.value = matchedOpt.value;
+
       const sel = window.getSelection();
-      const hasRange = sel && sel.rangeCount > 0 && !sel.isCollapsed;
-      if (hasRange) {
-        execCmd('fontName', fontVal);
-        return;
-      }
-      if (sel && sel.rangeCount > 0) {
-        const node = sel.anchorNode;
-        const el = node ? (node.nodeType === 3 ? node.parentElement : node) : null;
-        const host = el && el.closest('#pagesWrapper .page-editable');
-        const block = el && el.closest('p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,div.kt-callout');
-        if (block && host && host.contains(block)) {
-          block.style.fontFamily = fontVal;
-          block.querySelectorAll('font[face], span[style*="font-family"]').forEach(child => {
-            if (child.tagName === 'FONT') child.removeAttribute('face');
-            if (child.style) child.style.fontFamily = '';
+      const range = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+      const anchorNode = range ? range.startContainer : (sel ? sel.anchorNode : null);
+      const anchorEl = anchorNode ? (anchorNode.nodeType === 3 ? anchorNode.parentElement : anchorNode) : null;
+      const host = anchorEl && anchorEl.closest('#pagesWrapper .page-editable, #pagesWrapper .floating-box-content');
+
+      if (range && !range.collapsed && host) {
+        const blockSelector = 'p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,div.kt-callout,td,th';
+        const intersectingBlocks = Array.from(host.querySelectorAll(blockSelector)).filter(b => {
+          try { return range.intersectsNode(b); } catch (_) { return false; }
+        });
+        const fullBlocks = [];
+        const partialBlocks = [];
+        intersectingBlocks.forEach(b => {
+          const textNodes = [];
+          const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+          let tn;
+          while ((tn = w.nextNode())) {
+            if (tn.nodeValue && tn.nodeValue.trim().length > 0) textNodes.push(tn);
+          }
+          if (textNodes.length === 0) {
+            fullBlocks.push(b);
+            return;
+          }
+          const allSelected = textNodes.every(tn => {
+            try {
+              if (!range.intersectsNode(tn)) return false;
+              const startOk = range.startContainer !== tn || range.startOffset === 0;
+              const endOk = range.endContainer !== tn || range.endOffset >= tn.nodeValue.length;
+              return startOk && endOk;
+            } catch (_) {
+              return false;
+            }
           });
+          if (allSelected) fullBlocks.push(b);
+          else partialBlocks.push(b);
+        });
+
+        fullBlocks.forEach(b => {
+          b.style.fontFamily = cssStack;
+          clearDescendantFontOverrides(b);
+        });
+
+        if (partialBlocks.length > 0 || intersectingBlocks.length === 0) {
+          const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+          const parts = [];
+          let tNode;
+          while ((tNode = walker.nextNode())) {
+            if (!tNode.nodeValue || !range.intersectsNode(tNode)) continue;
+            const elParent = tNode.parentElement;
+            const fullOwner = elParent && fullBlocks.find(fb => fb.contains(elParent));
+            if (fullOwner) continue;
+            const start = range.startContainer === tNode ? range.startOffset : 0;
+            const end = range.endContainer === tNode ? range.endOffset : tNode.nodeValue.length;
+            if (end > start) parts.push({ node: tNode, start, end });
+          }
+          const wrappedNodes = [];
+          for (let i = parts.length - 1; i >= 0; i--) {
+            const part = parts[i];
+            if (!part.node.parentNode) continue;
+            if (part.end < part.node.nodeValue.length) part.node.splitText(part.end);
+            const selected = part.node.splitText(part.start);
+            const span = document.createElement('span');
+            span.style.fontFamily = cssStack;
+            selected.parentNode.replaceChild(span, selected);
+            span.appendChild(selected);
+            wrappedNodes.push(span);
+          }
+          if (wrappedNodes.length > 0 && fullBlocks.length === 0) {
+            wrappedNodes.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+            const nextRange = document.createRange();
+            nextRange.setStartBefore(wrappedNodes[0]);
+            nextRange.setEndAfter(wrappedNodes[wrappedNodes.length - 1]);
+            sel.removeAllRanges();
+            sel.addRange(nextRange);
+            lastSelectionRange = nextRange.cloneRange();
+          }
+        }
+        if (sel.rangeCount > 0) lastSelectionRange = sel.getRangeAt(0).cloneRange();
+      } else if (host) {
+        const block = anchorEl && anchorEl.closest('p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,div.kt-callout,td,th');
+        if (block && host.contains(block)) {
+          block.style.fontFamily = cssStack;
+          clearDescendantFontOverrides(block);
+        } else {
+          host.style.fontFamily = cssStack;
+          clearDescendantFontOverrides(host);
         }
       }
-      try { document.execCommand('fontName', false, fontVal); } catch (_) {}
+
       syncAllEditablesToState();
       updateRibbonActiveStates();
+      if (typeof window.syncKaakithamFormattingControls === 'function') {
+        window.syncKaakithamFormattingControls();
+      }
       pushHistorySnapshot();
       scheduleAutosave();
     }
@@ -3110,6 +3228,9 @@
       } catch (_) {}
       syncAllEditablesToState();
       updateRibbonActiveStates();
+      if (typeof window.syncKaakithamFormattingControls === 'function') {
+        window.syncKaakithamFormattingControls();
+      }
       pushHistorySnapshot();
       scheduleAutosave();
     }
@@ -4595,9 +4716,14 @@
       document.getElementById('zipOpenEditorBtn').style.display = canOpenInEditor ? 'inline-flex' : 'none';
 
       const previewEl = document.getElementById('zipPreviewBody');
+      if (previewEl.dataset.blobUrl) {
+        try { URL.revokeObjectURL(previewEl.dataset.blobUrl); } catch (_) {}
+        delete previewEl.dataset.blobUrl;
+      }
       if (/\.(png|jpe?g|gif|webp|svg)$/i.test(lower)) {
         const blob = await entry.async('blob');
         const url = URL.createObjectURL(blob);
+        previewEl.dataset.blobUrl = url;
         previewEl.innerHTML = `<img src="${url}" alt="${escapeHtml(name)}" style="max-width:100%;max-height:220px;border-radius:4px;" />`;
       } else if (/\.(txt|md|json|xml|html|css|js|csv|ts|py|yml|yaml|log)$/i.test(lower)) {
         const txt = await entry.async('string');
@@ -5500,16 +5626,16 @@
   <script src="kaakitham-web-browser.js"></script>
   <script src="kaakitham-camera-scan.js"></script>
   <script src="kaakitham-qr-scan.js"></script>
-  <script src="kaakitham-docx-import.js?v=20261219n"></script>
-  <script src="kaakitham-pptx-import.js?v=20261219n"></script>
-  <script src="kaakitham-pdf-fidelity.js?v=20261219n"></script>
-  <script src="kaakitham-ui-fixes.js?v=20261219n"></script>
+  <script src="kaakitham-docx-import.js"></script>
+  <script src="kaakitham-pptx-import.js"></script>
+  <script src="kaakitham-pdf-fidelity.js"></script>
+  <script src="kaakitham-ui-fixes.js"></script>
 
   <script src="./kaakitham-pptx-import-fix.js"></script>
-    <script src="./kaakitham-ppt-workspace.js?v=v117"></script>
+    <script src="./kaakitham-ppt-workspace.js"></script>
 <script src="./kaakitham-pptx-autohook.js"></script>
 
-    <script src="./kaakitham-word-workspace.js?v=v88"></script>
+    <script src="./kaakitham-word-workspace.js"></script>
 <script src="./kaakitham-docx-autohook.js"></script>
 <script src="./kaakitham-templates.js"></script>
 

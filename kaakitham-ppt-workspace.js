@@ -2408,6 +2408,7 @@
         if (/^left$/i.test(txt) || /align left|justifyleft/.test(sig)) { stop(); runExec("justifyLeft"); return; }
         if (/^center$/i.test(txt) || /align center|justifycenter/.test(sig)) { stop(); runExec("justifyCenter"); return; }
         if (/^right$/i.test(txt) || /align right|justifyright/.test(sig)) { stop(); runExec("justifyRight"); return; }
+        if (/^justify$/i.test(txt) || btn.id === "mswJustify" || btn.dataset?.cmd === "justifyFull" || /justifyfull|align justify/.test(sig)) { stop(); runExec("justifyFull"); return; }
         if (/bullets/.test(low)) { stop(); runExec("insertUnorderedList"); return; }
         if (/1\.\s*list/.test(low)) { stop(); runExec("insertOrderedList"); return; }
         if (/^clear format$/i.test(txt)) { stop(); runExec("removeFormat"); return; }
@@ -2473,7 +2474,10 @@
         if (/^\d{1,2}(\.\d)?(pt|px)?$/.test(val) && parseFloat(val) >= 6 && parseFloat(val) <= 96) {
           applySpanStyle("fontSize", `${parseFloat(val)}pt`);
         } else if (val && !/case|line|style|title/i.test(el.options[0]?.textContent || "")) {
-          applySpanStyle("fontFamily", `"${val}", Arial, sans-serif`);
+          const primaryFont = val.split(",")[0].replace(/['"]/g, "").trim();
+          if (primaryFont && !/^auto$/i.test(primaryFont)) {
+            applySpanStyle("fontFamily", `"${primaryFont}", Arial, sans-serif`);
+          }
         }
       }
     };
@@ -2573,9 +2577,21 @@
     state.zenMode = false;
   }
 
+  function emitWorkspaceSyncEvents(isOpen) {
+    try {
+      document.dispatchEvent(new CustomEvent("kaakitham:tabchange", {
+        detail: { workspace: isOpen ? "ppt-workspace" : "ppt", active: !!isOpen }
+      }));
+      document.dispatchEvent(new CustomEvent("kaakitham:modechange", {
+        detail: { mode: isOpen ? "ppt-workspace" : "ppt", active: !!isOpen }
+      }));
+    } catch (_) {}
+  }
+
   function closeWorkspace() {
     teardownDomOnly();
     state.active = false;
+    emitWorkspaceSyncEvents(false);
   }
 
   function reShowWorkspace() {
@@ -2619,6 +2635,7 @@
 
     buildChrome();
     attachToHost();
+    emitWorkspaceSyncEvents(true);
 
     try {
       const [res, origMeta] = await Promise.all([
@@ -2816,8 +2833,8 @@
       if (!objs.length) continue;
 
       const slideNum = i + 1;
-      const slidePath = `ppt/slides/slide${slideNum}.xml`;
-      const relsPath = `ppt/slides/_rels/slide${slideNum}.xml.rels`;
+      const slidePath = (s && s.origPath && zip.file(s.origPath)) ? s.origPath : `ppt/slides/slide${slideNum}.xml`;
+      const relsPath = slideRelsPath(slidePath);
       if (!zip.file(slidePath)) continue;
 
       let slideXml = await zip.file(slidePath).async("string");
@@ -2847,7 +2864,9 @@
         zip.file(`ppt/media/${mediaName}`, b64, { base64: true });
 
         const relTag = `<Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${mediaName}"/>`;
-        relsXml = relsXml.replace("</Relationships>", `${relTag}</Relationships>`);
+        relsXml = /<\/Relationships>/i.test(relsXml)
+          ? relsXml.replace("</Relationships>", `${relTag}</Relationships>`)
+          : relsXml.replace(/<Relationships([^>]*)\s*\/>/i, `<Relationships$1>${relTag}</Relationships>`);
 
         const x = Math.max(0, Math.round(((parseFloat(el.style.left) || 0) / natW) * emuW));
         const y = Math.max(0, Math.round(((parseFloat(el.style.top) || 0) / natH) * emuH));
@@ -3700,7 +3719,7 @@
       };
 
       const onMove = (m) => {
-        const _inner = box.closest && box.closest(".kkt-ppt-fit-inner");
+        const _inner = target.closest && target.closest(".kkt-ppt-fit-inner");
         const _tf = _inner ? getComputedStyle(_inner).transform : "none";
         const _sc = (_tf && _tf !== "none") ? (new DOMMatrixReadOnly(_tf).a || 1) : 1;
         curX = Math.round(baseX + (m.clientX - startX) / _sc);
@@ -3844,7 +3863,7 @@
       };
 
       const onMove = (m) => {
-        const _inner = box.closest && box.closest(".kkt-ppt-fit-inner");
+        const _inner = target.closest && target.closest(".kkt-ppt-fit-inner");
         const _tf = _inner ? getComputedStyle(_inner).transform : "none";
         const _sc = (_tf && _tf !== "none") ? (new DOMMatrixReadOnly(_tf).a || 1) : 1;
         curX = Math.round(baseX + (m.clientX - startX) / _sc);
@@ -3990,7 +4009,7 @@
       };
 
       const onMove = (m) => {
-        const _inner = box.closest && box.closest(".kkt-ppt-fit-inner");
+        const _inner = target.closest && target.closest(".kkt-ppt-fit-inner");
         const _tf = _inner ? getComputedStyle(_inner).transform : "none";
         const _sc = (_tf && _tf !== "none") ? (new DOMMatrixReadOnly(_tf).a || 1) : 1;
         curX = Math.round(baseX + (m.clientX - startX) / _sc);

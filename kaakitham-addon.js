@@ -175,8 +175,10 @@
   function reversePages() {
     if (!need()) return;
     if (pages.length < 2) return showToast('Need at least two pages to reverse');
+    if (typeof syncAllEditablesToState === 'function') syncAllEditablesToState();
     pages.reverse();
-    activePageIndex = pages.length - 1 - activePageIndex;
+    const curIdx = typeof activePageIndex === 'number' ? activePageIndex : 0;
+    activePageIndex = Math.max(0, Math.min(pages.length - 1, pages.length - 1 - curIdx));
     renderPages();
     pushHistorySnapshot();
     scheduleAutosave();
@@ -189,6 +191,7 @@
     showToast('Splitting pages...');
     try {
       const items = await capture(pages.map((_, i) => i), 1.5);
+      if (!items.length) throw new Error('No pages to split');
       const zip = new JSZip();
       const pad = String(items.length).length;
       items.forEach((it, i) => {
@@ -220,22 +223,26 @@
     const buf = await file.arrayBuffer();
     const pdfDoc = await pdfjsLib.getDocument({ data: buf }).promise;
     const out = [];
-    for (let i = 1; i <= pdfDoc.numPages; i++) {
-      const page = await pdfDoc.getPage(i);
-      const vp = page.getViewport({ scale: 1.5 });
-      const c = document.createElement('canvas');
-      c.width = Math.max(1, Math.round(vp.width));
-      c.height = Math.max(1, Math.round(vp.height));
-      await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
-      const isLandscape = c.width > c.height;
-      out.push({
-        c,
-        slide: isLandscape,
-        rotation: 0,
-        pageObj: { isSlide: isLandscape, pageSetup: { size: 'A4', orientation: isLandscape ? 'landscape' : 'portrait' } }
-      });
+    try {
+      for (let i = 1; i <= pdfDoc.numPages; i++) {
+        const page = await pdfDoc.getPage(i);
+        const vp = page.getViewport({ scale: 1.5 });
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(vp.width));
+        c.height = Math.max(1, Math.round(vp.height));
+        await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+        const isLandscape = c.width > c.height;
+        out.push({
+          c,
+          slide: isLandscape,
+          rotation: 0,
+          pageObj: { isSlide: isLandscape, pageSetup: { size: 'A4', orientation: isLandscape ? 'landscape' : 'portrait' } }
+        });
+      }
+      return out;
+    } finally {
+      try { await pdfDoc.destroy(); } catch (_) {}
     }
-    return out;
   }
 
   async function captureImageFileToItems(file) {
@@ -254,7 +261,10 @@
     const c = document.createElement('canvas');
     c.width = Math.max(1, img.naturalWidth || img.width);
     c.height = Math.max(1, img.naturalHeight || img.height);
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
     const isLandscape = c.width > c.height;
     return [{
       c,

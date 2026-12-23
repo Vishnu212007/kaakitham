@@ -106,50 +106,124 @@
     $('wordProStylePreset').addEventListener('change', event => setWordStylePreset(event.target.value, true));
   }
 
-  const WORD_STYLE_STORAGE_KEY = 'kaakitham_word_style_preset_v1';
-  const WORD_DOC_FONT_KEY = 'kaakitham_word_doc_font_v1';
   const VALID_WORD_STYLE_PRESETS = ['clean-report', 'classic-letter', 'academic-ieee', 'executive-memo'];
+  const PRESET_DEFAULT_FONTS = {
+    'clean-report': 'Calibri, Inter, sans-serif',
+    'classic-letter': 'Times New Roman, Tinos, Georgia, serif',
+    'academic-ieee': 'Times New Roman, Tinos, Georgia, serif',
+    'executive-memo': 'Inter, sans-serif'
+  };
 
-  function setWordDocFont(fontValue, notifyUser) {
+  function primaryFontName(fontVal) {
+    return String(fontVal || '').split(',')[0].replace(/['"]/g, '').trim();
+  }
+
+  function matchSelectByFont(sel, fontVal) {
+    if (!sel) return '';
+    const raw = String(fontVal || '').trim();
+    if (!raw || raw === 'auto') {
+      return sel.querySelector('option[value="auto"]') ? 'auto' : '';
+    }
+    const direct = Array.from(sel.options).find(opt => opt.value === raw);
+    if (direct) return direct.value;
+    const target = primaryFontName(raw).toLowerCase();
+    if (!target) return '';
+    const matched = Array.from(sel.options).find(opt => primaryFontName(opt.value).toLowerCase() === target);
+    return matched ? matched.value : '';
+  }
+
+  function syncFontFamilySelectFromDoc(docFontStack, preset) {
+    const famSel = $('fontFamilySelect');
+    if (!famSel || document.activeElement === famSel) return;
+    const activePreset = VALID_WORD_STYLE_PRESETS.includes(preset)
+      ? preset
+      : ((document.body && document.body.getAttribute('data-word-style-preset')) || 'clean-report');
+    const targetFont = (docFontStack && docFontStack !== 'auto')
+      ? docFontStack
+      : (PRESET_DEFAULT_FONTS[activePreset] || 'Calibri, Inter, sans-serif');
+    const matchedVal = matchSelectByFont(famSel, targetFont);
+    if (matchedVal) famSel.value = matchedVal;
+  }
+
+  function setWordDocFont(fontValue, notifyUser, options) {
+    const opts = options || {};
     const val = String(fontValue || '').trim();
-    const isAuto = !val || val === 'auto';
+    const primary = primaryFontName(val);
+    const isAuto = !val || val === 'auto' || primary.toLowerCase() === 'auto';
+    const canonicalVal = isAuto ? 'auto' : (matchSelectByFont($('wordProDocFont') || $('fontFamilySelect'), val) || val);
     if (isAuto) {
       document.documentElement.style.removeProperty('--word-doc-font');
       if (document.body) document.body.removeAttribute('data-word-doc-font');
     } else {
-      document.documentElement.style.setProperty('--word-doc-font', val);
-      if (document.body) document.body.setAttribute('data-word-doc-font', val);
+      document.documentElement.style.setProperty('--word-doc-font', canonicalVal);
+      if (document.body) document.body.setAttribute('data-word-doc-font', canonicalVal);
     }
-    try { localStorage.setItem(WORD_DOC_FONT_KEY, isAuto ? 'auto' : val); } catch (_) {}
-    if ($('wordProDocFont')) $('wordProDocFont').value = isAuto ? 'auto' : val;
-    if ($('mswDocFont')) $('mswDocFont').value = isAuto ? 'auto' : val;
-    if (Array.isArray(pages)) {
+    if ($('wordProDocFont')) {
+      const m = matchSelectByFont($('wordProDocFont'), canonicalVal);
+      $('wordProDocFont').value = m || 'auto';
+    }
+    if ($('mswDocFont')) {
+      const m = matchSelectByFont($('mswDocFont'), canonicalVal);
+      $('mswDocFont').value = m || 'auto';
+    }
+    syncFontFamilySelectFromDoc(isAuto ? null : canonicalVal);
+    let pageChanged = false;
+    if (!opts.skipPageUpdate && typeof pages !== 'undefined' && Array.isArray(pages)) {
       pages.forEach(p => {
         if (p && !p.isSlide) {
           p.pageSetup = Object.assign({ size: 'A4', orientation: 'portrait' }, p.pageSetup || {});
-          if (isAuto) delete p.pageSetup.fontFamily;
-          else p.pageSetup.fontFamily = val.split(',')[0].replace(/['"]/g, '').trim();
+          if (isAuto) {
+            if (p.pageSetup.fontFamily) { delete p.pageSetup.fontFamily; pageChanged = true; }
+            if (p.pageSetup.baseFontCss) { delete p.pageSetup.baseFontCss; pageChanged = true; }
+          } else {
+            if (p.pageSetup.fontFamily !== primary) {
+              p.pageSetup.fontFamily = primary;
+              pageChanged = true;
+            }
+            if (p.pageSetup.baseFontCss) {
+              p.pageSetup.baseFontCss = canonicalVal;
+            }
+          }
         }
       });
+      if (pageChanged && !opts.skipHistory) {
+        if (typeof pushHistorySnapshot === 'function') pushHistorySnapshot();
+        if (typeof scheduleAutosave === 'function') scheduleAutosave();
+      }
     }
     if (notifyUser) {
-      const label = isAuto ? 'Style Preset Default' : val.split(',')[0].replace(/['"]/g, '').trim();
+      const label = isAuto ? 'Style Preset Default' : primary;
       showToast(`Document font: ${label}`);
     }
-    return isAuto ? 'auto' : val;
+    return isAuto ? 'auto' : canonicalVal;
   }
 
-  try {
-    const savedDocFont = localStorage.getItem(WORD_DOC_FONT_KEY);
-    if (savedDocFont && savedDocFont !== 'auto') setWordDocFont(savedDocFont, false);
-  } catch (_) {}
-
-  function setWordStylePreset(preset, notifyUser) {
+  function setWordStylePreset(preset, notifyUser, options) {
+    const opts = options || {};
     const normalized = VALID_WORD_STYLE_PRESETS.includes(preset) ? preset : 'clean-report';
     if (document.body) document.body.setAttribute('data-word-style-preset', normalized);
-    try { localStorage.setItem(WORD_STYLE_STORAGE_KEY, normalized); } catch (_) {}
     const sel = $('wordProStylePreset');
     if (sel && sel.value !== normalized) sel.value = normalized;
+    const hasExplicitDocFont = !!(document.body && document.body.getAttribute('data-word-doc-font'));
+    if (!hasExplicitDocFont) {
+      syncFontFamilySelectFromDoc(null, normalized);
+    }
+    let pageChanged = false;
+    if (!opts.skipPageUpdate && typeof pages !== 'undefined' && Array.isArray(pages)) {
+      pages.forEach(p => {
+        if (p && !p.isSlide) {
+          p.pageSetup = Object.assign({ size: 'A4', orientation: 'portrait' }, p.pageSetup || {});
+          if (p.pageSetup.stylePreset !== normalized) {
+            p.pageSetup.stylePreset = normalized;
+            pageChanged = true;
+          }
+        }
+      });
+      if (pageChanged && !opts.skipHistory) {
+        if (typeof pushHistorySnapshot === 'function') pushHistorySnapshot();
+        if (typeof scheduleAutosave === 'function') scheduleAutosave();
+      }
+    }
     if (notifyUser) {
       const labelMap = {
         'clean-report': 'Clean Report',
@@ -162,12 +236,36 @@
     return normalized;
   }
 
-  try {
-    const savedStyle = localStorage.getItem(WORD_STYLE_STORAGE_KEY);
-    setWordStylePreset(savedStyle || 'clean-report', false);
-  } catch (_) {
-    setWordStylePreset('clean-report', false);
+  function syncWordDocStateFromPages() {
+    const isEditor = typeof viewMode === 'undefined' || viewMode === 'editor';
+    const hasPages = typeof pages !== 'undefined' && Array.isArray(pages) && pages.length > 0;
+    const isPpt = (typeof docMode !== 'undefined' && docMode === 'ppt') ||
+      (hasPages && pages[activePageIndex] && pages[activePageIndex].isSlide);
+    if (!isEditor || !hasPages || isPpt) {
+      setWordStylePreset('clean-report', false, { skipPageUpdate: true, skipHistory: true });
+      setWordDocFont('auto', false, { skipPageUpdate: true, skipHistory: true });
+      return;
+    }
+    const active = (pages[activePageIndex] && !pages[activePageIndex].isSlide)
+      ? pages[activePageIndex]
+      : pages.find(p => p && !p.isSlide);
+    const setup = active && active.pageSetup && typeof active.pageSetup === 'object' ? active.pageSetup : {};
+    const preset = VALID_WORD_STYLE_PRESETS.includes(setup.stylePreset) ? setup.stylePreset : 'clean-report';
+    setWordStylePreset(preset, false, { skipPageUpdate: true, skipHistory: true });
+    const pageFont = setup.fontFamily || setup.baseFontCss || '';
+    if (pageFont && pageFont !== 'auto') {
+      setWordDocFont(pageFont, false, { skipPageUpdate: true, skipHistory: true });
+    } else {
+      setWordDocFont('auto', false, { skipPageUpdate: true, skipHistory: true });
+    }
   }
+
+  try {
+    localStorage.removeItem('kaakitham_word_doc_font_v1');
+    localStorage.removeItem('kaakitham_word_style_preset_v1');
+  } catch (_) {}
+  setWordStylePreset('clean-report', false, { skipPageUpdate: true, skipHistory: true });
+  setWordDocFont('auto', false, { skipPageUpdate: true, skipHistory: true });
 
   function activeEditable() {
     const card = document.querySelectorAll('#pagesWrapper .doc-page')[activePageIndex];
@@ -387,9 +485,9 @@
     }
     const fontField = $('wordProDocFont');
     if (fontField) {
-      let savedFont = 'auto';
-      try { savedFont = localStorage.getItem(WORD_DOC_FONT_KEY) || 'auto'; } catch (_) {}
-      fontField.value = fontField.querySelector(`option[value="${savedFont}"]`) ? savedFont : 'auto';
+      const pageFont = activePage && activePage.pageSetup && (activePage.pageSetup.fontFamily || activePage.pageSetup.baseFontCss);
+      const matched = pageFont ? matchSelectByFont(fontField, pageFont) : 'auto';
+      fontField.value = matched || 'auto';
     }
     $('wordProPageSetupModal').classList.add('open');
   }
@@ -401,20 +499,25 @@
   function applyPageSetup() {
     if (typeof syncAllEditablesToState === 'function') syncAllEditablesToState();
     const fontField = $('wordProDocFont');
-    if (fontField) setWordDocFont(fontField.value, false);
     const setup = {
       size: $('wordProPageSize').value,
       orientation: $('wordProOrientation').value
     };
+    const nextFontVal = fontField ? fontField.value : 'auto';
+    const nextFontPrimary = nextFontVal && nextFontVal !== 'auto' ? primaryFontName(nextFontVal) : '';
     pages.forEach(page => {
       if (!page.isSlide) {
-        const next = { ...setup };
-        if (fontField && fontField.value && fontField.value !== 'auto') {
-          next.fontFamily = fontField.value.split(',')[0].replace(/['"]/g, '').trim();
+        const next = Object.assign({}, page.pageSetup || {}, setup);
+        if (nextFontPrimary) {
+          next.fontFamily = nextFontPrimary;
+        } else {
+          delete next.fontFamily;
+          delete next.baseFontCss;
         }
         page.pageSetup = next;
       }
     });
+    if (fontField) setWordDocFont(nextFontVal, false, { skipPageUpdate: true, skipHistory: true });
     const marginsField = $('wordProPageMargins');
     if (marginsField) syncMarginsPreset(marginsField.value);
     if (typeof renderPages === 'function') renderPages();
@@ -567,6 +670,23 @@
     };
   }
 
+  if (typeof window.renderPages === 'function') {
+    const origRenderPages = window.renderPages;
+    window.renderPages = function () {
+      syncWordDocStateFromPages();
+      return origRenderPages.apply(this, arguments);
+    };
+  }
+
+  if (typeof window.setViewMode === 'function') {
+    const origSetViewMode = window.setViewMode;
+    window.setViewMode = function () {
+      const res = origSetViewMode.apply(this, arguments);
+      syncWordDocStateFromPages();
+      return res;
+    };
+  }
+
   window.insertKaakithamTableOfContents = insertTableOfContents;
   window.setKaakithamParagraphSpacing = setParagraphSpacing;
   window.setParagraphSpacing = setParagraphSpacing;
@@ -576,5 +696,6 @@
   window.setKaakithamWordSpacing = setWordSpacing;
   window.setKaakithamLetterSpacing = setLetterSpacing;
   window.setKaakithamDocFont = setWordDocFont;
+  window.syncKaakithamWordDocState = syncWordDocStateFromPages;
   window.setKaakithamPageFormat = setPageFormatQuick;
 })();

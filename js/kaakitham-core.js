@@ -53,27 +53,25 @@
     }, 180);
   }
 
-  /* Safer BYOK secret storage: sessionStorage by default */
+  /* BYOK secrets are session-only: never write API keys to localStorage */
   function loadSecrets() {
     try { return JSON.parse(sessionStorage.getItem(SECRET_KEY) || '{}'); }
     catch { return {}; }
   }
-  function saveSecrets(secrets, persistAcrossSessions = false) {
-    const payload = JSON.stringify(secrets || {});
-    sessionStorage.setItem(SECRET_KEY, payload);
-    if (persistAcrossSessions) localStorage.setItem(SECRET_KEY, payload);
-    else localStorage.removeItem(SECRET_KEY);
+  function saveSecrets(secrets) {
+    sessionStorage.setItem(SECRET_KEY, JSON.stringify(secrets || {}));
+    try { localStorage.removeItem(SECRET_KEY); } catch {}
   }
   function clearSecrets() {
     sessionStorage.removeItem(SECRET_KEY);
-    localStorage.removeItem(SECRET_KEY);
+    try { localStorage.removeItem(SECRET_KEY); } catch {}
   }
 
   function getActiveCard() {
-    const act = document.querySelector('.page-card.active, .slide.active, .page.active');
+    const act = document.querySelector('.doc-page.active-page, .page-card.active, .slide.active, .page.active');
     if (act && isVis(act)) return act;
     const ed = Array.from(document.querySelectorAll('.page-editable')).find(isVis);
-    return ed ? (ed.closest('.page-card,.slide-card,.slide-canvas,.page-wrapper,.page') || ed.parentElement) : null;
+    return ed ? (ed.closest('.doc-page,.page-card,.slide-card,.slide-canvas,.page-wrapper,.page') || ed.parentElement) : null;
   }
 
   let slideIdSeq = 0;
@@ -218,16 +216,16 @@
   }
 
   /* Scoped, debounced observer (fixes documentElement DOM storm lag) */
-  let commitTimer = null;
   let wireTimer = null;
   let observedCount = 0;
 
   function wireCard(card) {
     if (!card || cardObservers.has(card)) return;
+    let cardTimer = null;
     const mo = new MutationObserver(() => {
       if (isApplying || inPointerDrag) return;
-      clearTimeout(commitTimer);
-      commitTimer = setTimeout(() => pushUndo(card), 260);
+      clearTimeout(cardTimer);
+      cardTimer = setTimeout(() => pushUndo(card), 260);
     });
     mo.observe(card, {
       subtree: true,
@@ -243,7 +241,7 @@
 
   function wireObservers() {
     document.querySelectorAll('.page-editable').forEach(ed => {
-      const card = ed.closest('.page-card,.slide-card,.slide-canvas,.page-wrapper,.page') || ed.parentElement;
+      const card = ed.closest('.doc-page,.page-card,.slide-card,.slide-canvas,.page-wrapper,.page') || ed.parentElement;
       if (card) wireCard(card);
     });
   }
@@ -310,15 +308,16 @@
 
   function injectTransitionXml(slideXml, trXml) {
     if (!trXml || !slideXml) return slideXml;
-    const cleaned = slideXml.replace(/<mc:AlternateContent[^>]*>[\s\S]*?<p159:morph[\s\S]*?<\/mc:AlternateContent>|<p:transition\b[^>]*>[\s\S]*?<\/p:transition>|<p:transition\b[^>]*\/>/g, '');
+    const cleaned = slideXml.replace(/<mc:AlternateContent[^>]*>(?:(?!<\/mc:AlternateContent>)[\s\S])*?<p159:morph(?:(?!<\/mc:AlternateContent>)[\s\S])*?<\/mc:AlternateContent>|<p:transition\b[^>]*>[\s\S]*?<\/p:transition>|<p:transition\b[^>]*\/>/g, '');
     if (/<\/p:clrMapOvr>/.test(cleaned)) return cleaned.replace('</p:clrMapOvr>', `</p:clrMapOvr>${trXml}`);
+    if (/<p:clrMapOvr\b[^>]*\/>/.test(cleaned)) return cleaned.replace(/<p:clrMapOvr\b[^>]*\/>/, m => `${m}${trXml}`);
     if (/<p:timing[\s>]/.test(cleaned)) return cleaned.replace(/<p:timing([\s>])/, `${trXml}<p:timing$1`);
     return cleaned.replace('</p:sld>', `${trXml}</p:sld>`);
   }
 
   function collectSlideMorphKeys() {
     return Array.from(document.querySelectorAll('.page-editable')).map(ed => {
-      const card = ed.closest('.page-card,.slide-card,.slide-canvas,.page-wrapper,.page') || ed.parentElement;
+      const card = ed.closest('.doc-page,.page-card,.slide-card,.slide-canvas,.page-wrapper,.page') || ed.parentElement;
       if (!card) return [];
       return Array.from(card.querySelectorAll('[data-morph-key]')).map(el => {
         const k = String(el.getAttribute('data-morph-key') || '').trim();
@@ -397,6 +396,10 @@
     return ordered;
   }
 
+  function escXmlAttr(s) {
+    return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
   async function finalizePptxBlob(blob) {
     if (!window.JSZip || !(blob instanceof Blob)) return blob;
     const zip = await window.JSZip.loadAsync(blob);
@@ -409,9 +412,11 @@
       if (trXml) xml = injectTransitionXml(xml, trXml);
       if (morphKeys[i] && morphKeys[i].length) {
         let k = 0;
-        xml = xml.replace(/(<p:cNvPr\b[^>]*\bname=")([^"]*)(")/g, (m, pre, _old, post) =>
-          k < morphKeys[i].length ? `${pre}${morphKeys[i][k++].replace(/"/g, '')}${post}` : m
-        );
+        xml = xml.replace(/<(?:[a-zA-Z_][\w-]*:)?cNvPr\b[^>]*?>/g, (tag) => {
+          if (/\bid="1"/.test(tag) || !/\bname="[^"]*"/.test(tag) || k >= morphKeys[i].length) return tag;
+          const safeKey = escXmlAttr(morphKeys[i][k++]);
+          return tag.replace(/\bname="[^"]*"/, `name="${safeKey}"`);
+        });
       }
       zip.file(slides[i], xml);
     }
@@ -420,7 +425,7 @@
     if (zip.file(presPath) && Object.keys(state.hiddenSlides || {}).length) {
       let presXml = await zip.file(presPath).async('string');
       let pos = 0;
-      presXml = presXml.replace(/(<p:sldId\b)([^>]*?)(\/?>)/g, (m, h, attrs, tail) => {
+      presXml = presXml.replace(/(<(?:[a-zA-Z_][\w-]*:)?sldId\b)([^>]*?)(\/?>)/g, (m, h, attrs, tail) => {
         const clean = attrs.replace(/\s+show="[^"]*"/g, '');
         return state.hiddenSlides[pos++] ? `${h}${clean} show="0"${tail}` : `${h}${clean}${tail}`;
       });
@@ -451,7 +456,13 @@
   document.addEventListener('keydown', e => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     const ae = document.activeElement;
-    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
+    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return;
+    if (ae && ae.closest && ae.closest('#kkt-ppt-root, #kkt-ws-root')) return;
+    if (document.getElementById('kkt-ppt-root') || document.getElementById('kkt-ws-root')) return;
+    const card = getActiveCard();
+    if (!card) return;
+    const isSlide = card.classList.contains('ppt-slide') || card.classList.contains('slide') || card.classList.contains('slide-card');
+    if (!isSlide && !card.querySelector(SHAPE_SEL)) return;
     const k = e.key.toLowerCase();
     if (k === 'z' && !e.shiftKey && undo()) { e.preventDefault(); e.stopPropagation(); }
     else if ((k === 'y' || (k === 'z' && e.shiftKey)) && redo()) { e.preventDefault(); e.stopPropagation(); }
@@ -472,8 +483,8 @@
     assert('OOXML Morph valid & placed after clrMapOvr', morphOut.includes('</p:clrMapOvr><mc:AlternateContent') && morphOut.includes('p159:morph option="byObject"'));
 
     // Test secret isolation (sessionStorage only by default)
-    saveSecrets({ testKey: 'abc' }, false);
-    assert('Secrets stay out of localStorage by default', !localStorage.getItem(SECRET_KEY) && loadSecrets().testKey === 'abc');
+    saveSecrets({ testKey: 'abc' });
+    assert('Secrets stay out of localStorage', !localStorage.getItem(SECRET_KEY) && loadSecrets().testKey === 'abc');
     clearSecrets();
 
     // Test Undo/Redo on temporary shape without leaving junk behind (plus nodeCache preservation)
@@ -519,6 +530,25 @@
       assert('Shape Undo/Redo round-trip (nodeCache preserved)', okUndo && removedAfterUndo && okRedo && restoredAfterRedo && okClean,
         `undo=${okUndo} removed=${removedAfterUndo} redo=${okRedo} restored=${restoredAfterRedo} sameNode=${sameNode}`);
     }
+
+    const trPlaced = injectTransitionXml('<p:sld><p:cSld/><p:clrMapOvr/><p:timing/></p:sld>', '<p:transition><p:fade/></p:transition>');
+    assert('injectTransitionXml inserts before <p:timing> after self-closing <p:clrMapOvr/>',
+      trPlaced.indexOf('<p:transition>') > trPlaced.indexOf('<p:clrMapOvr/>') && trPlaced.indexOf('<p:transition>') < trPlaced.indexOf('<p:timing/>'),
+      trPlaced);
+
+    // Test hooks & media registry
+    const hookVal = (() => {
+      const off = hooks.register('__ktTestFilter', v => v + 1, 5);
+      const out = hooks.apply('__ktTestFilter', 10);
+      off();
+      return out;
+    })();
+    assert('KaakithamCore.hooks filter & unregister', hookVal === 11 && hooks.list('__ktTestFilter') === 0);
+
+    const testBlobUrl = media.createUrl(new Blob(['kt'], { type: 'text/plain' }), '__ktTestScope');
+    const hadScope = media.stats().byScope.__ktTestScope === 1;
+    const revokedCount = media.revokeScope('__ktTestScope');
+    assert('KaakithamCore.media scope create/revoke', !!testBlobUrl && hadScope && revokedCount === 1 && !media.stats().byScope.__ktTestScope);
 
     assert('Scoped observers active (no docElement storm)', observedCount >= (card ? 1 : 0), `observers=${observedCount}`);
     console.table(results);
@@ -605,9 +635,290 @@
     };
   };
 
+  /* Central Hook/Command Bus, Workspace Bridge & Media Lifecycle Registry */
+  const hookRegistry = new Map();
+  const hooks = {
+    register(name, fn, priority = 10) {
+      if (!name || typeof fn !== 'function') return () => {};
+      const key = String(name);
+      if (!hookRegistry.has(key)) hookRegistry.set(key, []);
+      const list = hookRegistry.get(key);
+      if (!list.some(entry => entry.fn === fn)) {
+        list.push({ fn, priority: Number(priority) || 10 });
+        list.sort((a, b) => a.priority - b.priority);
+      }
+      return () => hooks.unregister(key, fn);
+    },
+    unregister(name, fn) {
+      const list = hookRegistry.get(String(name));
+      if (!list) return false;
+      const before = list.length;
+      const next = list.filter(entry => entry.fn !== fn);
+      if (next.length) hookRegistry.set(String(name), next);
+      else hookRegistry.delete(String(name));
+      return next.length !== before;
+    },
+    run(name, ...args) {
+      const list = (hookRegistry.get(String(name)) || []).slice();
+      const results = [];
+      for (const entry of list) {
+        try { results.push(entry.fn(...args)); }
+        catch (err) { console.warn(`[KaakithamCore.hooks] "${name}" listener error:`, err); }
+      }
+      return results;
+    },
+    apply(name, initialValue, ...args) {
+      const list = (hookRegistry.get(String(name)) || []).slice();
+      let acc = initialValue;
+      for (const entry of list) {
+        try {
+          const next = entry.fn(acc, ...args);
+          if (next !== undefined) acc = next;
+        } catch (err) {
+          console.warn(`[KaakithamCore.hooks] "${name}" filter error:`, err);
+        }
+      }
+      return acc;
+    },
+    list(name) {
+      if (name !== undefined) return (hookRegistry.get(String(name)) || []).length;
+      const out = {};
+      hookRegistry.forEach((v, k) => { out[k] = v.length; });
+      return out;
+    }
+  };
+
+  const workspaceBridges = new Map();
+  const commandRegistry = new Map();
+  const bridges = {
+    registerWorkspace(id, api) {
+      if (!id || !api || typeof api !== 'object') return false;
+      workspaceBridges.set(String(id), api);
+      hooks.run('workspace:registered', { id: String(id), api });
+      return true;
+    },
+    unregisterWorkspace(id) {
+      return workspaceBridges.delete(String(id));
+    },
+    listWorkspaces() {
+      return Array.from(workspaceBridges.keys());
+    },
+    getActiveWorkspace() {
+      for (const [id, api] of workspaceBridges.entries()) {
+        try {
+          if (typeof api.isActive === 'function' && api.isActive()) {
+            return { id, api };
+          }
+        } catch (_) {}
+      }
+      return null;
+    },
+    async exportActive(format = 'pdf') {
+      const active = bridges.getActiveWorkspace();
+      if (!active) return { handled: false };
+      const fmt = String(format || 'pdf').toLowerCase();
+      const { id, api } = active;
+      try {
+        if (fmt === 'pdf' || fmt === 'print') {
+          if (typeof api.printExact === 'function') { await api.printExact(); return { handled: true, id, format: fmt }; }
+          if (typeof api.exportPdf === 'function') { await api.exportPdf(); return { handled: true, id, format: fmt }; }
+        } else if (fmt === 'docx' && typeof api.saveDocx === 'function') {
+          await api.saveDocx(); return { handled: true, id, format: fmt };
+        } else if (fmt === 'pptx' && typeof api.savePptx === 'function') {
+          await api.savePptx(); return { handled: true, id, format: fmt };
+        } else if (typeof api.exportAs === 'function') {
+          const ok = await api.exportAs(fmt);
+          return { handled: !!ok, id, format: fmt };
+        }
+      } catch (err) {
+        console.warn(`[KaakithamCore.bridges] exportActive(${fmt}) failed for "${id}":`, err);
+        return { handled: false, id, format: fmt, error: err };
+      }
+      return { handled: false, id, format: fmt };
+    },
+    registerCommand(id, spec) {
+      if (!id || !spec || typeof spec.run !== 'function') return false;
+      commandRegistry.set(String(id), { id: String(id), label: String(spec.label || id), kbd: String(spec.kbd || ''), run: spec.run });
+      return true;
+    },
+    runCommand(id, ...args) {
+      const cmd = commandRegistry.get(String(id));
+      if (!cmd) return false;
+      return cmd.run(...args);
+    },
+    getCommands() {
+      return Array.from(commandRegistry.values());
+    }
+  };
+
+  const urlRegistry = new Map();
+  const idbMemFallback = new Map();
+  const MEDIA_DB_NAME = 'kaakitham_media_v1';
+  const MEDIA_STORE_NAME = 'blobs';
+  let mediaDbPromise = null;
+
+  function openMediaDb() {
+    if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+    if (mediaDbPromise) return mediaDbPromise;
+    mediaDbPromise = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(MEDIA_DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(MEDIA_STORE_NAME)) {
+            db.createObjectStore(MEDIA_STORE_NAME, { keyPath: 'key' });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => { mediaDbPromise = null; resolve(null); };
+      } catch (_) {
+        mediaDbPromise = null;
+        resolve(null);
+      }
+    });
+    return mediaDbPromise;
+  }
+
+  const media = {
+    createUrl(blob, scope = 'default') {
+      if (!blob || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return '';
+      const url = URL.createObjectURL(blob);
+      urlRegistry.set(url, { scope: String(scope || 'default'), createdAt: Date.now() });
+      return url;
+    },
+    registerUrl(url, scope = 'default') {
+      const u = String(url || '');
+      if (!u.startsWith('blob:')) return false;
+      urlRegistry.set(u, { scope: String(scope || 'default'), createdAt: Date.now() });
+      return true;
+    },
+    revokeUrl(url) {
+      const u = String(url || '');
+      if (!u) return false;
+      const existed = urlRegistry.delete(u);
+      if (u.startsWith('blob:') && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        try { URL.revokeObjectURL(u); } catch (_) {}
+      }
+      return existed;
+    },
+    revokeScope(scope) {
+      const target = String(scope || 'default');
+      let count = 0;
+      for (const [url, meta] of Array.from(urlRegistry.entries())) {
+        if (meta.scope === target) {
+          media.revokeUrl(url);
+          count++;
+        }
+      }
+      return count;
+    },
+    revokeAll() {
+      let count = 0;
+      for (const url of Array.from(urlRegistry.keys())) {
+        media.revokeUrl(url);
+        count++;
+      }
+      return count;
+    },
+    stats() {
+      const byScope = {};
+      urlRegistry.forEach((meta) => {
+        byScope[meta.scope] = (byScope[meta.scope] || 0) + 1;
+      });
+      return { total: urlRegistry.size, byScope };
+    },
+    idb: {
+      async put(key, blob, meta = {}) {
+        const k = String(key || '').trim();
+        if (!k || !blob) return false;
+        const record = { key: k, blob, meta: meta || {}, updatedAt: Date.now() };
+        const db = await openMediaDb();
+        if (!db) {
+          idbMemFallback.set(k, record);
+          return true;
+        }
+        return new Promise((resolve) => {
+          try {
+            const tx = db.transaction(MEDIA_STORE_NAME, 'readwrite');
+            tx.objectStore(MEDIA_STORE_NAME).put(record);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(false);
+          } catch (_) {
+            resolve(false);
+          }
+        });
+      },
+      async get(key) {
+        const k = String(key || '').trim();
+        if (!k) return null;
+        const db = await openMediaDb();
+        if (!db) return idbMemFallback.get(k) || null;
+        return new Promise((resolve) => {
+          try {
+            const tx = db.transaction(MEDIA_STORE_NAME, 'readonly');
+            const req = tx.objectStore(MEDIA_STORE_NAME).get(k);
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => resolve(null);
+          } catch (_) {
+            resolve(null);
+          }
+        });
+      },
+      async del(key) {
+        const k = String(key || '').trim();
+        if (!k) return false;
+        const db = await openMediaDb();
+        if (!db) return idbMemFallback.delete(k);
+        return new Promise((resolve) => {
+          try {
+            const tx = db.transaction(MEDIA_STORE_NAME, 'readwrite');
+            tx.objectStore(MEDIA_STORE_NAME).delete(k);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(false);
+          } catch (_) {
+            resolve(false);
+          }
+        });
+      },
+      async clear() {
+        const db = await openMediaDb();
+        if (!db) { idbMemFallback.clear(); return true; }
+        return new Promise((resolve) => {
+          try {
+            const tx = db.transaction(MEDIA_STORE_NAME, 'readwrite');
+            tx.objectStore(MEDIA_STORE_NAME).clear();
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(false);
+          } catch (_) {
+            resolve(false);
+          }
+        });
+      },
+      async keys() {
+        const db = await openMediaDb();
+        if (!db) return Array.from(idbMemFallback.keys());
+        return new Promise((resolve) => {
+          try {
+            const tx = db.transaction(MEDIA_STORE_NAME, 'readonly');
+            const req = tx.objectStore(MEDIA_STORE_NAME).getAllKeys();
+            req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+            req.onerror = () => resolve([]);
+          } catch (_) {
+            resolve([]);
+          }
+        });
+      }
+    }
+  };
+
+  window.addEventListener('pagehide', () => {
+    try { media.revokeAll(); } catch (_) {}
+  });
+
   window.KaakithamCore = {
     __v3: true, state, persistState, loadSecrets, saveSecrets, clearSecrets,
-    getActiveCard, getSlideIndex, pushUndo, undo, redo, setActiveTab, syncWorkspaceLayout
+    getActiveCard, getSlideIndex, pushUndo, undo, redo, setActiveTab, syncWorkspaceLayout,
+    hooks, bridges, media
   };
   window.KaakithamExport = { finalizePptxBlob, resolveOrderedSlidePaths, normalizeRelTarget, buildTransitionXml, injectTransitionXml };
 

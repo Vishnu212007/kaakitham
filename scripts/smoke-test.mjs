@@ -44,6 +44,17 @@ function runStaticChecks() {
     scriptCount++;
   }
 
+  // Validate all local <link href="..."> (CSS/icons/manifest) & manifest assets against sw.js CORE_ASSETS
+  const linkRe = /<link[^>]+href=["']([^"']+)["']/gi;
+  let lm;
+  while ((lm = linkRe.exec(indexHtml)) !== null) {
+    if (/^https?:\/\//i.test(lm[1])) continue;
+    const rel = lm[1].split('?')[0].replace(/^\.\//, '');
+    const full = path.join(ROOT, rel);
+    assert(fs.existsSync(full), `Missing local <link> asset on disk: ${rel}`);
+    assert(sw.includes('./' + rel), `Local <link> asset missing from sw.js CORE_ASSETS: ${rel}`);
+  }
+
   // Validate all inline <script> blocks in index.html & scan.html
   let inlineCount = 0;
   for (const [name, html] of [['index.html', indexHtml], ['scan.html', scanHtml]]) {
@@ -63,6 +74,12 @@ function runStaticChecks() {
   const assetlinks = JSON.parse(fs.readFileSync(path.join(ROOT, '.well-known/assetlinks.json'), 'utf8'));
   assert(manifest.start_url === './index.html', 'manifest.json start_url must be ./index.html');
   assert(Array.isArray(manifest.icons) && manifest.icons.length >= 3, 'manifest.json missing icons');
+  for (const entry of [...(manifest.icons || []), ...(manifest.screenshots || [])]) {
+    if (!entry?.src || /^https?:\/\//i.test(entry.src)) continue;
+    const rel = entry.src.split('?')[0].replace(/^\.\//, '');
+    assert(fs.existsSync(path.join(ROOT, rel)), `Missing manifest asset on disk: ${rel}`);
+    assert(sw.includes('./' + rel), `Manifest asset missing from sw.js CORE_ASSETS: ${rel}`);
+  }
   const pkgManifest = manifest.related_applications?.[0]?.id;
   const pkgLinks = assetlinks?.[0]?.target?.package_name;
   assert(pkgManifest && pkgManifest === pkgLinks, `Package mismatch: ${pkgManifest} vs ${pkgLinks}`);

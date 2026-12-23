@@ -645,6 +645,10 @@
   function insertFootnote() {
     const range = restoreOrDefaultRange();
     if (!range) return notify('Place cursor inside a document page first');
+    const anc = range.startContainer && (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement);
+    if (anc && anc.closest && anc.closest('.kt-footnotes')) {
+      return notify('Cannot insert a footnote inside another footnote');
+    }
     const ed = getActiveEditable();
     if (!ed) return;
 
@@ -839,7 +843,9 @@
   function loadSavedSignatures() {
     try {
       const parsed = JSON.parse(localStorage.getItem(SIG_STORE) || '[]');
-      return Array.isArray(parsed) ? parsed.slice(0, 4) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter(u => typeof u === 'string' && /^data:image\/(png|jpe?g|webp);base64,/i.test(u)).slice(0, 4)
+        : [];
     } catch (_) {
       return [];
     }
@@ -1038,9 +1044,19 @@
     syncRulerMarkers();
   });
 
+  let fnRenumberPending = false;
   document.addEventListener('input', e => {
     const target = e.target instanceof Element ? e.target : null;
-    if (target && target.closest('#pagesWrapper .page-editable')) scheduleOverflowUpdate();
+    if (target && target.closest('#pagesWrapper .page-editable')) {
+      scheduleOverflowUpdate();
+      if (!fnRenumberPending && document.querySelector('#pagesWrapper .kt-footnote-ref, #pagesWrapper .kt-footnote-item')) {
+        fnRenumberPending = true;
+        requestAnimationFrame(() => {
+          fnRenumberPending = false;
+          renumberFootnotes();
+        });
+      }
+    }
   }, true);
   window.addEventListener('resize', scheduleOverflowUpdate);
 

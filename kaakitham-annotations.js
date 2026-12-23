@@ -144,8 +144,8 @@
     '.kaakitham-shape-resize{position:absolute;right:-6px;bottom:-6px;width:13px;height:13px;border-radius:3px;border:1.5px solid #ffffff;background:var(--brand);cursor:nwse-resize;opacity:0;transition:opacity 0.12s ease;box-shadow:var(--shadow-sm);z-index:2;}',
     '.kaakitham-shape-item:hover .kaakitham-shape-ctrl,.kaakitham-shape-item:focus-within .kaakitham-shape-ctrl,.kaakitham-shape-item.active-overlay .kaakitham-shape-ctrl,.kaakitham-shape-item:hover .kaakitham-shape-resize,.kaakitham-shape-item:focus-within .kaakitham-shape-resize,.kaakitham-shape-item.active-overlay .kaakitham-shape-resize{opacity:1;}',
 
-    /* 1-Click Toggle Annotations Visibility */
-    'body.kaakitham-hide-annotations .draw-canvas,body.kaakitham-hide-annotations .kaakitham-note-item,body.kaakitham-hide-annotations .kaakitham-shape-item,body.kaakitham-hide-annotations .kaakitham-stamp-item{display:none!important;}',
+    /* 1-Click Toggle Annotations Visibility (never hide redactions/whiteout) */
+    'body.kaakitham-hide-annotations .draw-canvas,body.kaakitham-hide-annotations .kaakitham-note-item,body.kaakitham-hide-annotations .kaakitham-shape-item,body.kaakitham-hide-annotations .kaakitham-stamp-item:not([data-kind="redact"]):not([data-kind="whiteout"]){display:none!important;}',
 
     /* Capture / Print Cleanliness */
     'body.kaakitham-capturing .kaakitham-export-hide,body.kaakitham-capturing .kaakitham-note-popover{display:none!important;}',
@@ -178,8 +178,31 @@
   document.head.appendChild(style);
 
   /* =================== COMMENTS COUNTER =================== */
+  function getStickyNotes(p, create) {
+    if (!p) return [];
+    if (Array.isArray(p.stickyNotes)) return p.stickyNotes;
+    if (Array.isArray(p.notes)) return p.notes;
+    if (!create) return [];
+    // Preserve PPT slide speaker notes strings by storing sticky notes on p.stickyNotes
+    if (p.isSlide || typeof p.notes === 'string') {
+      p.stickyNotes = [];
+      return p.stickyNotes;
+    }
+    p.notes = [];
+    return p.notes;
+  }
+
+  function setStickyNotes(p, nextArr) {
+    if (!p) return;
+    if (Array.isArray(p.stickyNotes) || p.isSlide || typeof p.notes === 'string') {
+      p.stickyNotes = nextArr;
+    } else {
+      p.notes = nextArr;
+    }
+  }
+
   function getTotalCommentCount() {
-    return getPagesList().reduce((sum, p) => sum + (p && Array.isArray(p.notes) ? p.notes.length : 0), 0);
+    return getPagesList().reduce((sum, p) => sum + getStickyNotes(p, false).length, 0);
   }
 
   function updateCommentsBadge() {
@@ -202,7 +225,7 @@
     const pin = document.createElement('div');
     pin.className = 'kaakitham-note-pin';
     pin.style.background = noteData.color || '#f59e0b';
-    const notesArr = (pages[pageIdx] && Array.isArray(pages[pageIdx].notes)) ? pages[pageIdx].notes : [];
+    const notesArr = getStickyNotes(getPagesList()[pageIdx], false);
     const num = Math.max(1, notesArr.findIndex(n => n.id === noteData.id) + 1);
     pin.textContent = String(num);
     pin.title = noteData.text ? noteData.text.slice(0, 80) : `Comment #${num} (click to open, drag to move)`;
@@ -258,9 +281,11 @@
     delBtn.style.color = 'var(--danger)';
     delBtn.textContent = 'Delete';
     delBtn.addEventListener('click', () => {
-      const p = pages[pageIdx];
-      if (p && Array.isArray(p.notes)) {
-        p.notes = p.notes.filter(n => n.id !== noteData.id);
+      clearTimeout(noteInputTimer);
+      const p = getPagesList()[pageIdx];
+      const existing = getStickyNotes(p, false);
+      if (p && existing.length) {
+        setStickyNotes(p, existing.filter(n => n.id !== noteData.id));
         renderAnnotationsOnEditorPages();
         commitHistoryAndSave();
         notify('Comment deleted');
@@ -272,6 +297,7 @@
     doneBtn.className = 'btn btn-sm btn-primary';
     doneBtn.textContent = 'Done';
     doneBtn.addEventListener('click', () => {
+      clearTimeout(noteInputTimer);
       noteData.open = false;
       wrap.classList.remove('is-open');
       commitHistoryAndSave();
@@ -337,10 +363,10 @@
   function addStickyNoteToActivePage() {
     if (!needDoc()) return;
     const idx = getActiveIdx();
-    const p = pages[idx];
+    const p = getPagesList()[idx];
     if (!p) return;
-    if (!Array.isArray(p.notes)) p.notes = [];
-    const offset = (p.notes.length % 6) * 24;
+    const stickyList = getStickyNotes(p, true);
+    const offset = (stickyList.length % 6) * 24;
     const note = {
       id: makeAnnotId('note'),
       left: 72 + offset,
@@ -349,7 +375,7 @@
       color: '#f59e0b',
       open: true
     };
-    p.notes.push(note);
+    stickyList.push(note);
     renderAnnotationsOnEditorPages();
     commitHistoryAndSave();
     const ta = document.querySelector(`.kaakitham-note-item[data-note-id="${note.id}"] .kaakitham-note-textarea`);
@@ -560,7 +586,7 @@
   function addShapeToActivePage(kind) {
     if (!needDoc()) return;
     const idx = getActiveIdx();
-    const p = pages[idx];
+    const p = getPagesList()[idx];
     if (!p) return;
     if (!Array.isArray(p.shapes)) p.shapes = [];
     const offset = (p.shapes.length % 6) * 22;
@@ -601,9 +627,7 @@
       if (Array.isArray(p.shapes)) {
         p.shapes.forEach(s => card.appendChild(createShapeElement(idx, s, true)));
       }
-      if (Array.isArray(p.notes)) {
-        p.notes.forEach(n => card.appendChild(createNoteElement(idx, n, true)));
-      }
+      getStickyNotes(p, false).forEach(n => card.appendChild(createNoteElement(idx, n, true)));
     });
     updateCommentsBadge();
   }
@@ -612,7 +636,8 @@
   function findAnchorInSelection() {
     const sel = window.getSelection();
     let range = null;
-    if (typeof lastSelectionRange !== 'undefined' && lastSelectionRange) {
+    if (typeof lastSelectionRange !== 'undefined' && lastSelectionRange &&
+        lastSelectionRange.commonAncestorContainer && lastSelectionRange.commonAncestorContainer.isConnected) {
       range = lastSelectionRange;
     } else if (sel && sel.rangeCount > 0) {
       range = sel.getRangeAt(0);
@@ -631,8 +656,9 @@
 
   function normalizeHref(raw) {
     const val = String(raw || '').trim();
-    if (!val) return '';
+    if (!val || /^https?:\/\/?$/i.test(val)) return '';
     if (/^(https?:|mailto:|tel:|#|\/)/i.test(val)) return val;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(val)) return '';
     return 'https://' + val;
   }
 
@@ -793,8 +819,8 @@
   document.addEventListener('click', e => {
     const a = e.target && e.target.closest ? e.target.closest('#pagesWrapper .page-editable a') : null;
     if (a && (e.ctrlKey || e.metaKey)) {
-      const href = a.getAttribute('href');
-      if (href) {
+      const href = (a.getAttribute('href') || '').trim();
+      if (href && /^(https?:|mailto:|tel:|#|\/)/i.test(href)) {
         e.preventDefault();
         window.open(href, '_blank', 'noopener,noreferrer');
       }
@@ -886,12 +912,15 @@
           // Copy freehand ink canvas pixels
           const origCanvas = origCard.querySelector('.draw-canvas');
           const cloneCanvas = cardClone.querySelector('.draw-canvas');
-          if (origCanvas && cloneCanvas) {
+          if (origCanvas && cloneCanvas && origCanvas.width > 0 && origCanvas.height > 0) {
             cloneCanvas.width = origCanvas.width;
             cloneCanvas.height = origCanvas.height;
             const ctx = cloneCanvas.getContext('2d');
             if (ctx) ctx.drawImage(origCanvas, 0, 0);
           }
+
+          cardClone.querySelectorAll('.kaakitham-note-item.is-open').forEach(n => n.classList.remove('is-open'));
+          cardClone.querySelectorAll('.kaakitham-note-popover').forEach(pop => pop.remove());
 
           cardClone.querySelectorAll('[contenteditable]').forEach(ed => {
             ed.setAttribute('contenteditable', 'false');
@@ -933,8 +962,23 @@
     const stage = $('annotReaderStage');
     const list = getPagesList();
     if (!stage || !list.length) return;
-    const isSlide = list.some(p => p && p.isSlide);
-    const pageW = isSlide ? 960 : 794;
+    const domCards = document.querySelectorAll('#pagesWrapper .doc-page');
+    let maxVisW = 0;
+    list.forEach((p, idx) => {
+      if (!p) return;
+      const c = domCards[idx];
+      const dims = (p.pdfBgWidth && p.pdfBgHeight)
+        ? { width: Number(p.pdfBgWidth), height: Number(p.pdfBgHeight) }
+        : (typeof window.getKaakithamPageDimensions === 'function'
+            ? window.getKaakithamPageDimensions(p)
+            : (p.isSlide ? { width: 960, height: 540 } : { width: 794, height: 1123 }));
+      const baseW = (c && c.offsetWidth) || dims.width;
+      const baseH = (c && c.offsetHeight) || dims.height;
+      const rot = normalizeRotation(p.rotation);
+      const visW = (rot === 90 || rot === 270) ? baseH : baseW;
+      if (visW > maxVisW) maxVisW = visW;
+    });
+    const pageW = maxVisW || 794;
     const cols = readerLayout === 'spread' && list.length > 1 ? 2 : 1;
     const gap = cols === 2 ? 22 : 0;
     const avail = Math.max(260, stage.clientWidth - 64 - gap);
@@ -1284,6 +1328,9 @@
       if (Array.isArray(src) && Array.isArray(cloned)) {
         for (let i = 0; i < cloned.length; i++) {
           if (!src[i]) continue;
+          if (Array.isArray(src[i].stickyNotes)) {
+            cloned[i].stickyNotes = src[i].stickyNotes.map(n => Object.assign({}, n));
+          }
           if (Array.isArray(src[i].notes)) {
             cloned[i].notes = src[i].notes.map(n => Object.assign({}, n));
           }
@@ -1317,9 +1364,7 @@
       if (Array.isArray(p.shapes)) {
         p.shapes.forEach(s => card.appendChild(createShapeElement(idx, s, false)));
       }
-      if (Array.isArray(p.notes)) {
-        p.notes.forEach(n => card.appendChild(createNoteElement(idx, n, false)));
-      }
+      getStickyNotes(p, false).forEach(n => card.appendChild(createNoteElement(idx, n, false)));
     };
   }
 

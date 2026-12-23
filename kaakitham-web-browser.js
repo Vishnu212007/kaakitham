@@ -134,7 +134,9 @@
     if ($('wbFwdBtn')) $('wbFwdBtn').disabled = historyIdx < 0 || historyIdx >= historyList.length - 1;
     const newTab = $('wbNewTabBtn');
     if (newTab) {
-      const url = normalizeHttpUrl(currentUrl || ($('wbQueryInput') && $('wbQueryInput').value));
+      const inputVal = $('wbQueryInput') ? $('wbQueryInput').value : '';
+      const candidate = currentUrl || (looksLikeUrl(inputVal) ? inputVal : '');
+      const url = normalizeHttpUrl(candidate);
       newTab.href = url || '#';
       newTab.style.pointerEvents = url ? 'auto' : 'none';
       newTab.style.opacity = url ? '1' : '0.45';
@@ -597,7 +599,9 @@
 
     const mcpBase = getMcpBaseUrl();
     const allowCorsFallback = $('wbCorsFallbackChk') && $('wbCorsFallbackChk').checked;
-    const parsedHost = new URL(url).hostname;
+    const parsedUrl = new URL(url);
+    const parsedHost = parsedUrl.hostname;
+    const isRelayDownload = /\/download\//i.test(parsedUrl.pathname);
 
     try {
       // 1. Optional MCP Proxy (/api/browse)
@@ -632,9 +636,13 @@
       // 2. Direct fetch (or Wikipedia REST summary shortcut for wikipedia.org URLs)
       const wikiMatch = url.match(/^https?:\/\/([a-z-]+)\.wikipedia\.org\/wiki\/([^#?]+)/i);
       let directErr = null;
+      let directHttpStatus = 0;
       try {
         const res = await fetch(url, { mode: 'cors', signal });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) {
+          directHttpStatus = res.status;
+          throw new Error(`HTTP ${res.status}`);
+        }
         const ct = (res.headers.get('content-type') || '').toLowerCase();
         const ext = fileExtFromUrlOrMime(url, ct);
 
@@ -655,6 +663,18 @@
       } catch (err) {
         if (err && err.name === 'AbortError') return;
         directErr = err;
+      }
+
+      if (isRelayDownload && (directHttpStatus === 404 || directHttpStatus === 410)) {
+        if ($('wbPreviewFrame')) $('wbPreviewFrame').src = 'about:blank';
+        statusEl.innerHTML = '';
+        const msg = document.createElement('div');
+        msg.className = 'wb-result-card';
+        msg.innerHTML =
+          `<strong>This temporary download link has expired or is no longer available (HTTP ${directHttpStatus}).</strong>` +
+          `<div class="wb-note">Temporary QR &amp; document relay links expire automatically after their TTL or server restart. Ask the sender to generate a fresh QR code or share link.</div>`;
+        statusEl.appendChild(msg);
+        return;
       }
 
       // Wikipedia CORS-safe REST API fallback if direct /wiki/... blocked
@@ -684,7 +704,7 @@
       }
 
       // 3. Optional user-enabled CORS Reader fallback (public URLs only!)
-      if (allowCorsFallback && !isPrivateOrLocalHostname(parsedHost)) {
+      if (allowCorsFallback && !(isRelayDownload && directHttpStatus) && !isPrivateOrLocalHostname(parsedHost)) {
         const proxyRes = await fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`, { signal });
         if (!proxyRes.ok) throw new Error(`CORS fallback returned HTTP ${proxyRes.status}`);
         const ct = (proxyRes.headers.get('content-type') || '').toLowerCase();
@@ -782,14 +802,17 @@
     return `<hr><p style="font-size:12px;color:#64748b;">Clipped from <a href="${safeEscape(url)}" target="_blank" rel="noopener noreferrer">${safeEscape(url)}</a> · ${safeEscape(d)}</p>`;
   }
 
-  function importCurrentClipAsWord() {
+  async function importCurrentClipAsWord() {
     if (!currentClip || currentClip.kind !== 'html') return notify('Load an HTML page first');
     const fullHtml = currentClip.html + citationFooterHtml(currentClip.url);
     if (typeof flushAutosave === 'function') flushAutosave();
     currentDocId = typeof generateId === 'function' ? generateId() : `doc_${Date.now()}`;
     docMode = 'word';
-    pages = typeof window.paginateDocxHtml === 'function'
-      ? window.paginateDocxHtml(fullHtml, currentClip.title)
+    const nextPages = typeof window.paginateDocxHtml === 'function'
+      ? await window.paginateDocxHtml(fullHtml, currentClip.title)
+      : [{ html: fullHtml, isSlide: false, theme: 'clean', drawing: null, boxes: [] }];
+    pages = Array.isArray(nextPages) && nextPages.length
+      ? nextPages
       : [{ html: fullHtml, isSlide: false, theme: 'clean', drawing: null, boxes: [] }];
     activePageIndex = 0;
     if ($('docTitle')) $('docTitle').value = currentClip.title.slice(0, 60) || 'Web Clip';

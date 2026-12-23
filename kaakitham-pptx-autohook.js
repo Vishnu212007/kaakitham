@@ -21,18 +21,49 @@
     document.body.appendChild(pillBtn);
   }
 
+  let lastOpenKey = "";
+  let lastOpenAt = 0;
+
+  function installOpenDedupe() {
+    const ws = global.KaakithamPptWorkspace;
+    if (!ws || typeof ws.openPptxInWorkspace !== "function" || ws.openPptxInWorkspace.__kktAutohookDeduped) return;
+    const origOpen = ws.openPptxInWorkspace;
+    const wrapped = function (bufOrFile, fileName) {
+      const size = bufOrFile && typeof bufOrFile.byteLength === "number"
+        ? bufOrFile.byteLength
+        : (bufOrFile && typeof bufOrFile.size === "number" ? bufOrFile.size : 0);
+      const key = `${String(fileName || "")}::${size}`;
+      const now = Date.now();
+      if (key === lastOpenKey && (now - lastOpenAt) < 600) {
+        return Promise.resolve();
+      }
+      lastOpenKey = key;
+      lastOpenAt = now;
+      return origOpen.apply(this, arguments);
+    };
+    wrapped.__kktAutohookDeduped = true;
+    ws.openPptxInWorkspace = wrapped;
+  }
+
   async function handleFileList(files, ev) {
     if (!files || !files.length) return;
     const pptxFile = Array.from(files).find((f) => /\.pptx$/i.test(f.name));
     if (!pptxFile) return;
     if (ev && ev.__kktPptWsHandled) return;
     if (ev) ev.__kktPptWsHandled = true;
-    if (!global.KaakithamPptWorkspace || typeof JSZip === "undefined") return;
+    installOpenDedupe();
+    if (!global.KaakithamPptWorkspace || typeof global.KaakithamPptWorkspace.openPptxInWorkspace !== "function" || typeof JSZip === "undefined") return;
 
-    const buf = await pptxFile.arrayBuffer();
-    setTimeout(() => {
-      global.KaakithamPptWorkspace.openPptxInWorkspace(buf, pptxFile.name);
-    }, 120);
+    try {
+      const buf = await pptxFile.arrayBuffer();
+      setTimeout(() => {
+        if (global.KaakithamPptWorkspace && typeof global.KaakithamPptWorkspace.openPptxInWorkspace === "function") {
+          global.KaakithamPptWorkspace.openPptxInWorkspace(buf, pptxFile.name);
+        }
+      }, 120);
+    } catch (err) {
+      console.warn("[Kaakitham PPTX Autohook] Could not read file:", err);
+    }
   }
 
   const OPEN_INPUT_IDS = new Set(["openPptInput", "anyFileInput"]);
@@ -50,8 +81,9 @@
   }, true);
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", ensurePill);
+    document.addEventListener("DOMContentLoaded", () => { ensurePill(); installOpenDedupe(); });
   } else {
     ensurePill();
+    installOpenDedupe();
   }
 })(window);

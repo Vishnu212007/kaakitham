@@ -137,14 +137,16 @@ function pickFont(doc, text, bold, fontState, warnings) {
   fontState.lastBold = Boolean(bold);
   const { hasTamil, hasHindi } = detectTextScripts(text);
   if (hasTamil) {
-    if (fontState.tamilFont) return fontState.tamilFont;
+    const choice = bold && fontState.tamilBoldFont ? fontState.tamilBoldFont : fontState.tamilFont;
+    if (choice) return choice;
     if (!fontState.warnedTamil) {
       fontState.warnedTamil = true;
       warnings.push(`Tamil script detected, no Tamil TTF loaded (cwd=${process.cwd()}, dir=${__kktDir}, bundled=${fs.existsSync(path.resolve(__kktDir, '..', 'fonts', 'NotoSansTamil-Regular.ttf'))}); falling back to Helvetica.`);
     }
   }
   if (hasHindi) {
-    if (fontState.hindiFont) return fontState.hindiFont;
+    const choice = bold && fontState.hindiBoldFont ? fontState.hindiBoldFont : fontState.hindiFont;
+    if (choice) return choice;
     if (!fontState.warnedHindi) {
       fontState.warnedHindi = true;
       warnings.push(`Hindi/Devanagari script detected, no Devanagari TTF loaded (cwd=${process.cwd()}, dir=${__kktDir}, bundled=${fs.existsSync(path.resolve(__kktDir, '..', 'fonts', 'NotoSansDevanagari-Regular.ttf'))}); falling back to Helvetica.`);
@@ -389,13 +391,14 @@ function drawChart(doc, chart, x, y, w, h, theme, fontState, warnings) {
   let legX = plotX;
   const legY = y + h - 20;
   series.forEach((s, sIdx) => {
+    if (legX + 40 > x + w) return;
     const name = String(s.name || `Series ${sIdx + 1}`);
     const color = hex(normalizeHex(s.color) || palette[sIdx % palette.length]);
     doc.save();
     doc.rect(legX, legY + 2, 10, 10).fill(color);
     doc.restore();
     const sf = pickFont(doc, name, false, fontState, warnings);
-    doc.font(sf).fontSize(10).fillColor(hex(theme.text)).text(name, legX + 14, legY, { width: 120, ellipsis: true });
+    doc.font(sf).fontSize(10).fillColor(hex(theme.text)).text(name, legX + 14, legY, { width: Math.min(120, x + w - legX - 16), ellipsis: true });
     legX += Math.min(140, doc.widthOfString(name) + 28);
   });
 }
@@ -444,7 +447,7 @@ function drawCalloutSlide(doc, slide, x, y, w, h, theme, fontState, warnings) {
   const rawBullets = Array.isArray(slide.bullets)
     ? slide.bullets.map((b) => String(b ?? '').trim()).filter(Boolean)
     : [];
-  const explicitStatement = [slide.takeaway, slide.callout, slide.statement, slide.highlight, slide.summary]
+  const explicitStatement = [slide.takeaway, slide.calloutText, slide.callout, slide.statement, slide.highlight, slide.summary]
     .find((v) => typeof v === 'string' && v.trim().length > 0);
   const statement = explicitStatement ? explicitStatement.trim() : (rawBullets[0] || '');
   const supportingBullets = explicitStatement ? rawBullets : rawBullets.slice(1);
@@ -503,6 +506,110 @@ function drawCalloutSlide(doc, slide, x, y, w, h, theme, fontState, warnings) {
     const bulletsH = Math.max(40, y + h - bulletsY);
     drawBullets(doc, supportingBullets, x + 6, bulletsY, w - 12, bulletsH, theme, fontState, warnings, 15.5);
   }
+}
+
+function installMixedTextWrapper(doc, fontState) {
+  // Mixed-script wrapper: switch between Helvetica, Tamil, and Devanagari inline
+  const origDocText = doc.text.bind(doc);
+  let inMixedText = false;
+  doc.__kktMixedTextPatched = true;
+  doc.text = function patchedMixedText(text, x, y, options) {
+    if (inMixedText || typeof text !== 'string' || !text) {
+      return origDocText(text, x, y, options);
+    }
+    const { hasTamil, hasHindi } = detectTextScripts(text);
+    if (!hasTamil && !hasHindi) {
+      return origDocText(text, x, y, options);
+    }
+    const curFontName = doc._font?.name || '';
+    const isBold = curFontName === 'Helvetica' || curFontName === 'KaakithamTamil' || curFontName === 'KaakithamHindi'
+      ? false
+      : Boolean(
+          curFontName === 'Helvetica-Bold' ||
+          curFontName === 'KaakithamTamilBold' ||
+          curFontName === 'KaakithamHindiBold' ||
+          fontState.lastBold
+        );
+    const latinFont = isBold ? 'Helvetica-Bold' : 'Helvetica';
+    const runs = splitScriptRuns(text, fontState, latinFont, isBold);
+    if (runs.length <= 1) {
+      return origDocText(text, x, y, options);
+    }
+
+    let tx = x;
+    let ty = y;
+    let topts = options;
+    if (typeof x === 'object' && x !== null) {
+      topts = x;
+      tx = undefined;
+      ty = undefined;
+    } else if (typeof y === 'object' && y !== null) {
+      topts = y;
+      ty = undefined;
+    }
+
+    inMixedText = true;
+    try {
+      const cleanOpts = topts ? { ...topts } : {};
+      delete cleanOpts.ellipsis;
+      const savedFont = doc._font?.name;
+      const curSize = doc._fontSize || 16;
+
+      // Measure total width of runs for single-line centered / right-aligned text
+      const hasNewline = text.includes('\n') || text.includes('\r');
+      const align = cleanOpts.align || 'left';
+      if (!hasNewline && (align === 'center' || align === 'right') && typeof cleanOpts.width === 'number') {
+        const widths = runs.map((r) => {
+          doc.font(r.font).fontSize(curSize);
+          return doc.widthOfString(r.text);
+        });
+        const totalW = widths.reduce((a, b) => a + b, 0);
+        if (totalW <= cleanOpts.width) {
+          const baseX = tx !== undefined ? tx : doc.x;
+          const baseY = ty !== undefined ? ty : doc.y;
+          let drawX = baseX;
+          if (align === 'center') drawX = baseX + (cleanOpts.width - totalW) / 2;
+          else if (align === 'right') drawX = baseX + (cleanOpts.width - totalW);
+
+          // __kktCenteredMixedFix
+          for (let i = 0; i < runs.length; i++) {
+            doc.font(runs[i].font).fontSize(curSize);
+            origDocText(runs[i].text, drawX, baseY, { lineBreak: false });
+            drawX += widths[i];
+          }
+          doc.x = baseX;
+          doc.y = baseY + curSize * 1.25;
+          if (savedFont) doc.font(savedFont);
+          return doc;
+        }
+      }
+
+      const firstOpts = { ...cleanOpts, continued: true };
+      doc.font(runs[0].font);
+      if (tx !== undefined && ty !== undefined) {
+        origDocText(runs[0].text, tx, ty, firstOpts);
+      } else if (tx !== undefined) {
+        origDocText(runs[0].text, tx, firstOpts);
+      } else {
+        origDocText(runs[0].text, firstOpts);
+      }
+      for (let i = 1; i < runs.length; i++) {
+        doc.font(runs[i].font);
+        origDocText(runs[i].text, { continued: i < runs.length - 1 });
+      }
+    } finally {
+      inMixedText = false;
+    }
+    return doc;
+  };
+}
+
+function normalizeColumnArray(val) {
+  if (Array.isArray(val)) return val.map((item) => String(item ?? '').trim()).filter(Boolean);
+  if (typeof val === 'string') {
+    return val.split(/\r\n?|\n/).map((line) => line.replace(/^\s*(?:[-*]|\d+[.)])\s+/, '').trim()).filter(Boolean);
+  }
+  return null;
 }
 
 export async function buildPresentationPdf({
@@ -578,96 +685,7 @@ export async function buildPresentationPdf({
     } catch {}
   }
 
-  // Mixed-script wrapper: switch between Helvetica, Tamil, and Devanagari inline
-  const origDocText = doc.text.bind(doc);
-  let inMixedText = false;
-  doc.__kktMixedTextPatched = true;
-  doc.text = function patchedMixedText(text, x, y, options) {
-    if (inMixedText || typeof text !== 'string' || !text) {
-      return origDocText(text, x, y, options);
-    }
-    const { hasTamil, hasHindi } = detectTextScripts(text);
-    if (!hasTamil && !hasHindi) {
-      return origDocText(text, x, y, options);
-    }
-    const isBold = Boolean(
-      fontState.lastBold ||
-      doc._font?.name === 'Helvetica-Bold' ||
-      doc._font?.name === 'KaakithamTamilBold' ||
-      doc._font?.name === 'KaakithamHindiBold'
-    );
-    const latinFont = isBold ? 'Helvetica-Bold' : 'Helvetica';
-    const runs = splitScriptRuns(text, fontState, latinFont, isBold);
-    if (runs.length <= 1) {
-      return origDocText(text, x, y, options);
-    }
-
-    let tx = x;
-    let ty = y;
-    let topts = options;
-    if (typeof x === 'object' && x !== null) {
-      topts = x;
-      tx = undefined;
-      ty = undefined;
-    } else if (typeof y === 'object' && y !== null) {
-      topts = y;
-      ty = undefined;
-    }
-
-    inMixedText = true;
-    try {
-      const cleanOpts = topts ? { ...topts } : {};
-      delete cleanOpts.ellipsis;
-      const savedFont = doc._font?.name;
-      const curSize = doc._fontSize || 16;
-
-      // Measure total width of runs for single-line centered / right-aligned text
-      const hasNewline = text.includes('\n') || text.includes('\r');
-      const align = cleanOpts.align || 'left';
-      if (!hasNewline && (align === 'center' || align === 'right') && typeof cleanOpts.width === 'number') {
-        const widths = runs.map((r) => {
-          doc.font(r.font).fontSize(curSize);
-          return doc.widthOfString(r.text);
-        });
-        const totalW = widths.reduce((a, b) => a + b, 0);
-        if (totalW <= cleanOpts.width) {
-          const baseX = tx !== undefined ? tx : doc.x;
-          const baseY = ty !== undefined ? ty : doc.y;
-          let drawX = baseX;
-          if (align === 'center') drawX = baseX + (cleanOpts.width - totalW) / 2;
-          else if (align === 'right') drawX = baseX + (cleanOpts.width - totalW);
-
-          // __kktCenteredMixedFix
-          for (let i = 0; i < runs.length; i++) {
-            doc.font(runs[i].font).fontSize(curSize);
-            origDocText(runs[i].text, drawX, baseY, { lineBreak: false });
-            drawX += widths[i];
-          }
-          doc.x = baseX;
-          doc.y = baseY + curSize * 1.25;
-          if (savedFont) doc.font(savedFont);
-          return doc;
-        }
-      }
-
-      const firstOpts = { ...cleanOpts, continued: true };
-      doc.font(runs[0].font);
-      if (tx !== undefined && ty !== undefined) {
-        origDocText(runs[0].text, tx, ty, firstOpts);
-      } else if (tx !== undefined) {
-        origDocText(runs[0].text, tx, firstOpts);
-      } else {
-        origDocText(runs[0].text, firstOpts);
-      }
-      for (let i = 1; i < runs.length; i++) {
-        doc.font(runs[i].font);
-        origDocText(runs[i].text, { continued: i < runs.length - 1 });
-      }
-    } finally {
-      inMixedText = false;
-    }
-    return doc;
-  };
+  installMixedTextWrapper(doc, fontState);
 
   for (let idx = 0; idx < slides.length; idx++) {
     const slide = slides[idx] || {};
@@ -693,10 +711,18 @@ export async function buildPresentationPdf({
       if (resolvedImg.warning) warnings.push(`Slide ${idx + 1}: ${resolvedImg.warning}`);
     }
 
+    const isBgImage = resolvedImg && slide.image?.position === 'background' && !resolvedImg.warning && (resolvedImg.ext === 'png' || resolvedImg.ext === 'jpg');
+    if (isBgImage) {
+      doc.image(resolvedImg.buffer, layout === 'blank' ? 12 : 12, 0, { width: PAGE_W - 12, height: PAGE_H });
+      if (layout !== 'blank') {
+        doc.save();
+        doc.fillOpacity(0.84).roundedRect(40, 26, PAGE_W - 80, PAGE_H - 76, 8).fillAndStroke(hex(resolvedTheme.surface), hex(resolvedTheme.border));
+        doc.restore();
+      }
+    }
+
     if (layout === 'blank') {
-      if (resolvedImg && slide.image?.position === 'background' && !resolvedImg.warning && (resolvedImg.ext === 'png' || resolvedImg.ext === 'jpg')) {
-        doc.image(resolvedImg.buffer, 12, 0, { width: PAGE_W - 12, height: PAGE_H });
-      } else if (resolvedImg) {
+      if (resolvedImg && slide.image?.position !== 'background') {
         drawSlideImage(doc, resolvedImg, 72, 60, PAGE_W - 144, PAGE_H - 130, slide.image?.caption, resolvedTheme, fontState, warnings);
       }
       if (slide.title) {
@@ -706,16 +732,27 @@ export async function buildPresentationPdf({
     } else if (layout === 'title') {
       const slideTitle = slide.title || title || '';
       const tf = pickFont(doc, slideTitle, true, fontState, warnings);
-      doc.font(tf).fontSize(34).fillColor(hex(resolvedTheme.text)).text(slideTitle, 72, 165, {
+      doc.font(tf).fontSize(34).fillColor(hex(resolvedTheme.text)).text(slideTitle, 72, 155, {
         width: PAGE_W - 144,
         align: 'center'
       });
+
+      const subStr = typeof slide.subtitle === 'string' ? slide.subtitle.trim() : '';
+      let nextTitleY = 250;
+      if (subStr) {
+        const sf = pickFont(doc, subStr, false, fontState, warnings);
+        doc.font(sf).fontSize(19).fillColor(hex(resolvedTheme.text)).text(subStr, 96, nextTitleY, {
+          width: PAGE_W - 192,
+          align: 'center'
+        });
+        nextTitleY = Math.max(nextTitleY + 38, doc.y + 16);
+      }
 
       const subLines = Array.isArray(slide.bullets) ? slide.bullets : [];
       if (subLines.length) {
         const subText = subLines.join('  •  ');
         const sf = pickFont(doc, subText, false, fontState, warnings);
-        doc.font(sf).fontSize(17).fillColor(hex(resolvedTheme.muted)).text(subText, 96, 260, {
+        doc.font(sf).fontSize(17).fillColor(hex(resolvedTheme.muted)).text(subText, 96, nextTitleY, {
           width: PAGE_W - 192,
           align: 'center'
         });
@@ -739,8 +776,8 @@ export async function buildPresentationPdf({
       if (layout === 'two-column') {
         const rawBullets = Array.isArray(slide.bullets) ? slide.bullets : [];
         const mid = Math.ceil(rawBullets.length / 2);
-        const leftItems = Array.isArray(slide.leftColumn) ? slide.leftColumn : rawBullets.slice(0, mid);
-        const rightItems = Array.isArray(slide.rightColumn) ? slide.rightColumn : rawBullets.slice(mid);
+        const leftItems = normalizeColumnArray(slide.leftColumn ?? slide.leftContent) ?? rawBullets.slice(0, mid);
+        const rightItems = normalizeColumnArray(slide.rightColumn ?? slide.rightContent) ?? rawBullets.slice(mid);
         const colW = (contentW - 24) / 2;
 
         doc.save();
@@ -748,15 +785,33 @@ export async function buildPresentationPdf({
         doc.roundedRect(contentX + colW + 24, contentY, colW, contentH, 8).fillAndStroke(hex(resolvedTheme.surface), hex(resolvedTheme.border));
         doc.restore();
 
-        drawBullets(doc, leftItems, contentX + 16, contentY + 18, colW - 32, contentH - 36, resolvedTheme, fontState, warnings, 15);
-        drawBullets(doc, rightItems, contentX + colW + 40, contentY + 18, colW - 32, contentH - 36, resolvedTheme, fontState, warnings, 15);
+        const leftTitle = typeof slide.leftTitle === 'string' ? slide.leftTitle.trim() : '';
+        const rightTitle = typeof slide.rightTitle === 'string' ? slide.rightTitle.trim() : '';
+        if (leftTitle) {
+          const ltf = pickFont(doc, leftTitle, true, fontState, warnings);
+          doc.font(ltf).fontSize(15.5).fillColor(hex(resolvedTheme.text)).text(leftTitle, contentX + 16, contentY + 14, { width: colW - 32, ellipsis: true });
+        }
+        if (rightTitle) {
+          const rtf = pickFont(doc, rightTitle, true, fontState, warnings);
+          doc.font(rtf).fontSize(15.5).fillColor(hex(resolvedTheme.text)).text(rightTitle, contentX + colW + 40, contentY + 14, { width: colW - 32, ellipsis: true });
+        }
+
+        drawBullets(doc, leftItems, contentX + 16, contentY + (leftTitle ? 44 : 18), colW - 32, contentH - (leftTitle ? 62 : 36), resolvedTheme, fontState, warnings, 15);
+        drawBullets(doc, rightItems, contentX + colW + 40, contentY + (rightTitle ? 44 : 18), colW - 32, contentH - (rightTitle ? 62 : 36), resolvedTheme, fontState, warnings, 15);
       } else if (layout === 'table' && slide.table) {
         drawTable(doc, slide.table, contentX, contentY, contentW, contentH, resolvedTheme, fontState, warnings);
       } else if (layout === 'chart' && slide.chart) {
-        drawChart(doc, slide.chart, contentX, contentY, contentW, contentH, resolvedTheme, fontState, warnings);
+        const bullets = Array.isArray(slide.bullets) ? slide.bullets.filter((b) => String(b ?? '').trim()) : [];
+        if (bullets.length) {
+          const chartW = Math.round(contentW * 0.65);
+          drawChart(doc, slide.chart, contentX, contentY, chartW, contentH, resolvedTheme, fontState, warnings);
+          drawBullets(doc, bullets, contentX + chartW + 20, contentY + 8, contentW - chartW - 20, contentH - 16, resolvedTheme, fontState, warnings, 14.5);
+        } else {
+          drawChart(doc, slide.chart, contentX, contentY, contentW, contentH, resolvedTheme, fontState, warnings);
+        }
       } else if (layout === 'key-takeaway' || layout === 'callout') {
         drawCalloutSlide(doc, slide, contentX, contentY, contentW, contentH, resolvedTheme, fontState, warnings);
-      } else if (layout === 'image-plus-text' || resolvedImg) {
+      } else if (layout === 'image-plus-text' || (resolvedImg && !isBgImage)) {
         const pos = slide.image?.position || 'right';
         const bullets = Array.isArray(slide.bullets) ? slide.bullets : [];
         if (pos === 'full') {
@@ -765,10 +820,12 @@ export async function buildPresentationPdf({
           const imgW = contentW * 0.46;
           drawSlideImage(doc, resolvedImg, contentX, contentY, imgW, contentH, slide.image?.caption, resolvedTheme, fontState, warnings);
           drawBullets(doc, bullets, contentX + imgW + 24, contentY + 8, contentW - imgW - 24, contentH - 16, resolvedTheme, fontState, warnings, 15);
-        } else {
+        } else if (pos !== 'background') {
           const textW = contentW * 0.48;
           drawBullets(doc, bullets, contentX, contentY + 8, textW, contentH - 16, resolvedTheme, fontState, warnings, 15);
           drawSlideImage(doc, resolvedImg, contentX + textW + 24, contentY, contentW - textW - 24, contentH, slide.image?.caption, resolvedTheme, fontState, warnings);
+        } else {
+          drawBullets(doc, bullets, contentX, contentY + 6, contentW, contentH - 12, resolvedTheme, fontState, warnings, 17);
         }
       } else {
         drawBullets(doc, slide.bullets || [], contentX, contentY + 6, contentW, contentH - 12, resolvedTheme, fontState, warnings, 17);
@@ -889,62 +946,7 @@ function setupWordFontsAndMixedText(doc, warnings) {
     } catch {}
   }
 
-  const origDocText = doc.text.bind(doc);
-  let inMixedText = false;
-  doc.text = function patchedWordMixedText(text, x, y, options) {
-    if (inMixedText || typeof text !== 'string' || !text) {
-      return origDocText(text, x, y, options);
-    }
-    const { hasTamil, hasHindi } = detectTextScripts(text);
-    if (!hasTamil && !hasHindi) {
-      return origDocText(text, x, y, options);
-    }
-    const isBold = Boolean(
-      fontState.lastBold ||
-      doc._font?.name === 'Helvetica-Bold' ||
-      doc._font?.name === 'KaakithamTamilBold' ||
-      doc._font?.name === 'KaakithamHindiBold'
-    );
-    const latinFont = isBold ? 'Helvetica-Bold' : 'Helvetica';
-    const runs = splitScriptRuns(text, fontState, latinFont, isBold);
-    if (runs.length <= 1) {
-      return origDocText(text, x, y, options);
-    }
-
-    let tx = x;
-    let ty = y;
-    let topts = options;
-    if (typeof x === 'object' && x !== null) {
-      topts = x;
-      tx = undefined;
-      ty = undefined;
-    } else if (typeof y === 'object' && y !== null) {
-      topts = y;
-      ty = undefined;
-    }
-
-    inMixedText = true;
-    try {
-      const cleanOpts = topts ? { ...topts } : {};
-      delete cleanOpts.ellipsis;
-      const firstOpts = { ...cleanOpts, continued: true };
-      doc.font(runs[0].font);
-      if (tx !== undefined && ty !== undefined) {
-        origDocText(runs[0].text, tx, ty, firstOpts);
-      } else if (tx !== undefined) {
-        origDocText(runs[0].text, tx, firstOpts);
-      } else {
-        origDocText(runs[0].text, firstOpts);
-      }
-      for (let i = 1; i < runs.length; i++) {
-        doc.font(runs[i].font);
-        origDocText(runs[i].text, { continued: i < runs.length - 1 });
-      }
-    } finally {
-      inMixedText = false;
-    }
-    return doc;
-  };
+  installMixedTextWrapper(doc, fontState);
 
   return fontState;
 }
@@ -1156,7 +1158,7 @@ export async function buildWordPdf({
           const h = doc.heightOfString(cText || ' ', { width: Math.max(16, colW - cellPadX * 2), lineGap: 1.5 });
           rowH = Math.max(rowH, h + cellPadY * 2 + 2);
         }
-        if (doc.y + rowH > pageBottomY()) {
+        if (doc.y + rowH > pageBottomY() && doc.y > topMargin + 2) {
           doc.addPage();
           if (!isHeader && headers) renderRow(headers, true, 0);
         }

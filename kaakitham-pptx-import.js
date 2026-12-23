@@ -107,7 +107,7 @@
       const mapped = (clrMap && clrMap[rawKey]) || rawKey;
       base = themeColors[mapped] || themeColors[rawKey] || '';
     }
-    if (!/^#[0-9a-f]{6}$/i.test(base)) return base;
+    if (!/^#[0-9a-f]{6}$/i.test(base)) return '';
     const valOf = name => {
       const c = kid(node, name);
       return c ? (Number(c.getAttribute('val')) / 100000) : null;
@@ -163,7 +163,8 @@
     Array.from(doc.getElementsByTagName('*')).forEach(el => {
       if (ln(el) !== 'Relationship') return;
       const id = el.getAttribute('Id'), target = el.getAttribute('Target'), type = el.getAttribute('Type') || '';
-      if (id && target) map[id] = { target: resolveZipPath(partPath, target), type };
+      const external = /^external$/i.test(String(el.getAttribute('TargetMode') || '').trim());
+      if (id && target) map[id] = { target: external ? target : resolveZipPath(partPath, target), type, external };
     });
     return map;
   }
@@ -230,8 +231,8 @@
     const blipFill = kid(container, 'blipFill');
     if (blipFill && rels && mediaUrlSync) {
       const blip = kid(blipFill, 'blip');
-      const rid = blip ? (blip.getAttribute('r:embed') || blip.getAttribute('embed') || '') : '';
-      if (rid && rels[rid]) {
+      const rid = blip ? (blip.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'embed') || blip.getAttribute('r:embed') || blip.getAttribute('embed') || '') : '';
+      if (rid && rels[rid] && !rels[rid].external) {
         const u = mediaUrlSync(rels[rid].target);
         if (u) return `url('${u}') center/cover no-repeat`;
       }
@@ -306,8 +307,9 @@
         if (u) styles.push('text-decoration:underline');
         if (strike) styles.push('text-decoration:line-through');
         const latin = rPr ? kid(rPr, 'latin') : null;
-        const ff = resolveFontName(latin ? latin.getAttribute('typeface') : '', ctx.fonts) || ctx.fonts.minor;
-        if (ff) styles.push(`font-family:'${ff}', sans-serif`);
+        const rawFf = resolveFontName(latin ? latin.getAttribute('typeface') : '', ctx.fonts) || ctx.fonts.minor;
+        const ff = String(rawFf || '').replace(/['"<>;&\\]/g, '').trim();
+        if (ff) styles.push(`font-family:'${esc(ff)}', sans-serif`);
         const col = rPr && kid(rPr, 'solidFill') ? resolveColor(kid(rPr, 'solidFill'), ctx.colors, ctx.clrMap) : '';
         styles.push(`color:${col || ctx.defaultTextColor || '#0f172a'}`);
         runs.push(`<span style="${styles.join(';')}">${esc(txt)}</span>`);
@@ -380,9 +382,9 @@
         const xfrm = spPr ? kid(spPr, 'xfrm') : null;
         const box = getBoxFromXfrm(xfrm, ctx.scaleX, ctx.scaleY, tf);
         const blip = desc(node, 'blip');
-        const rid = blip ? (blip.getAttribute('r:embed') || blip.getAttribute('embed') || '') : '';
+        const rid = blip ? (blip.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'embed') || blip.getAttribute('r:embed') || blip.getAttribute('embed') || '') : '';
         const rel = rid && ctx.rels[rid];
-        const imgUrl = rel ? await getMediaUrl(ctx.zip, ctx.mediaCache, rel.target) : '';
+        const imgUrl = (rel && !rel.external) ? await getMediaUrl(ctx.zip, ctx.mediaCache, rel.target) : '';
         if (box && imgUrl) {
           const rotCss = box.rot ? `transform:rotate(${box.rot}deg);` : '';
           out.push(`<img src="${imgUrl}" alt="" style="position:absolute;left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px;object-fit:fill;${rotCss}" />`);
@@ -464,7 +466,7 @@
               const presRels = await readRels(zip, 'ppt/presentation.xml');
               const sldIdLst = desc(presDoc, 'sldIdLst');
               const sPaths = sldIdLst ? kids(sldIdLst, 'sldId').map(el => {
-                const rid = el.getAttribute('r:id') || el.getAttribute('id') || '';
+                const rid = el.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id') || el.getAttribute('r:id') || '';
                 const rel = rid ? presRels[rid] : null;
                 return (rel && !rel.external && (!rel.type || /\/slide$/i.test(rel.type))) ? rel.target : '';
               }).filter(Boolean) : [];
@@ -529,7 +531,7 @@
         throw new Error('Invalid PPTX presentation.xml: no <p:sldId> entries found');
       }
       const slidePaths = sldIdNodes.map((el, idx) => {
-        const rid = el.getAttribute('r:id') || el.getAttribute('id') || '';
+        const rid = el.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id') || el.getAttribute('r:id') || '';
         if (!rid) throw new Error(`Invalid PPTX presentation.xml: slide ${idx + 1} missing r:id`);
         const rel = presRels[rid];
         if (!rel || rel.external || (rel.type && !/\/slide$/i.test(rel.type))) {
@@ -614,6 +616,7 @@
       }
       return slides.length ? slides : null;
     } catch (err) {
+      if (/Invalid PPTX/i.test(err && err.message ? err.message : '')) throw err;
       console.warn('[Kaakitham PPTX Importer] Falling back:', err);
       return null;
     }

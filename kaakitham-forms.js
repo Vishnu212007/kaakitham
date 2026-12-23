@@ -204,6 +204,7 @@
         scheduleAutosave();
       });
       inp.addEventListener('change', () => {
+        clearTimeout(formInputHistoryTimer);
         itemData.value = inp.value;
         inp.setAttribute('value', inp.value);
         syncFormSnapshot(snapEl, itemData);
@@ -257,9 +258,15 @@
           if (rad.checked) {
             itemData.value = opt;
             if (itemData.fromPdf && pages[pageIdx] && Array.isArray(pages[pageIdx].forms)) {
+              const card = el.closest('.doc-page');
               pages[pageIdx].forms.forEach(other => {
                 if (other !== itemData && other.kind === 'radio' && other.groupName === grpName) {
                   other.value = opt;
+                  if (card) {
+                    const otherEl = card.querySelector(`.kaakitham-form-item[data-form-id="${other.id}"]`);
+                    const otherSnap = otherEl ? otherEl.querySelector('.kaakitham-form-snapshot') : null;
+                    if (otherSnap) syncFormSnapshot(otherSnap, other);
+                  }
                 }
               });
             }
@@ -465,6 +472,9 @@
         bgImg.src = p.pdfBg;
         bgImg.alt = '';
         card.insertBefore(bgImg, card.firstChild);
+        if (p.pdfBgWidth) {
+          card.style.width = p.pdfBgWidth + 'px';
+        }
         if (p.pdfBgHeight) {
           card.style.minHeight = p.pdfBgHeight + 'px';
           card.style.height = p.pdfBgHeight + 'px';
@@ -620,17 +630,24 @@
     }
     if (typeof showToast === 'function') showToast(`Detecting PDF form fields in ${file.name}...`);
 
+    let pdf = null;
     try {
+      const nextDocId = makeFormId();
       const buf = await file.arrayBuffer();
-      const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+      const rawBytes = new Uint8Array(buf);
+      if (typeof window.__ktRegisterPdfSource === 'function') {
+        window.__ktRegisterPdfSource(nextDocId, rawBytes);
+      }
+      pdf = await pdfjsLib.getDocument({ data: rawBytes.slice() }).promise;
       const newPages = [];
       let totalFields = 0;
 
       for (let i = 1; i <= pdf.numPages; i++) {
         const page = await pdf.getPage(i);
         const baseVp = page.getViewport({ scale: 1 });
-        const targetW = 794;
-        const cssScale = targetW / baseVp.width;
+        const isLandscape = baseVp.width > baseVp.height;
+        const targetW = isLandscape ? 1123 : 794;
+        const cssScale = targetW / Math.max(1, baseVp.width);
         const cssVp = page.getViewport({ scale: cssScale });
         const renderScale = cssScale * 1.5;
         const renderVp = page.getViewport({ scale: renderScale });
@@ -643,6 +660,8 @@
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvasContext: ctx, viewport: renderVp }).promise;
         const bgDataUrl = canvas.toDataURL('image/png');
+        canvas.width = 0;
+        canvas.height = 0;
 
         const annots = await page.getAnnotations();
         const forms = [];
@@ -677,7 +696,7 @@
                 kind: 'radio',
                 label: fName,
                 options: [optVal],
-                value: annot.fieldValue === optVal ? optVal : '',
+                value: (annot.fieldValue && annot.fieldValue !== 'Off' && annot.fieldValue === optVal) ? optVal : '',
                 groupName: fName ? `pdf_rad_${fName}` : `pdf_rad_${id}`,
                 left: box.left,
                 top: box.top,
@@ -703,7 +722,7 @@
             }
           } else if (annot.fieldType === 'Ch') {
             const opts = Array.isArray(annot.options)
-              ? annot.options.map(o => (o && (o.displayValue || o.exportValue)) || String(o || '')).filter(Boolean)
+              ? annot.options.map(o => (typeof o === 'object' && o !== null ? String(o.displayValue || o.exportValue || '') : String(o || ''))).filter(Boolean)
               : [];
             const val = Array.isArray(annot.fieldValue) ? (annot.fieldValue[0] || '') : (annot.fieldValue || '');
             forms.push({
@@ -731,12 +750,18 @@
           pdfBg: bgDataUrl,
           pdfBgWidth: Math.round(cssVp.width),
           pdfBgHeight: Math.round(cssVp.height),
+          sourceDocId: nextDocId,
+          sourcePageIndex: i - 1,
+          pageSetup: {
+            size: 'A4',
+            orientation: isLandscape ? 'landscape' : 'portrait'
+          },
           forms
         });
       }
 
       if (typeof flushAutosave === 'function') flushAutosave();
-      currentDocId = makeFormId();
+      currentDocId = nextDocId;
       docMode = 'pdf';
       pages = newPages;
       activePageIndex = 0;
@@ -756,6 +781,10 @@
     } catch (err) {
       console.error(err);
       if (typeof showToast === 'function') showToast('Failed to inspect PDF form fields');
+    } finally {
+      if (pdf && typeof pdf.destroy === 'function') {
+        await pdf.destroy().catch(() => {});
+      }
     }
   }
 
@@ -864,6 +893,35 @@
     ribbon.addEventListener('scroll', closeFormsMenu);
   }
 
+  function escapeXml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+  }
+
+  function downloadFormBlob(blob, filename) {
+    if (typeof triggerBlobDownload === 'function') {
+      triggerBlobDownload(blob, filename);
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function getSafeFormTitle() {
+    const rawTitle = ($('docTitle') && $('docTitle').value ? $('docTitle').value : '').trim() || 'Kaakitham';
+    return { rawTitle, safeTitle: rawTitle.replace(/[\\/:*?"<>|]/g, '_') };
+  }
+
   function exportFormDataJson() {
     if (!Array.isArray(pages) || pages.length === 0) {
       if (typeof showToast === 'function') showToast('Create or open a document first');
@@ -882,6 +940,7 @@
           value: f.kind === 'checkbox' ? !!f.checked : (f.value ?? ''),
           fromPdf: !!f.fromPdf
         };
+        if (f.groupName) entry.groupName = f.groupName;
         if (Array.isArray(f.options)) entry.options = f.options.slice();
         fields.push(entry);
       });
@@ -892,8 +951,7 @@
       return;
     }
 
-    const rawTitle = ($('docTitle') && $('docTitle').value ? $('docTitle').value : '').trim() || 'Kaakitham';
-    const safeTitle = rawTitle.replace(/[\\/:*?"<>|]/g, '_');
+    const { rawTitle, safeTitle } = getSafeFormTitle();
     const payload = {
       documentTitle: rawTitle,
       exportedAt: new Date().toISOString(),
@@ -901,20 +959,204 @@
       fields
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
-    const filename = `${safeTitle}_form_data.json`;
-    if (typeof triggerBlobDownload === 'function') {
-      triggerBlobDownload(blob, filename);
-    } else {
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
+    downloadFormBlob(blob, `${safeTitle}_form_data.json`);
     if (typeof showToast === 'function') showToast(`Exported ${fields.length} form field(s) (.json)`);
+  }
+
+  function exportFormDataXfdf() {
+    if (!Array.isArray(pages) || pages.length === 0) {
+      if (typeof showToast === 'function') showToast('Create or open a document first');
+      return;
+    }
+    const entries = [];
+    const seenRadioGroups = new Set();
+
+    pages.forEach((p, pageIdx) => {
+      if (!p || !Array.isArray(p.forms)) return;
+      p.forms.forEach(f => {
+        if (!f) return;
+        const name = String(f.label || f.id || `${f.kind || 'field'}_${pageIdx + 1}`).trim();
+        if (!name) return;
+        if (f.kind === 'radio' && f.fromPdf && f.groupName) {
+          const key = `${pageIdx}:${f.groupName}`;
+          if (seenRadioGroups.has(key)) return;
+          seenRadioGroups.add(key);
+        }
+        const val = f.kind === 'checkbox' ? (f.checked ? 'Yes' : 'Off') : String(f.value ?? '');
+        entries.push({ name, val });
+      });
+    });
+
+    if (entries.length === 0) {
+      if (typeof showToast === 'function') showToast('No interactive form fields to export');
+      return;
+    }
+
+    const { safeTitle } = getSafeFormTitle();
+    const fieldsXml = entries.map(e =>
+      `    <field name="${escapeXml(e.name)}">\n      <value>${escapeXml(e.val)}</value>\n    </field>`
+    ).join('\n');
+    const xfdf = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<xfdf xmlns="http://ns.adobe.com/xfdf/" xml:space="preserve">',
+      `  <f href="${escapeXml(safeTitle)}.pdf"/>`,
+      '  <fields>',
+      fieldsXml,
+      '  </fields>',
+      '</xfdf>'
+    ].join('\n');
+    const blob = new Blob([xfdf], { type: 'application/vnd.adobe.xfdf+xml;charset=utf-8' });
+    downloadFormBlob(blob, `${safeTitle}_form_data.xfdf`);
+    if (typeof showToast === 'function') showToast(`Exported ${entries.length} form field(s) (.xfdf)`);
+  }
+
+  function applyImportedFormValues(records) {
+    if (!Array.isArray(pages) || pages.length === 0) {
+      if (typeof showToast === 'function') showToast('Open a document with form fields first');
+      return 0;
+    }
+    const allFields = [];
+    pages.forEach((p, pageIdx) => {
+      if (!p || !Array.isArray(p.forms)) return;
+      p.forms.forEach(f => {
+        if (f) allFields.push({ pageIdx, field: f });
+      });
+    });
+    if (!allFields.length) return 0;
+
+    const updatedSet = new Set();
+    const isTruthy = v => v === true || /^(true|yes|on|1|checked)$/i.test(String(v ?? '').trim());
+
+    records.forEach(rec => {
+      if (!rec) return;
+      const recId = rec.id ? String(rec.id).trim() : '';
+      const recName = String(rec.label || rec.name || '').trim().toLowerCase();
+      const recPage = Number(rec.page);
+      const matches = allFields.filter(({ pageIdx, field }) => {
+        if (recId && field.id === recId) return true;
+        const lbl = String(field.label || field.placeholder || '').trim().toLowerCase();
+        const grp = String(field.groupName || '').trim().toLowerCase();
+        const nameMatch = recName && (lbl === recName || grp === recName || `pdf_rad_${recName}` === grp);
+        if (!nameMatch) return false;
+        return !Number.isFinite(recPage) || recPage <= 0 || pageIdx + 1 === recPage;
+      });
+
+      matches.forEach(({ pageIdx, field }) => {
+        if (field.kind === 'checkbox') {
+          field.checked = isTruthy(rec.value);
+          updatedSet.add(field);
+        } else {
+          const nextVal = rec.value === null || rec.value === undefined ? '' : String(rec.value);
+          field.value = nextVal;
+          updatedSet.add(field);
+          if (field.kind === 'radio' && field.fromPdf && field.groupName && pages[pageIdx] && Array.isArray(pages[pageIdx].forms)) {
+            pages[pageIdx].forms.forEach(other => {
+              if (other && other.kind === 'radio' && other.groupName === field.groupName) {
+                other.value = nextVal;
+                updatedSet.add(other);
+              }
+            });
+          } else if (field.kind === 'select' && nextVal && Array.isArray(field.options) && !field.options.includes(nextVal)) {
+            field.options.push(nextVal);
+          }
+        }
+      });
+    });
+
+    if (updatedSet.size > 0) {
+      if (typeof renderPages === 'function') renderPages();
+      if (typeof pushHistorySnapshot === 'function') pushHistorySnapshot();
+      if (typeof scheduleAutosave === 'function') scheduleAutosave();
+    }
+    return updatedSet.size;
+  }
+
+  function parseXfdfFields(xmlText) {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(String(xmlText || ''), 'application/xml');
+    if (doc.getElementsByTagName('parsererror').length > 0) {
+      throw new Error('Invalid XFDF XML file');
+    }
+    const out = [];
+    function walk(node, prefix) {
+      Array.from(node.children || []).forEach(child => {
+        if (child.localName !== 'field') return;
+        const name = (child.getAttribute('name') || '').trim();
+        const fullName = prefix && name ? `${prefix}.${name}` : (name || prefix);
+        const childFields = Array.from(child.children).filter(c => c.localName === 'field');
+        const valueNodes = Array.from(child.children).filter(c => c.localName === 'value');
+        if (valueNodes.length > 0 && fullName) {
+          out.push({ name: fullName, value: valueNodes[0].textContent || '' });
+        }
+        if (childFields.length > 0) {
+          walk(child, fullName);
+        }
+      });
+    }
+    const fieldsRoot = doc.querySelector('fields') || doc.documentElement;
+    if (fieldsRoot) walk(fieldsRoot, '');
+    return out;
+  }
+
+  async function importFormDataFile(file) {
+    if (!file) return;
+    if (!Array.isArray(pages) || pages.length === 0) {
+      if (typeof showToast === 'function') showToast('Create or open a document first');
+      return;
+    }
+    try {
+      const text = await file.text();
+      const lower = file.name.toLowerCase();
+      let records = [];
+      if (lower.endsWith('.xfdf') || lower.endsWith('.xml') || text.trim().startsWith('<')) {
+        records = parseXfdfFields(text);
+      } else {
+        const parsed = JSON.parse(text);
+        if (parsed && Array.isArray(parsed.fields)) {
+          records = parsed.fields;
+        } else if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          records = Object.entries(parsed).map(([name, value]) => ({ name, value }));
+        } else if (Array.isArray(parsed)) {
+          records = parsed;
+        }
+      }
+      if (!records.length) {
+        if (typeof showToast === 'function') showToast('No form entries found in file');
+        return;
+      }
+      const count = applyImportedFormValues(records);
+      if (count > 0) {
+        if (typeof showToast === 'function') showToast(`Imported values into ${count} form field(s)`);
+      } else {
+        if (typeof showToast === 'function') showToast('No matching form fields found on current document');
+      }
+    } catch (err) {
+      console.error('[Kaakitham Forms Import]', err);
+      if (typeof showToast === 'function') showToast(err && err.message ? err.message : 'Failed to import form data');
+    }
+  }
+
+  function triggerImportFormData() {
+    if (!Array.isArray(pages) || pages.length === 0) {
+      if (typeof showToast === 'function') showToast('Create or open a document first');
+      return;
+    }
+    if (typeof closeAllDrawers === 'function') closeAllDrawers();
+    let input = $('formsImportDataInput');
+    if (!input) {
+      input = document.createElement('input');
+      input.type = 'file';
+      input.id = 'formsImportDataInput';
+      input.accept = '.json,.xfdf,.xml,application/json,application/xml';
+      input.hidden = true;
+      document.body.appendChild(input);
+      input.addEventListener('change', e => {
+        const f = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (f) importFormDataFile(f);
+      });
+    }
+    input.click();
   }
 
   function clearFormValues() {
@@ -957,6 +1199,8 @@
       '<div class="inspector-box">' +
       '<button type="button" class="btn btn-sm btn-pdf" style="justify-content:center;" id="pdfFormsDetectBtn">Fill / Detect PDF Forms</button>' +
       '<button type="button" class="btn btn-sm" style="justify-content:center;" id="formsExportJsonBtn">Export Form Data (.json)</button>' +
+      '<button type="button" class="btn btn-sm" style="justify-content:center;" id="formsExportXfdfBtn">Export Form Data (.xfdf)</button>' +
+      '<button type="button" class="btn btn-sm" style="justify-content:center;" id="formsImportDataBtn">Import Form Data…</button>' +
       '<button type="button" class="btn btn-sm" style="justify-content:center;" id="formsClearValuesBtn">Clear Form Values</button>' +
       '</div>';
     const zoomSection = Array.from(side.querySelectorAll('.right-section'))
@@ -964,6 +1208,8 @@
     side.insertBefore(sec, zoomSection);
     $('pdfFormsDetectBtn').onclick = triggerDetectPdfForms;
     $('formsExportJsonBtn').onclick = exportFormDataJson;
+    $('formsExportXfdfBtn').onclick = exportFormDataXfdf;
+    $('formsImportDataBtn').onclick = triggerImportFormData;
     $('formsClearValuesBtn').onclick = clearFormValues;
   }
 
@@ -981,6 +1227,8 @@
             if (s.pdfBgWidth) cloned[i].pdfBgWidth = s.pdfBgWidth;
             if (s.pdfBgHeight) cloned[i].pdfBgHeight = s.pdfBgHeight;
           }
+          if (s.sourceDocId) cloned[i].sourceDocId = s.sourceDocId;
+          if (Number.isInteger(s.sourcePageIndex)) cloned[i].sourcePageIndex = s.sourcePageIndex;
           if (Array.isArray(s.forms)) {
             cloned[i].forms = s.forms.map(f => Object.assign({}, f, {
               options: Array.isArray(f.options) ? f.options.slice() : undefined
@@ -1003,11 +1251,12 @@
   if (typeof window.exportToPDF === 'function') {
     const origExportToPDF = window.exportToPDF;
     window.exportToPDF = async function () {
+      const had = document.body.classList.contains('kaakitham-forms-capturing');
       document.body.classList.add('kaakitham-forms-capturing');
       try {
         return await origExportToPDF.apply(this, arguments);
       } finally {
-        document.body.classList.remove('kaakitham-forms-capturing');
+        if (!had) document.body.classList.remove('kaakitham-forms-capturing');
       }
     };
   }
@@ -1025,6 +1274,8 @@
     cmds.push(
       { label: 'Fill / Detect PDF Forms', kbd: '', run: triggerDetectPdfForms },
       { label: 'Export Form Data (.json)', kbd: '', run: exportFormDataJson },
+      { label: 'Export Form Data (.xfdf)', kbd: '', run: exportFormDataXfdf },
+      { label: 'Import Form Data (.json / .xfdf)', kbd: '', run: triggerImportFormData },
       { label: 'Clear Form Values', kbd: '', run: clearFormValues }
     );
     cmds.forEach(cmd => {
@@ -1034,7 +1285,134 @@
     });
   };
 
+  function applyFormsToPdfLib(pdfDoc, pdfLibPage, pageObj, dims, regFont, boldFont, pdfLib, writeAcroForm) {
+    if (!pdfLibPage || !pageObj || !Array.isArray(pageObj.forms) || !pdfLib) return;
+    const { rgb } = pdfLib;
+    const size = typeof pdfLibPage.getSize === 'function' ? pdfLibPage.getSize() : { width: 595.28, height: 841.89 };
+    const baseW = (dims && dims.width) || 794;
+    const baseH = (dims && dims.height) || 1123;
+    const sx = size.width / Math.max(1, baseW);
+    const sy = size.height / Math.max(1, baseH);
+
+    let acroForm = null;
+    if (writeAcroForm && pdfDoc && typeof pdfDoc.getForm === 'function') {
+      try { acroForm = pdfDoc.getForm(); } catch (_) { acroForm = null; }
+    }
+
+    pageObj.forms.forEach(f => {
+      if (!f) return;
+      let wroteAcro = false;
+      if (acroForm && f.fromPdf && f.label) {
+        try {
+          if (f.kind === 'text' || f.kind === 'date') {
+            const tf = acroForm.getTextField(f.label);
+            if (tf) { tf.setText(String(f.value ?? '')); wroteAcro = true; }
+          } else if (f.kind === 'checkbox') {
+            const cb = acroForm.getCheckBox(f.label);
+            if (cb) { if (f.checked) cb.check(); else cb.uncheck(); wroteAcro = true; }
+          } else if (f.kind === 'radio') {
+            const rg = acroForm.getRadioGroup(f.label);
+            if (rg && f.value) { rg.select(String(f.value)); wroteAcro = true; }
+          } else if (f.kind === 'select') {
+            const dd = acroForm.getDropdown(f.label);
+            if (dd && f.value) { dd.select(String(f.value)); wroteAcro = true; }
+          }
+        } catch (_) {
+          wroteAcro = false;
+        }
+      }
+      if (wroteAcro) return;
+
+      const left = Math.max(0, Number(f.left) || 0) * sx;
+      const top = Math.max(0, Number(f.top) || 0) * sy;
+      const width = Math.max(14, Number(f.width) || 220) * sx;
+      const height = Math.max(14, Number(f.height) || 56) * sy;
+      const y = size.height - top - height;
+
+      if (!f.fromPdf) {
+        pdfLibPage.drawRectangle({
+          x: left,
+          y,
+          width,
+          height,
+          color: rgb(1, 1, 1),
+          borderColor: rgb(0.79, 0.83, 0.88),
+          borderWidth: 0.75
+        });
+      }
+
+      if (f.kind === 'checkbox') {
+        const boxSize = Math.min(11, Math.max(8, Math.min(width, height) * 0.7));
+        const bx = f.fromPdf ? left + (width - boxSize) / 2 : left + 6;
+        const by = y + (height - boxSize) / 2;
+        pdfLibPage.drawRectangle({
+          x: bx,
+          y: by,
+          width: boxSize,
+          height: boxSize,
+          color: rgb(1, 1, 1),
+          borderColor: rgb(0.06, 0.09, 0.16),
+          borderWidth: 1
+        });
+        if (f.checked) {
+          pdfLibPage.drawLine({ start: { x: bx + 2, y: by + boxSize * 0.45 }, end: { x: bx + boxSize * 0.42, y: by + 2 }, thickness: 1.4, color: rgb(0.06, 0.09, 0.16) });
+          pdfLibPage.drawLine({ start: { x: bx + boxSize * 0.42, y: by + 2 }, end: { x: bx + boxSize - 2, y: by + boxSize - 2 }, thickness: 1.4, color: rgb(0.06, 0.09, 0.16) });
+        }
+        if (!f.fromPdf && f.label && regFont) {
+          pdfLibPage.drawText(String(f.label), { x: bx + boxSize + 5, y: by + 1, size: 9, font: regFont, color: rgb(0.06, 0.09, 0.16), maxWidth: Math.max(20, width - boxSize - 14) });
+        }
+        return;
+      }
+
+      if (f.kind === 'radio') {
+        const opts = Array.isArray(f.options) && f.options.length ? f.options : ['Option 1'];
+        if (f.fromPdf) {
+          const r = Math.min(5.5, Math.min(width, height) * 0.38);
+          const cx = left + width / 2;
+          const cy = y + height / 2;
+          pdfLibPage.drawEllipse({ x: cx, y: cy, xScale: r, yScale: r, borderColor: rgb(0.06, 0.09, 0.16), borderWidth: 1, color: rgb(1, 1, 1) });
+          if (f.value && f.value === opts[0]) {
+            pdfLibPage.drawEllipse({ x: cx, y: cy, xScale: r * 0.5, yScale: r * 0.5, color: rgb(0.06, 0.09, 0.16) });
+          }
+        } else if (regFont) {
+          if (f.label) {
+            pdfLibPage.drawText(String(f.label), { x: left + 6, y: y + height - 12, size: 8, font: boldFont || regFont, color: rgb(0.2, 0.25, 0.33), maxWidth: Math.max(20, width - 12) });
+          }
+          const selText = f.value ? `(*) ${f.value}` : opts.join(' / ');
+          pdfLibPage.drawText(selText, { x: left + 6, y: y + 7, size: 9, font: regFont, color: rgb(0.06, 0.09, 0.16), maxWidth: Math.max(20, width - 12) });
+        }
+        return;
+      }
+
+      if (!f.fromPdf && f.label && regFont) {
+        pdfLibPage.drawText(String(f.label), {
+          x: left + 6,
+          y: y + height - 12,
+          size: 8,
+          font: boldFont || regFont,
+          color: rgb(0.2, 0.25, 0.33),
+          maxWidth: Math.max(20, width - 12)
+        });
+      }
+      const val = String(f.value || '').trim();
+      if (val && regFont) {
+        const textSize = f.fromPdf ? Math.max(8, Math.min(11, height * 0.6)) : 9.5;
+        pdfLibPage.drawText(val, {
+          x: left + (f.fromPdf ? 2 : 6),
+          y: y + (f.fromPdf ? Math.max(2, (height - textSize) / 2) : 7),
+          size: textSize,
+          font: regFont,
+          color: rgb(0.06, 0.09, 0.16),
+          maxWidth: Math.max(16, width - (f.fromPdf ? 4 : 12))
+        });
+      }
+    });
+  }
+
   window.exportKaakithamFormDataJson = exportFormDataJson;
+  window.exportKaakithamFormDataXfdf = exportFormDataXfdf;
+  window.importKaakithamFormDataFile = importFormDataFile;
+  window.applyKaakithamFormsToPdfLib = applyFormsToPdfLib;
   window.clearKaakithamFormValues = clearFormValues;
 
   if (Array.isArray(pages) && pages.length > 0) {

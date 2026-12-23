@@ -1,5 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
 import JSZip from 'jszip';
 import {
   buildPowerPoint,
@@ -11,14 +17,15 @@ import {
   parseWordMarkdown
 } from '../src/document-builders.js';
 import { getDefaultDownloadTtlMinutes, resolveDownloadTtl } from '../src/download-config.js';
-import { buildPresentationPdf } from '../src/pdf-exporter.js';
-import { resolveTheme } from '../src/presentation-themes.js';
+import { buildPresentationPdf, buildWordPdf } from '../src/pdf-exporter.js';
+import { resolveSlideImage, resolveTheme } from '../src/presentation-themes.js';
 import { applyPowerPointSlideOperation, applyWordSectionOperations } from '../src/revision-operations.js';
 import {
   decodeBase64SharePayload,
   isTrustedCorsOrigin,
   resolveQrShareMetadata
 } from '../src/qr-share-handler.js';
+import { assertSafePublicUrl, isPrivateIp } from '../src/web-browser.js';
 
 test('builds a DOCX containing Unicode text', async () => {
   const result = await buildWordDocument({
@@ -525,4 +532,361 @@ test('qr-share-handler validates document types, enforces canonical extension MI
   assert.equal(isTrustedCorsOrigin('https://vishnu212007.github.io', new Set(['kaakitham.onrender.com'])), true);
   assert.equal(isTrustedCorsOrigin('http://127.0.0.1:5500', new Set(['kaakitham.onrender.com'])), true);
   assert.equal(isTrustedCorsOrigin('https://evil.example.com', new Set(['kaakitham.onrender.com'])), false);
+});
+
+test('parsePptxBuffer preserves presentation.xml C-A-B slide order', async () => {
+  const zip = new JSZip();
+  zip.file(
+    'ppt/presentation.xml',
+    '<?xml version="1.0" encoding="UTF-8"?>' +
+    '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+    '<p:sldIdLst><p:sldId id="256" r:id="rId3"/><p:sldId id="257" r:id="rId1"/><p:sldId id="258" r:id="rId2"/></p:sldIdLst>' +
+    '</p:presentation>'
+  );
+  zip.file(
+    'ppt/_rels/presentation.xml.rels',
+    '<?xml version="1.0" encoding="UTF-8"?>' +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>' +
+    '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide2.xml"/>' +
+    '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide3.xml"/>' +
+    '</Relationships>'
+  );
+  zip.file('ppt/slides/slide1.xml', '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Alpha</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>');
+  zip.file('ppt/slides/slide2.xml', '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Beta</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>');
+  zip.file('ppt/slides/slide3.xml', '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Gamma</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>');
+
+  const buf = await zip.generateAsync({ type: 'nodebuffer' });
+  const parsed = await parsePptxBuffer(buf);
+  assert.deepEqual(parsed.slides.map((s) => s.title), ['Gamma', 'Alpha', 'Beta']);
+});
+
+test('isPrivateIp blocks expanded IPv6 mapped, 6to4, NAT64, Teredo, and multicast addresses', () => {
+  assert.equal(isPrivateIp('0:0:0:0:0:ffff:7f00:1'), true);
+  assert.equal(isPrivateIp('::ffff:7f00:1'), true);
+  assert.equal(isPrivateIp('::ffff:192.168.1.5'), true);
+  assert.equal(isPrivateIp('2002:7f00:1::'), true);
+  assert.equal(isPrivateIp('64:ff9b::127.0.0.1'), true);
+  assert.equal(isPrivateIp('2001:0::1'), true);
+  assert.equal(isPrivateIp('ff02::1'), true);
+  assert.equal(isPrivateIp('fe80::1'), true);
+  assert.equal(isPrivateIp('fc00::1'), true);
+  assert.equal(isPrivateIp('2606:4700:4700::1111'), false);
+  assert.equal(isPrivateIp('8.8.8.8'), false);
+});
+
+test('buildWordPdf produces valid PDF and applyPowerPointSlideOperation supports partial title update', async () => {
+  const { buffer } = await buildWordPdf({
+    title: 'Word PDF Test',
+    blocks: parseWordMarkdown('# Heading\n\nBody paragraph.')
+  });
+  assert.equal(buffer.subarray(0, 5).toString('utf8'), '%PDF-');
+
+  const updated = applyPowerPointSlideOperation(
+    [{ title: 'Old Title', bullets: ['Keep me'], notes: 'Note' }],
+    { action: 'update', slideNumber: 1, title: 'New Title' }
+  );
+  assert.equal(updated[0].title, 'New Title');
+  assert.deepEqual(updated[0].bullets, ['Keep me']);
+});
+
+test('MCP server HTTP endpoints persist regenerated links, update slide title, and enforce chunked body limits', async () => {
+  const getFreePort = () => new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      srv.close(() => resolve(addr.port));
+    });
+    srv.on('error', reject);
+  });
+
+  const port = await getFreePort();
+  const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kaakitham-mcp-test-'));
+  const serverPath = path.resolve(import.meta.dirname, '..', 'src', 'server.js');
+  const startServer = () => spawn(process.execPath, [serverPath], {
+    env: { ...process.env, PORT: String(port), KAAKITHAM_STORE_DIR: storeDir },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+
+  const waitHealth = async () => {
+    for (let i = 0; i < 40; i++) {
+      try {
+        const res = await fetch(`http://localhost:${port}/health`);
+        if (res.ok) return await res.json();
+      } catch {}
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    throw new Error('MCP server failed to start in time');
+  };
+
+  const callMcp = async (id, name, args) => {
+    const res = await fetch(`http://localhost:${port}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream'
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } })
+    });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+
+  let child = startServer();
+  try {
+    const health = await waitHealth();
+    assert.equal(health.status, 'ok');
+
+    const created = await callMcp(1, 'create_or_revise_powerpoint', {
+      title: 'Test Deck',
+      slides: [{ title: 'Original Slide', bullets: ['Point 1'] }]
+    });
+    const createdText = created.result.content[0].text;
+    const deckId = createdText.match(/deckId:\s*(\S+)/)[1];
+    const fileId = createdText.match(/fileId:\s*(\S+)/)[1];
+
+    const edited = await callMcp(2, 'edit_presentation_slide', {
+      deckId,
+      action: 'update',
+      slideNumber: 1,
+      title: 'Updated Slide Title'
+    });
+    assert.equal(Boolean(edited.result.isError), false, edited.result.content[0].text);
+
+    const refreshed = await callMcp(3, 'regenerate_download_link', {
+      fileId,
+      ttlMinutes: 120
+    });
+    const refreshedMatch = refreshed.result.content[0].text.match(/expiresAt:\s*(\S+)/);
+    assert.ok(refreshedMatch);
+    const persistedMeta = JSON.parse(fs.readFileSync(path.join(storeDir, `${fileId}.json`), 'utf8'));
+    assert.equal(new Date(persistedMeta.expiresAt).toISOString(), refreshedMatch[1]);
+
+    const editedBySlideTitle = await callMcp(21, 'edit_presentation_slide', {
+      deckId,
+      action: 'update',
+      slideNumber: 1,
+      slideTitle: 'Updated via slideTitle'
+    });
+    assert.equal(Boolean(editedBySlideTitle.result.isError), false, editedBySlideTitle.result.content[0].text);
+
+    // QR share handles literal '%' in X-File-Name, rejects non-finite TTL without leaking, and HEAD /download works
+    const qrOk = await fetch(`http://localhost:${port}/api/qr-share`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'text/plain',
+        'x-file-name': '100%Report.txt'
+      },
+      body: 'hello world'
+    });
+    assert.equal(qrOk.status, 201);
+    const qrPayload = await qrOk.json();
+    assert.equal(qrPayload.fileName, '100%Report.txt');
+
+    const headRes = await fetch(`http://localhost:${port}/download/${qrPayload.fileId}`, { method: 'HEAD' });
+    assert.equal(headRes.status, 200);
+    assert.equal(headRes.headers.get('content-length'), '11');
+
+    const qrBadTtl = await fetch(`http://localhost:${port}/api/qr-share`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ fileName: 'note.txt', base64: Buffer.from('hi').toString('base64'), ttlMinutes: 'bad' })
+    });
+    assert.equal(qrBadTtl.status, 400);
+
+    // Enforce body size limit even when content-length is omitted (chunked)
+    const oversizedReq = new Promise((resolve, reject) => {
+      import('node:http').then(({ request }) => {
+        const req = request({
+          hostname: '127.0.0.1',
+          port,
+          path: '/mcp',
+          method: 'POST',
+          headers: { 'host': `localhost:${port}`, 'content-type': 'application/json' }
+        }, (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        });
+        req.on('error', reject);
+        req.write('{"jsonrpc":"2.0","id":4,"pad":"');
+        req.write('a'.repeat(8 * 1024 * 1024 + 256));
+        req.end('"}');
+      });
+    });
+    const status413 = await oversizedReq;
+    assert.equal(status413, 413);
+  } finally {
+    child.kill('SIGTERM');
+    await new Promise((r) => child.once('exit', r));
+    fs.rmSync(storeDir, { recursive: true, force: true });
+  }
+});
+
+test('download-config rejects non-finite TTLs and SSRF guards handle IPv6 literals and spoofed image MIMEs', async () => {
+  assert.throws(() => resolveDownloadTtl({ ttlMinutes: Number('abc'), defaultTtlMinutes: 60 }), /finite number/);
+  assert.throws(() => resolveDownloadTtl({ ttlHours: Number.NaN, defaultTtlMinutes: 60 }), /finite number/);
+
+  await assert.rejects(assertSafePublicUrl('http://[::1]/'), /Blocked private or reserved IP/);
+  await assert.rejects(assertSafePublicUrl('http://[0:0:0:0:0:ffff:7f00:1]/'), /Blocked private or reserved IP/);
+  await assert.rejects(assertSafePublicUrl('http://metadata.google.internal/computeMetadata/v1/'), /Blocked local or private host/);
+  const publicV6 = await assertSafePublicUrl('https://[2606:4700:4700::1111]/dns-query');
+  assert.equal(publicV6.hostname, '[2606:4700:4700::1111]');
+
+  const imgInternal = await resolveSlideImage({ url: 'http://metadata.google.internal/logo.png' });
+  assert.match(imgInternal.warning, /Blocked/);
+
+  // Minimal 1x1 BMP disguised with image/png mimeType must be rejected
+  const bmp1x1 = Buffer.from(
+    'Qk1eAAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAAATCwAAEwsAAAAAAAAAAAAA////AA==',
+    'base64'
+  );
+  const spoofedImg = await resolveSlideImage({
+    dataUrl: `data:image/png;base64,${bmp1x1.toString('base64')}`
+  });
+  assert.match(spoofedImg.warning, /Unsupported or unreadable image format/);
+});
+
+test('parsePptxBuffer survives out-of-range XML numeric entities and revision-operations preserves two-column titles', async () => {
+  const zip = new JSZip();
+  zip.file(
+    'ppt/slides/slide1.xml',
+    '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+    '<p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Safe &#99999999; &#x110000; Title</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>'
+  );
+  const buf = await zip.generateAsync({ type: 'nodebuffer' });
+  const parsed = await parsePptxBuffer(buf);
+  assert.equal(parsed.slides[0].title, 'Safe &#99999999; &#x110000; Title');
+
+  const updated = applyPowerPointSlideOperation(
+    [{ title: 'Compare', layout: 'two-column', leftTitle: 'Before', rightTitle: 'After', leftColumn: ['A'], rightColumn: ['B'] }],
+    { action: 'update', slideNumber: 1, slide: { leftTitle: 'Old Flow', leftContent: '- X\n- Y', calloutLabel: 'INFO' } }
+  );
+  assert.equal(updated[0].leftTitle, 'Old Flow');
+  assert.equal(updated[0].rightTitle, 'After');
+  assert.deepEqual(updated[0].leftColumn, ['X', 'Y']);
+  assert.equal(updated[0].calloutLabel, 'INFO');
+});
+
+test('PDF exporters render title subtitles, two-column titles, calloutText, chart+bullets, and bold/mixed Tamil & Hindi headers', async () => {
+  const png1x1Base64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const { buffer: presPdf, slideCount, warnings } = await buildPresentationPdf({
+    title: 'தமிழ் & हिन्दी Deck',
+    theme: 'kaakitham-indigo',
+    slides: [
+      { title: 'தமிழ் தலைப்பு', subtitle: 'Subtitle Check', layout: 'title', bullets: ['नमस्ते'] },
+      {
+        title: 'Two Col',
+        layout: 'two-column',
+        leftTitle: 'Pros',
+        rightTitle: 'Cons',
+        leftContent: '- Fast\n- Clean',
+        rightContent: '- Strict'
+      },
+      { title: 'Callout', layout: 'callout', calloutText: 'Primary calloutText rendered', bullets: ['Detail'] },
+      {
+        title: 'Chart + Side Bullets',
+        layout: 'chart',
+        bullets: ['Key insight'],
+        chart: { type: 'bar', categories: ['A', 'B'], series: [{ name: 'S1', values: [5, 10] }] }
+      },
+      {
+        title: 'Background Card',
+        layout: 'title-bullets',
+        bullets: ['Readable over bg'],
+        image: { base64: png1x1Base64, mimeType: 'image/png', position: 'background' }
+      }
+    ]
+  });
+  assert.equal(slideCount, 5);
+  assert.equal(warnings.length, 0);
+  assert.equal(presPdf.subarray(0, 5).toString('utf8'), '%PDF-');
+
+  const { buffer: wordPdf, pageCount } = await buildWordPdf({
+    title: 'தமிழ் & English Document',
+    headerText: 'தமிழ் Header Report',
+    footerText: 'नमस्ते Footer',
+    blocks: parseWordMarkdown('# தமிழ் தலைப்பு\n\nEnglish & தமிழ் paragraph.')
+  });
+  assert.ok(pageCount >= 1);
+  assert.equal(wordPdf.subarray(0, 5).toString('utf8'), '%PDF-');
+});
+
+test('optional KAAKITHAM_REQUIRE_SHARE_TOKEN gates /api/qr-share while export_word_pdf defaults match DOCX', async () => {
+  const srv = http.createServer();
+  const port = await new Promise((resolve, reject) => {
+    srv.listen(0, '127.0.0.1', () => {
+      const p = srv.address().port;
+      srv.close(() => resolve(p));
+    });
+    srv.on('error', reject);
+  });
+  const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kaakitham-share-auth-'));
+  const serverPath = path.resolve(import.meta.dirname, '..', 'src', 'server.js');
+  const child = spawn(process.execPath, [serverPath], {
+    env: {
+      ...process.env,
+      PORT: String(port),
+      KAAKITHAM_STORE_DIR: storeDir,
+      MCP_ACCESS_TOKEN: 'test-token',
+      KAAKITHAM_REQUIRE_SHARE_TOKEN: '1'
+    },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  try {
+    let healthy = false;
+    for (let i = 0; i < 40 && !healthy; i++) {
+      try {
+        const res = await fetch(`http://localhost:${port}/health`);
+        healthy = res.ok;
+      } catch {}
+      if (!healthy) await new Promise((r) => setTimeout(r, 150));
+    }
+    assert.ok(healthy, 'MCP server failed to start in time');
+
+    const denied = await fetch(`http://localhost:${port}/api/qr-share`, {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain', 'x-file-name': 'note.txt' },
+      body: 'hello'
+    });
+    assert.equal(denied.status, 401);
+
+    const allowed = await fetch(`http://localhost:${port}/api/qr-share`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'text/plain',
+        'x-file-name': 'note.txt',
+        authorization: 'Bearer test-token'
+      },
+      body: 'hello'
+    });
+    assert.equal(allowed.status, 201);
+
+    // export_word_pdf should produce a valid PDF with default page numbers disabled (matching DOCX)
+    const mcpRes = await fetch(`http://localhost:${port}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: 'Bearer test-token'
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'export_word_pdf', arguments: { title: 'Default Pagination', content: '# Section\n\nBody text.' } }
+      })
+    });
+    assert.equal(mcpRes.status, 200);
+    const mcpBody = await mcpRes.json();
+    assert.equal(Boolean(mcpBody.result?.isError), false);
+    const match = mcpBody.result.content[0].text.match(/fileId:\s*(\S+)/);
+    assert.ok(match, 'export_word_pdf should return a fileId');
+    const pdfBuf = fs.readFileSync(path.join(storeDir, `${match[1]}.bin`));
+    assert.equal(pdfBuf.subarray(0, 5).toString('utf8'), '%PDF-');
+    assert.equal(pdfBuf.includes(Buffer.from('Page 1 of 1')), false, 'export_word_pdf should default includePageNumbers to false');
+  } finally {
+    child.kill('SIGTERM');
+    await new Promise((r) => child.once('exit', r));
+    fs.rmSync(storeDir, { recursive: true, force: true });
+  }
 });

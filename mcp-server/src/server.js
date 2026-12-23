@@ -41,6 +41,8 @@ if (!['http:', 'https:'].includes(publicBaseUrl.protocol) || publicBaseUrl.usern
 }
 const PUBLIC_BASE_URL = publicBaseUrl.href.replace(/\/+$/, '');
 const MCP_ACCESS_TOKEN = process.env.MCP_ACCESS_TOKEN;
+// Opt-in lockdown for the browser QR file relay; off by default so the PWA share flow works without a token.
+const REQUIRE_SHARE_TOKEN = ['1', 'true', 'yes'].includes(String(process.env.KAAKITHAM_REQUIRE_SHARE_TOKEN ?? '').toLowerCase());
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_STORED_BYTES = 100 * 1024 * 1024;
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
@@ -90,40 +92,50 @@ if (STORE_DIR) {
 }
 
 function persistDownloadToDisk(entry, buffer) {
-  if (!STORE_DIR || !entry?.fileId) return;
+  if (!STORE_DIR || !isSafeFileId(entry?.fileId)) return;
   const binPath = path.join(STORE_DIR, `${entry.fileId}.bin`);
   const metaPath = path.join(STORE_DIR, `${entry.fileId}.json`);
-  fs.writeFileSync(binPath, buffer);
-  fs.writeFileSync(metaPath, JSON.stringify({
-    fileId: entry.fileId,
-    fileName: entry.fileName,
-    contentType: entry.contentType,
-    expiresAt: entry.expiresAt,
-    ttlMinutes: entry.ttlMinutes,
-    ttlHours: entry.ttlHours,
-    deckId: entry.deckId ?? null,
-    documentId: entry.documentId ?? null,
-    summary: entry.summary ?? null,
-    sizeBytes: buffer.length
-  }));
+  const binTmp = `${binPath}.tmp`;
+  const metaTmp = `${metaPath}.tmp`;
+  try {
+    fs.writeFileSync(binTmp, buffer);
+    fs.renameSync(binTmp, binPath);
+    fs.writeFileSync(metaTmp, JSON.stringify({
+      fileId: entry.fileId,
+      fileName: entry.fileName,
+      contentType: entry.contentType,
+      expiresAt: entry.expiresAt,
+      ttlMinutes: entry.ttlMinutes,
+      ttlHours: entry.ttlHours,
+      deckId: entry.deckId ?? null,
+      documentId: entry.documentId ?? null,
+      summary: entry.summary ?? null,
+      sizeBytes: buffer.length
+    }));
+    fs.renameSync(metaTmp, metaPath);
+  } catch (err) {
+    try { fs.rmSync(binTmp, { force: true }); } catch {}
+    try { fs.rmSync(metaTmp, { force: true }); } catch {}
+    throw err;
+  }
 }
 
 function hydrateDownloadsFromDisk(now = Date.now()) {
   if (!STORE_DIR || !fs.existsSync(STORE_DIR)) return;
   for (const name of fs.readdirSync(STORE_DIR)) {
     if (!name.endsWith('.json')) continue;
-    const metaPath = path.join(STORE_DIR, name);
     const fileId = name.slice(0, -5);
+    if (!isSafeFileId(fileId)) continue;
+    const metaPath = path.join(STORE_DIR, name);
     const binPath = path.join(STORE_DIR, `${fileId}.bin`);
     try {
       const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
-      if (!meta.expiresAt || meta.expiresAt <= now || !fs.existsSync(binPath)) {
+      if (!Number.isFinite(meta.expiresAt) || meta.expiresAt <= now || !fs.existsSync(binPath)) {
         fs.rmSync(metaPath, { force: true });
         fs.rmSync(binPath, { force: true });
         continue;
       }
-      if (!isSafeFileId(fileId)) continue;
-        if (!generatedFiles.has(fileId)) {
+      if (!generatedFiles.has(fileId)) {
         const buffer = fs.readFileSync(binPath);
         generatedFiles.set(fileId, { ...meta, buffer });
         storedBytes += buffer.length;
@@ -161,8 +173,8 @@ function createDownloadUrl(fileId) {
 
 function cleanExpiredFiles(now = Date.now()) {
   for (const [id, file] of generatedFiles) {
-    if (file.expiresAt <= now) {
-      storedBytes -= file.buffer.length;
+    if (!Number.isFinite(file.expiresAt) || file.expiresAt <= now) {
+      storedBytes -= file.buffer?.length || 0;
       generatedFiles.delete(id);
       removeDownloadFromDisk(id);
     }
@@ -236,7 +248,7 @@ function hasValidToken(req) {
 }
 
 function safeFileName(name, extension) {
-  const base = name
+  const base = String(name ?? '')
     .normalize('NFKC')
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '')
     .replace(/\s+/g, ' ')
@@ -507,7 +519,7 @@ function validateSlideOperation(input, context) {
   const isUpdate = input.action === 'replace' || input.action === 'update';
   if (isInsert && (!input.slide || !input.slide.title)) context.addIssue({ code: 'custom', path: ['slide'], message: 'slide with a title is required for insert actions.' });
   if (isUpdate) {
-    const hasPartial = input.title !== undefined || input.content !== undefined || input.bullets !== undefined || input.notes !== undefined || input.layout !== undefined || input.background !== undefined || input.transition !== undefined || input.animation !== undefined;
+    const hasPartial = input.title !== undefined || input.slideTitle !== undefined || input.content !== undefined || input.bullets !== undefined || input.notes !== undefined || input.layout !== undefined || input.background !== undefined || input.transition !== undefined || input.animation !== undefined;
     if (!input.slide && !hasPartial) {
       context.addIssue({ code: 'custom', path: ['slide'], message: 'Provide slide or at least one field (title, content, notes, layout) to update.' });
     }
@@ -935,7 +947,8 @@ function createMcpServer() {
       inputSchema: z.object({
         deckId: z.string().min(1).max(120).describe('Stored presentation deckId'),
         ...powerpointSlideOperationFields,
-        title: z.string().min(1).max(180).optional().describe('Optional updated presentation title'),
+        slideTitle: z.string().min(1).max(500).optional().describe('Optional updated slide title (alias for title on action=update)'),
+        presentationTitle: z.string().min(1).max(180).optional().describe('Optional updated presentation title'),
         theme: z.enum(themeNames).optional().describe(`Optional updated presentation theme (${themeNames.join(', ')})`),
         accentColor: accentColorSchema,
         themeColors: themeColorsSchema,
@@ -948,7 +961,7 @@ function createMcpServer() {
         }
       })
     },
-    async ({ deckId, slideNumber, slideIndex, position, toSlideNumber, toIndex, order, action = 'replace', slide, title, content, bullets, layout, background, transition, animation, notes, theme, accentColor, themeColors, ttlMinutes, ttlHours, returnBase64 }) => {
+    async ({ deckId, slideNumber, slideIndex, position, toSlideNumber, toIndex, order, action = 'replace', slide, title, slideTitle, presentationTitle, content, bullets, layout, background, transition, animation, notes, theme, accentColor, themeColors, ttlMinutes, ttlHours, returnBase64 }) => {
       try {
         cleanExpiredFiles();
         const deck = storedDecks.get(deckId);
@@ -957,6 +970,11 @@ function createMcpServer() {
         }
 
         const normalizedSlide = slide ? normalizeSlideInput(slide) : undefined;
+        const normalizedAction = String(action || 'replace').toLowerCase();
+        const isSlideUpdate = normalizedAction === 'replace' || normalizedAction === 'update';
+        const effectiveSlideTitle = slideTitle !== undefined
+          ? slideTitle
+          : (isSlideUpdate && title !== undefined && slide?.title === undefined ? title : undefined);
         const nextSlides = applyPowerPointSlideOperation(deck.slides, {
           action,
           slideNumber,
@@ -966,6 +984,7 @@ function createMcpServer() {
           toIndex,
           order,
           slide: normalizedSlide,
+          title: effectiveSlideTitle,
           content,
           bullets,
           layout,
@@ -975,7 +994,9 @@ function createMcpServer() {
           notes
         });
 
-        const nextTitle = title ?? deck.title;
+        const nextTitle = presentationTitle !== undefined
+          ? presentationTitle
+          : (effectiveSlideTitle === undefined && title !== undefined ? title : deck.title);
         const nextTheme = theme ?? deck.theme;
         const nextThemeColors = themeColors ?? deck.themeColors;
         const nextAccentColor = accentColor ?? deck.accentColor;
@@ -1068,6 +1089,7 @@ function createMcpServer() {
           if (entry.documentId && storedWordDocuments.has(entry.documentId)) {
             storedWordDocuments.get(entry.documentId).expiresAt = entry.expiresAt;
           }
+          persistDownloadToDisk(entry, entry.buffer);
           const url = createDownloadUrl(entry.fileId);
           return {
             content: [{
@@ -1095,6 +1117,7 @@ function createMcpServer() {
             const entry = generatedFiles.get(deck.fileId);
             entry.expiresAt = Date.now() + ttlMs;
             deck.expiresAt = entry.expiresAt;
+            persistDownloadToDisk(entry, entry.buffer);
             const url = createDownloadUrl(entry.fileId);
             return {
               content: [{
@@ -1167,6 +1190,7 @@ function createMcpServer() {
             const entry = generatedFiles.get(document.fileId);
             entry.expiresAt = Date.now() + ttlMs;
             document.expiresAt = entry.expiresAt;
+            persistDownloadToDisk(entry, entry.buffer);
             return {
               content: [{
                 type: 'text',
@@ -1415,7 +1439,7 @@ function createMcpServer() {
           lineSpacing: lineSpacing ?? baseOpts.lineSpacing ?? 1.25,
           headerText: headerText !== undefined ? headerText : (baseOpts.headerText ?? ''),
           footerText: footerText !== undefined ? footerText : (baseOpts.footerText ?? ''),
-          includePageNumbers: includePageNumbers !== undefined ? includePageNumbers : (baseOpts.includePageNumbers !== false),
+          includePageNumbers: includePageNumbers !== undefined ? includePageNumbers : Boolean(baseOpts.includePageNumbers),
           includeToc: includeToc !== undefined ? includeToc : Boolean(baseOpts.includeToc)
         });
 
@@ -1629,16 +1653,19 @@ const httpServer = createHttpServer(async (req, res) => {
         res.end();
         return;
       }
-      if (req.method !== 'GET') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
         sendText(res, 405, 'Method not allowed.');
         return;
       }
-      const id = pathname.slice('/download/'.length);
+      let id = pathname.slice('/download/'.length);
+      try {
+        id = decodeURIComponent(id);
+      } catch {}
       cleanExpiredFiles();
-      const file = generatedFiles.get(id);
+      const file = isSafeFileId(id) ? generatedFiles.get(id) : null;
       if (!file) {
         res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...cors });
-        res.end('This temporary download has expired or does not exist.');
+        res.end(req.method === 'HEAD' ? undefined : 'This temporary download has expired or does not exist.');
         return;
       }
       res.writeHead(200, {
@@ -1649,7 +1676,7 @@ const httpServer = createHttpServer(async (req, res) => {
         'x-content-type-options': 'nosniff',
         ...cors
       });
-      res.end(file.buffer);
+      res.end(req.method === 'HEAD' ? undefined : file.buffer);
       return;
     }
 
@@ -1664,14 +1691,20 @@ const httpServer = createHttpServer(async (req, res) => {
         sendJson(res, 405, { error: 'Method not allowed. Use POST.' }, cors);
         return;
       }
+      if (REQUIRE_SHARE_TOKEN && !hasValidToken(req)) {
+        sendJson(res, 401, { error: 'Unauthorized.' }, cors);
+        return;
+      }
       if (isRateLimited(requestIp(req))) {
         sendJson(res, 429, { error: 'Too many requests. Try again in a few minutes.' }, cors);
         return;
       }
       try {
         const ctype = String(req.headers['content-type'] ?? '').toLowerCase();
+        const isJsonShare = ctype.includes('application/json') && !parsedUrl.searchParams.get('raw');
+        const maxShareBody = isJsonShare ? Math.ceil(MAX_QR_SHARE_BYTES * 1.4) : MAX_QR_SHARE_BYTES + 1024 * 1024;
         const contentLength = Number.parseInt(req.headers['content-length'] ?? '0', 10);
-        if (contentLength > MAX_QR_SHARE_BYTES + 1024 * 1024) {
+        if (contentLength > maxShareBody) {
           sendJson(res, 413, { error: `File exceeds the ${Math.round(MAX_QR_SHARE_BYTES / (1024 * 1024))} MB limit.` }, cors);
           return;
         }
@@ -1679,19 +1712,30 @@ const httpServer = createHttpServer(async (req, res) => {
         let rawName = '';
         let rawMime = '';
         let ttlMinutes;
-        if (ctype.includes('application/json') && !parsedUrl.searchParams.get('raw')) {
-          const body = await readJsonBody(req, Math.ceil(MAX_QR_SHARE_BYTES * 1.4));
+        if (isJsonShare) {
+          const body = await readJsonBody(req, maxShareBody);
           rawName = typeof body.fileName === 'string' ? body.fileName : '';
           rawMime = typeof body.contentType === 'string' ? body.contentType : '';
-          ttlMinutes = body.ttlMinutes !== undefined ? Number(body.ttlMinutes) : undefined;
+          ttlMinutes = body.ttlMinutes !== undefined && body.ttlMinutes !== null && body.ttlMinutes !== ''
+            ? Number(body.ttlMinutes)
+            : undefined;
           buffer = decodeBase64SharePayload(body.base64, MAX_QR_SHARE_BYTES);
         } else {
           const hdrName = req.headers['x-file-name'];
-          rawName = parsedUrl.searchParams.get('fileName')
-            || (typeof hdrName === 'string' ? decodeURIComponent(hdrName) : '');
+          let decodedHdrName = '';
+          if (typeof hdrName === 'string') {
+            try {
+              decodedHdrName = decodeURIComponent(hdrName);
+            } catch {
+              decodedHdrName = hdrName;
+            }
+          }
+          rawName = parsedUrl.searchParams.get('fileName') || decodedHdrName;
           rawMime = ctype.split(';')[0].trim();
           const hdrTtl = req.headers['x-ttl-minutes'] ?? parsedUrl.searchParams.get('ttlMinutes');
-          ttlMinutes = hdrTtl ? Number(hdrTtl) : undefined;
+          ttlMinutes = hdrTtl !== undefined && hdrTtl !== null && String(hdrTtl).trim() !== ''
+            ? Number(hdrTtl)
+            : undefined;
           buffer = await readRawBody(req, MAX_QR_SHARE_BYTES);
           if (!buffer.length) throw new Error('Uploaded file body is empty.');
         }
@@ -1703,14 +1747,6 @@ const httpServer = createHttpServer(async (req, res) => {
           contentType: meta.contentType,
           ttlMinutes
         });
-        persistDownloadToDisk({
-          fileId: stored.fileId,
-          fileName: meta.fileName,
-          contentType: meta.contentType,
-          expiresAt: stored.expiresAt,
-          ttlMinutes: stored.ttlMinutes,
-          ttlHours: stored.ttlHours
-        }, buffer);
         sendJson(res, 201, {
           fileId: stored.fileId,
           downloadUrl: stored.url,
@@ -1812,13 +1848,28 @@ const httpServer = createHttpServer(async (req, res) => {
       return;
     }
 
+    let parsedBody;
+    if (req.method === 'POST') {
+      try {
+        parsedBody = await readJsonBody(req, MAX_BODY_BYTES);
+      } catch (bodyErr) {
+        const status = bodyErr?.statusCode || 400;
+        sendText(res, status, status === 413 ? 'Request exceeds the 8 MB limit.' : 'Invalid JSON request body.');
+        return;
+      }
+    }
+
     const server = createMcpServer();
     const transport = new NodeStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true
     });
-    await server.connect(transport);
-    await transport.handleRequest(req, res);
+    try {
+      await server.connect(transport);
+      await transport.handleRequest(req, res, parsedBody);
+    } finally {
+      await server.close().catch(() => {});
+    }
   } catch (error) {
     console.error('MCP request failed:', error);
     if (!res.headersSent) sendText(res, 500, 'The MCP request could not be completed.');

@@ -106,7 +106,7 @@
     delBtn.type = 'button';
     delBtn.className = 'kaakitham-stamp-del kaakitham-export-hide';
     delBtn.textContent = '×';
-    delBtn.title = isRedact ? 'Remove redaction' : 'Remove stamp';
+    delBtn.title = isWhiteout ? 'Remove whiteout' : (isRedact ? 'Remove redaction' : 'Remove stamp');
     delBtn.setAttribute('aria-label', delBtn.title);
     delBtn.addEventListener('mousedown', e => e.stopPropagation());
     delBtn.addEventListener('click', e => {
@@ -228,6 +228,7 @@
   }
 
   function renderStampsOnEditorPages() {
+    if (!Array.isArray(pages)) return;
     const cards = document.querySelectorAll('#pagesWrapper .doc-page');
     cards.forEach((card, idx) => {
       card.querySelectorAll('.kaakitham-stamp-item').forEach(n => n.remove());
@@ -547,6 +548,7 @@
     const origRenderPresentSlide = window.renderPresentSlide;
     window.renderPresentSlide = function () {
       origRenderPresentSlide.apply(this, arguments);
+      if (!Array.isArray(pages)) return;
       const p = pages[presentIndex];
       const wrap = $('presentSlideWrap');
       const card = wrap ? wrap.querySelector('.doc-page') : null;
@@ -560,11 +562,12 @@
   if (typeof window.exportToPDF === 'function') {
     const origExportToPDF = window.exportToPDF;
     window.exportToPDF = async function () {
+      const had = document.body.classList.contains('kaakitham-capturing');
       document.body.classList.add('kaakitham-capturing');
       try {
         return await origExportToPDF.apply(this, arguments);
       } finally {
-        document.body.classList.remove('kaakitham-capturing');
+        if (!had) document.body.classList.remove('kaakitham-capturing');
       }
     };
   }
@@ -573,19 +576,121 @@
   const origPalette = window.buildPaletteCommands;
   window.buildPaletteCommands = function () {
     if (typeof origPalette === 'function') origPalette();
-    PRESET_STAMPS.forEach(s => {
-      paletteItems.push({
-        label: `Add Stamp: ${s.label}`,
-        kbd: '',
-        run: () => addStampToActivePage(s.label, s.color)
-      });
-    });
-    paletteItems.push(
+    if (typeof paletteItems === 'undefined' || !Array.isArray(paletteItems)) return;
+    const additions = PRESET_STAMPS.map(s => ({
+      label: `Add Stamp: ${s.label}`,
+      kbd: '',
+      run: () => addStampToActivePage(s.label, s.color)
+    })).concat([
       { label: 'Add Custom Stamp…', kbd: '', run: openCustomStampModal },
       { label: 'Add Redact Box (Black-out)', kbd: '', run: addRedactToActivePage },
       { label: 'Add Whiteout Eraser Box', kbd: '', run: addWhiteoutToActivePage }
-    );
+    ]);
+    additions.forEach(cmd => {
+      if (!paletteItems.some(item => item && item.label === cmd.label)) {
+        paletteItems.push(cmd);
+      }
+    });
   };
+
+  /* =================== VECTOR / CANVAS PDF EXPORT HELPERS =================== */
+  function parseHexRgb01(hex, fallback) {
+    const m = String(hex || '').trim().match(/^#?([0-9a-f]{6})$/i);
+    if (!m) return fallback || { r: 0.1, g: 0.1, b: 0.1 };
+    const n = parseInt(m[1], 16);
+    return {
+      r: ((n >> 16) & 255) / 255,
+      g: ((n >> 8) & 255) / 255,
+      b: (n & 255) / 255
+    };
+  }
+
+  function hasRedactions(pageObj) {
+    return !!(pageObj && Array.isArray(pageObj.stamps) &&
+      pageObj.stamps.some(s => s && (s.kind === 'redact' || s.kind === 'whiteout')));
+  }
+
+  function drawStampsOnPdfLibPage(pdfLibPage, pageObj, dims, boldFont, pdfLib) {
+    if (!pdfLibPage || !pageObj || !Array.isArray(pageObj.stamps) || !pdfLib) return;
+    const { rgb, degrees } = pdfLib;
+    const size = typeof pdfLibPage.getSize === 'function' ? pdfLibPage.getSize() : { width: 595.28, height: 841.89 };
+    const baseW = (dims && dims.width) || 794;
+    const baseH = (dims && dims.height) || 1123;
+    const sx = size.width / Math.max(1, baseW);
+    const sy = size.height / Math.max(1, baseH);
+
+    pageObj.stamps.forEach(item => {
+      if (!item) return;
+      const isRedact = item.kind === 'redact';
+      const isWhiteout = item.kind === 'whiteout';
+      const isBox = isRedact || isWhiteout;
+      const left = Math.max(0, Number(item.left) || 0) * sx;
+      const top = Math.max(0, Number(item.top) || 0) * sy;
+      const width = Math.max(isBox ? 40 : 80, Number(item.width) || (isBox ? 220 : 190)) * sx;
+      const height = Math.max(isBox ? 18 : 34, Number(item.height) || (isBox ? 34 : 54)) * sy;
+      const y = size.height - top - height;
+
+      if (isBox) {
+        pdfLibPage.drawRectangle({
+          x: left,
+          y,
+          width,
+          height,
+          color: isWhiteout ? rgb(1, 1, 1) : rgb(0, 0, 0),
+          borderWidth: 0
+        });
+        return;
+      }
+
+      const c = parseHexRgb01(item.color || '#dc2626', { r: 0.86, g: 0.15, b: 0.15 });
+      const col = rgb(c.r, c.g, c.b);
+      const rotDeg = Number.isFinite(Number(item.rotate)) ? Number(item.rotate) : -12;
+      const pdfAngle = degrees(-rotDeg);
+      const cx = left + width / 2;
+      const cy = y + height / 2;
+      const rad = (-rotDeg * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const rotPt = (lx, ly) => ({
+        x: cx + lx * cos - ly * sin,
+        y: cy + lx * sin + ly * cos
+      });
+
+      const bl = rotPt(-width / 2, -height / 2);
+      pdfLibPage.drawRectangle({
+        x: bl.x,
+        y: bl.y,
+        width,
+        height,
+        rotate: pdfAngle,
+        borderColor: col,
+        borderWidth: Math.max(1.5, 2.2 * Math.min(sx, sy)),
+        color: rgb(1, 1, 1),
+        opacity: 0.06,
+        borderOpacity: 0.95
+      });
+
+      const label = String(item.label || 'STAMP').trim().toUpperCase();
+      if (boldFont && label) {
+        const fontSize = Math.max(8, Math.min(22, Math.round(height * 0.36)));
+        const textW = boldFont.widthOfTextAtSize(label, fontSize);
+        const pt = rotPt(-Math.min(textW, width - 8) / 2, -fontSize * 0.34);
+        pdfLibPage.drawText(label, {
+          x: pt.x,
+          y: pt.y,
+          size: fontSize,
+          font: boldFont,
+          color: col,
+          rotate: pdfAngle,
+          maxWidth: Math.max(20, width - 8)
+        });
+      }
+    });
+  }
+
+  window.getKaakithamPageStamps = p => (p && Array.isArray(p.stamps) ? p.stamps : []);
+  window.hasKaakithamRedactions = hasRedactions;
+  window.drawKaakithamStampsOnPdfLibPage = drawStampsOnPdfLibPage;
 
   if (Array.isArray(pages) && pages.length > 0) {
     renderStampsOnEditorPages();

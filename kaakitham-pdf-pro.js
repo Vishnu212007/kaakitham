@@ -176,13 +176,20 @@
     }
   }
 
+  function getPageDims(pageObj) {
+    if (pageObj && pageObj.pdfBgWidth && pageObj.pdfBgHeight) {
+      return { width: Number(pageObj.pdfBgWidth), height: Number(pageObj.pdfBgHeight) };
+    }
+    return pageObj && typeof window.getKaakithamPageDimensions === 'function'
+      ? window.getKaakithamPageDimensions(pageObj)
+      : (pageObj && pageObj.isSlide ? { width: 960, height: 540 } : { width: 794, height: 1123 });
+  }
+
   function applyCardRotationLayout(card, pageObj) {
     if (!card || !pageObj) return;
     const rot = normalizeRotation(pageObj.rotation);
     clearCardRotationLayout(card);
-    const dimensions = typeof window.getKaakithamPageDimensions === 'function'
-      ? window.getKaakithamPageDimensions(pageObj)
-      : (pageObj.isSlide ? { width: 960, height: 540 } : { width: 794, height: 1123 });
+    const dimensions = getPageDims(pageObj);
     card.style.width = dimensions.width + 'px';
     card.style.height = dimensions.height + 'px';
     card.style.minHeight = dimensions.height + 'px';
@@ -311,9 +318,7 @@
     pages.forEach((p, idx) => {
       const rot = normalizeRotation(p && p.rotation);
       const card = cards[idx];
-      const dimensions = p && typeof window.getKaakithamPageDimensions === 'function'
-        ? window.getKaakithamPageDimensions(p)
-        : (p && p.isSlide ? { width: 960, height: 540 } : { width: 794, height: 1123 });
+      const dimensions = getPageDims(p);
       const baseW = (card && card.offsetWidth) || dimensions.width;
       const baseH = (card && card.offsetHeight) || dimensions.height;
       const visualW = (rot === 90 || rot === 270) ? baseH : baseW;
@@ -379,9 +384,7 @@
       applyOverlaysToCard(card, presentIndex, pages.length);
       const rot = normalizeRotation(p.rotation);
       if (rot) {
-        const dimensions = typeof window.getKaakithamPageDimensions === 'function'
-          ? window.getKaakithamPageDimensions(p)
-          : (p.isSlide ? { width: 960, height: 540 } : { width: 794, height: 1123 });
+        const dimensions = getPageDims(p);
         const baseW = dimensions.width;
         const baseH = dimensions.height;
         const swap = rot === 90 || rot === 270;
@@ -452,14 +455,15 @@
       const domPages = Array.from(document.querySelectorAll('#pagesWrapper .doc-page'));
       const activeMarked = document.querySelector('#pagesWrapper .doc-page.active-page');
       if (activeMarked) activeMarked.classList.remove('active-page');
+      const hadCapturing = document.body.classList.contains('kaakitham-capturing');
+      const hadFormsCapturing = document.body.classList.contains('kaakitham-forms-capturing');
+      document.body.classList.add('kaakitham-capturing', 'kaakitham-forms-capturing');
 
       // Temporarily render pages upright so html2canvas captures unclipped 0-deg sheets
       domPages.forEach((card, idx) => {
         clearCardRotationLayout(card);
         const pageObj = pages[idx];
-        const dimensions = pageObj && typeof window.getKaakithamPageDimensions === 'function'
-          ? window.getKaakithamPageDimensions(pageObj)
-          : (pageObj && pageObj.isSlide ? { width: 960, height: 540 } : { width: 794, height: 1123 });
+        const dimensions = getPageDims(pageObj);
         card.style.width = dimensions.width + 'px';
         card.style.height = dimensions.height + 'px';
         card.style.minHeight = dimensions.height + 'px';
@@ -495,9 +499,14 @@
             orientation: isSlide ? (swap ? 'p' : 'l') : (swap ? 'l' : 'p'),
             format: isSlide ? (swap ? [540, 960] : [960, 540]) : 'a4'
           };
-          const pdfOptions = typeof window.getKaakithamPdfOptions === 'function'
-            ? window.getKaakithamPdfOptions(pageObj, rot)
-            : fallback;
+          const pdfOptions = (pageObj.pdfBgWidth && pageObj.pdfBgHeight)
+            ? {
+                orientation: (swap ? pageObj.pdfBgHeight > pageObj.pdfBgWidth : pageObj.pdfBgWidth > pageObj.pdfBgHeight) ? 'l' : 'p',
+                format: swap ? [pageObj.pdfBgHeight * 0.75, pageObj.pdfBgWidth * 0.75] : [pageObj.pdfBgWidth * 0.75, pageObj.pdfBgHeight * 0.75]
+              }
+            : (typeof window.getKaakithamPdfOptions === 'function'
+                ? window.getKaakithamPdfOptions(pageObj, rot)
+                : fallback);
           const orient = pdfOptions.orientation;
           const format = pdfOptions.format;
 
@@ -515,6 +524,12 @@
           const x = Math.max(0, +((w - drawW) / 2).toFixed(2));
           const y = Math.max(0, +((h - drawH) / 2).toFixed(2));
           pdf.addImage(imgData, 'PNG', x, y, drawW, drawH);
+          if (canvas !== rawCanvas) {
+            canvas.width = 0;
+            canvas.height = 0;
+          }
+          rawCanvas.width = 0;
+          rawCanvas.height = 0;
         }
 
         if (pdf) {
@@ -528,6 +543,8 @@
         console.error(err);
         showToast('PDF export failed');
       } finally {
+        if (!hadCapturing) document.body.classList.remove('kaakitham-capturing');
+        if (!hadFormsCapturing) document.body.classList.remove('kaakitham-forms-capturing');
         domPages.forEach((card, idx) => {
           if (pages[idx]) applyCardRotationLayout(card, pages[idx]);
         });
@@ -542,6 +559,9 @@
     if (!Array.isArray(pages) || pages.length === 0) {
       showToast('Create or open a document first');
       return;
+    }
+    if (typeof viewMode !== 'undefined' && viewMode !== 'editor' && typeof setViewMode === 'function') {
+      setViewMode('editor');
     }
     const p = pages[activePageIndex];
     if (!p) return;
@@ -809,11 +829,17 @@
   const origPalette = window.buildPaletteCommands;
   window.buildPaletteCommands = function () {
     if (typeof origPalette === 'function') origPalette();
-    paletteItems.push(
+    if (typeof paletteItems === 'undefined' || !Array.isArray(paletteItems)) return;
+    const additions = [
       { label: 'Watermark…', kbd: '', run: openWatermarkModal },
       { label: 'Header / Footer & Page #…', kbd: '', run: openHeaderFooterModal },
       { label: 'Rotate Page 90°', kbd: '', run: rotateActivePage }
-    );
+    ];
+    additions.forEach(cmd => {
+      if (!paletteItems.some(item => item && item.label === cmd.label)) {
+        paletteItems.push(cmd);
+      }
+    });
   };
 
   if (Array.isArray(pages) && pages.length > 0) {

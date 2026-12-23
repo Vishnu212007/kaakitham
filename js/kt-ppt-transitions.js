@@ -107,19 +107,20 @@
   const getDef = id => TRANSITIONS.find(t => t.id === id) || TRANSITIONS[0];
 
   function getSlideIdx() {
+    if (typeof activePageIndex === 'number') return activePageIndex;
     if (typeof currentPageIndex === 'number') return currentPageIndex;
     const eds = Array.from(document.querySelectorAll('.page-editable'));
-    const act = document.querySelector('.page-card.active .page-editable, .slide.active .page-editable, .page.active .page-editable');
+    const act = document.querySelector('.doc-page.active-page .page-editable, .page-card.active .page-editable, .slide.active .page-editable, .page.active .page-editable');
     if (act) { const i = eds.indexOf(act); if (i >= 0) return i; }
     const vis = eds.findIndex(isVis);
     return vis >= 0 ? vis : 0;
   }
   function getAllCards() {
     const eds = Array.from(document.querySelectorAll('.page-editable'));
-    return Array.from(new Set(eds.map(ed => ed.closest('.page-card, .slide-card, .slide-canvas, .page-wrapper, .page') || ed.parentElement).filter(Boolean)));
+    return Array.from(new Set(eds.map(ed => ed.closest('.doc-page, .page-card, .slide-card, .slide-canvas, .page-wrapper, .page') || ed.parentElement).filter(Boolean)));
   }
   function getActiveCard() {
-    const act = document.querySelector('.page-card.active, .slide.active, .page.active');
+    const act = document.querySelector('.doc-page.active-page, .page-card.active, .slide.active, .page.active');
     if (act && isVis(act)) return act;
     return getAllCards().find(isVis) || getAllCards()[0] || null;
   }
@@ -786,16 +787,58 @@
     return best;
   }
 
+  function isPptAddonAllowed() {
+    const ribbon = document.getElementById('mspptRibbon');
+    if (!ribbon || ribbon.hidden) return false;
+    if (!document.body.classList.contains('msppt-active')) return false;
+    if (document.getElementById('kkt-ppt-root')) return false;
+    if (window.KaakithamPptWorkspace && typeof window.KaakithamPptWorkspace.isActive === 'function' && window.KaakithamPptWorkspace.isActive()) return false;
+    return true;
+  }
+
+  function hideAuxiliaryPanes() {
+    closeMenu();
+    document.querySelectorAll('[data-kt-offset-owner="ktt"]').forEach(el => {
+      el.style.marginTop = '';
+      delete el.dataset.ktOffsetOwner;
+    });
+  }
+
+  function attachModeObservers() {
+    if (typeof MutationObserver !== 'function') return;
+    if (!document.body.dataset.kttBodyObs) {
+      document.body.dataset.kttBodyObs = '1';
+      new MutationObserver(() => syncBar()).observe(document.body, {
+        attributes: true,
+        attributeFilter: ['class'],
+        childList: true
+      });
+    }
+    const rib = document.getElementById('mspptRibbon');
+    if (rib && !rib.dataset.kttRibObs) {
+      rib.dataset.kttRibObs = '1';
+      new MutationObserver(() => syncBar()).observe(rib, {
+        attributes: true,
+        attributeFilter: ['hidden', 'class', 'style']
+      });
+    }
+  }
+
   function syncBar() {
-    const strip = findPptTabStrip();
+    attachModeObservers();
+    const allowed = isPptAddonAllowed();
+    const strip = allowed ? findPptTabStrip() : null;
     let bar = document.getElementById('ktt-bar');
-    if (!strip) {
+    if (!allowed || !strip) {
       if (bar) bar.classList.remove('ktt-open');
+      if (!allowed) hideAuxiliaryPanes();
+      else closeMenu();
       return;
     }
     const active = detectActiveTab(strip);
     if (active !== 'Transitions') {
       if (bar) bar.classList.remove('ktt-open');
+      closeMenu();
       renderedKey = '';
       return;
     }
@@ -828,10 +871,10 @@
   }
 
   window.__kttStatus = () => {
-    const s = findPptTabStrip();
+    const s = isPptAddonAllowed() ? findPptTabStrip() : null;
     const b = document.getElementById('ktt-bar');
     const r = b ? b.getBoundingClientRect() : null;
-    return { hasStrip: !!s, activeTab: s ? detectActiveTab(s) : null, slideIdx: getSlideIdx(), config: getCfg(), barOpen: b ? b.classList.contains('ktt-open') : false, rect: r ? { top:Math.round(r.top), w:Math.round(r.width), h:Math.round(r.height) } : null };
+    return { allowed: isPptAddonAllowed(), hasStrip: !!s, activeTab: s ? detectActiveTab(s) : null, slideIdx: getSlideIdx(), config: getCfg(), barOpen: b ? b.classList.contains('ktt-open') : false, rect: r ? { top:Math.round(r.top), w:Math.round(r.width), h:Math.round(r.height) } : null };
   };
 
   document.addEventListener('click', e => {
@@ -857,5 +900,6 @@
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', syncBar);
   else syncBar();
-  document.addEventListener('kaakitham:tabchange', () => setTimeout(syncBar, 30));
+  document.addEventListener('kaakitham:tabchange', () => { syncBar(); setTimeout(syncBar, 30); });
+  document.addEventListener('kaakitham:modechange', () => { syncBar(); setTimeout(syncBar, 30); });
 })();

@@ -17,52 +17,87 @@
     document.head.appendChild(style);
   }
 
-  async function renderPdfPagesVisual(file) {
+  function registerPdfSource(docId, bufOrBytes) {
+    if (!docId || !bufOrBytes) return;
+    if (!(window.__ktPdfSourceCache instanceof Map)) {
+      window.__ktPdfSourceCache = new Map();
+    }
+    const bytes = bufOrBytes instanceof Uint8Array ? bufOrBytes : new Uint8Array(bufOrBytes);
+    window.__ktPdfSourceCache.delete(docId);
+    window.__ktPdfSourceCache.set(docId, bytes);
+    while (window.__ktPdfSourceCache.size > 5) {
+      const oldestKey = window.__ktPdfSourceCache.keys().next().value;
+      window.__ktPdfSourceCache.delete(oldestKey);
+    }
+  }
+
+  function getPdfSource(docId) {
+    if (!docId || !(window.__ktPdfSourceCache instanceof Map)) return null;
+    return window.__ktPdfSourceCache.get(docId) || null;
+  }
+
+  window.__ktRegisterPdfSource = registerPdfSource;
+  window.__ktGetPdfSource = getPdfSource;
+
+  async function renderPdfPagesVisual(file, sourceDocId) {
     if (typeof pdfjsLib === 'undefined' || !file) return null;
     const buf = await file.arrayBuffer();
-    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+    const rawBytes = new Uint8Array(buf);
+    if (sourceDocId) registerPdfSource(sourceDocId, rawBytes);
+    const pdf = await pdfjsLib.getDocument({ data: rawBytes.slice() }).promise;
     const out = [];
 
-    for (let i = 1; i <= pdf.numPages; i++) {
-      const page = await pdf.getPage(i);
-      const baseVp = page.getViewport({ scale: 1 });
-      const isLandscape = baseVp.width > baseVp.height;
-      const targetW = isLandscape ? 1123 : 794;
-      const cssScale = targetW / baseVp.width;
-      const cssVp = page.getViewport({ scale: cssScale });
-      const renderScale = cssScale * 1.8;
-      const renderVp = page.getViewport({ scale: renderScale });
+    try {
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const baseVp = page.getViewport({ scale: 1 });
+        const isLandscape = baseVp.width > baseVp.height;
+        const targetW = isLandscape ? 1123 : 794;
+        const cssScale = targetW / Math.max(1, baseVp.width);
+        const cssVp = page.getViewport({ scale: cssScale });
+        const renderScale = cssScale * 1.8;
+        const renderVp = page.getViewport({ scale: renderScale });
 
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(renderVp.width));
-      canvas.height = Math.max(1, Math.round(renderVp.height));
-      const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvasContext: ctx, viewport: renderVp }).promise;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(renderVp.width));
+        canvas.height = Math.max(1, Math.round(renderVp.height));
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx, viewport: renderVp }).promise;
+        const pdfBg = canvas.toDataURL('image/jpeg', 0.92);
+        canvas.width = 0;
+        canvas.height = 0;
 
-      const textContent = await page.getTextContent().catch(() => ({ items: [] }));
-      const plainText = (textContent.items || [])
-        .map(it => it.str || '')
-        .join(' ')
-        .replace(/\s+/g, ' ')
-        .trim();
+        const textContent = await page.getTextContent().catch(() => ({ items: [] }));
+        const plainText = (textContent.items || [])
+          .map(it => it.str || '')
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim();
 
-      out.push({
-        html: '',
-        isSlide: false,
-        theme: 'clean',
-        drawing: null,
-        boxes: [],
-        pdfBg: canvas.toDataURL('image/jpeg', 0.92),
-        pdfBgWidth: Math.round(cssVp.width),
-        pdfBgHeight: Math.round(cssVp.height),
-        pdfExtractedText: plainText,
-        pageSetup: {
-          size: 'A4',
-          orientation: isLandscape ? 'landscape' : 'portrait'
-        }
-      });
+        out.push({
+          html: '',
+          isSlide: false,
+          theme: 'clean',
+          drawing: null,
+          boxes: [],
+          pdfBg,
+          pdfBgWidth: Math.round(cssVp.width),
+          pdfBgHeight: Math.round(cssVp.height),
+          pdfExtractedText: plainText,
+          sourceDocId: sourceDocId || null,
+          sourcePageIndex: i - 1,
+          pageSetup: {
+            size: 'A4',
+            orientation: isLandscape ? 'landscape' : 'portrait'
+          }
+        });
+      }
+    } finally {
+      if (pdf && typeof pdf.destroy === 'function') {
+        await pdf.destroy().catch(() => {});
+      }
     }
     return out;
   }
@@ -82,6 +117,8 @@
             if (s.pdfBgHeight) cloned[i].pdfBgHeight = s.pdfBgHeight;
           }
           if (s.pdfExtractedText) cloned[i].pdfExtractedText = s.pdfExtractedText;
+          if (s.sourceDocId) cloned[i].sourceDocId = s.sourceDocId;
+          if (Number.isInteger(s.sourcePageIndex)) cloned[i].sourcePageIndex = s.sourcePageIndex;
           if (s.pageSetup) cloned[i].pageSetup = Object.assign({}, s.pageSetup);
         }
       }
@@ -99,6 +136,7 @@
       try {
         const list = typeof pages !== 'undefined' && Array.isArray(pages) ? pages : (Array.isArray(window.pages) ? window.pages : []);
         const cards = document.querySelectorAll('#pagesWrapper .doc-page');
+        let resized = false;
         cards.forEach((card, idx) => {
           const p = list[idx];
           if (!p || !p.pdfBg) return;
@@ -110,17 +148,27 @@
             bgImg.alt = '';
             card.insertBefore(bgImg, card.firstChild);
           }
-          if (p.pdfBgWidth) card.style.width = `${p.pdfBgWidth}px`;
+          if (p.pdfBgWidth) {
+            card.style.width = `${p.pdfBgWidth}px`;
+            resized = true;
+          }
           if (p.pdfBgHeight) {
             card.style.minHeight = `${p.pdfBgHeight}px`;
             card.style.height = `${p.pdfBgHeight}px`;
+            resized = true;
           }
           const thumbEl = document.getElementById(`thumb-text-${idx}`);
           if (thumbEl) {
             thumbEl.classList.add('kt-visual-pdf-thumb');
-            thumbEl.innerHTML = `<img src="${p.pdfBg}" alt="Page ${idx + 1}" />`;
+            const thumbImg = document.createElement('img');
+            thumbImg.src = p.pdfBg;
+            thumbImg.alt = `Page ${idx + 1}`;
+            thumbEl.replaceChildren(thumbImg);
           }
         });
+        if (resized && typeof window.applyZoomLayout === 'function') {
+          window.applyZoomLayout();
+        }
       } catch (_) {}
       return res;
     };
@@ -174,17 +222,18 @@
   if (typeof window.handleSingleOpenContents === 'function' && !window.handleSingleOpenContents.__ktPdfFidelityWrapped) {
     const origOpen = window.handleSingleOpenContents;
     const wrappedOpen = async function (file, forcedType = null) {
-      if (!file || !file.name || !file.name.toLowerCase().endsWith('.pdf')) {
+      if (!file || !file.name || !file.name.toLowerCase().endsWith('.pdf') || (forcedType && forcedType !== 'pdf')) {
         return origOpen.apply(this, arguments);
       }
       if (typeof showToast === 'function') showToast(`Opening ${file.name}...`);
       try {
         if (typeof flushAutosave === 'function') flushAutosave();
-        const loaded = await renderPdfPagesVisual(file);
+        const nextDocId = typeof generateId === 'function' ? generateId() : ('doc_' + Date.now());
+        const loaded = await renderPdfPagesVisual(file, nextDocId);
         if (!loaded || loaded.length === 0) {
           return origOpen.apply(this, arguments);
         }
-        currentDocId = typeof generateId === 'function' ? generateId() : ('doc_' + Date.now());
+        currentDocId = nextDocId;
         docMode = forcedType || 'pdf';
         pages = loaded;
         activePageIndex = 0;

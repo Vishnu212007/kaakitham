@@ -1454,7 +1454,8 @@
       }
 
       trackedCount += tmp.querySelectorAll('ins.kt-ins, del.kt-del').length;
-      if (Array.isArray(p.notes)) noteCount += p.notes.length;
+      if (Array.isArray(p.stickyNotes)) noteCount += p.stickyNotes.length;
+      else if (Array.isArray(p.notes)) noteCount += p.notes.length;
 
       tmp.querySelectorAll('img').forEach(im => {
         if (!im.getAttribute('alt') || !im.getAttribute('alt').trim()) missingAltImgs.push(idx + 1);

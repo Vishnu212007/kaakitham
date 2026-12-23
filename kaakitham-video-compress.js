@@ -12,6 +12,7 @@
   let previewObjectUrl = null;
   let quickVideoInput = null;
   let batchRunning = false;
+  let webCodecsProbeCache = null;
 
   function notify(msg) {
     if (typeof showToast === 'function') showToast(msg);
@@ -189,7 +190,9 @@
     const opts = getVideoSettings();
     let totalEst = 0;
     let known = 0;
+    let totalOrig = 0;
     videos.forEach(item => {
+      totalOrig += item.file.size || 0;
       if (item.meta && item.meta.duration > 0) {
         const { videoBps, audioBps } = computeTargetBitrates(
           item.meta.width,
@@ -202,13 +205,19 @@
         known++;
       }
     });
+    const engineTag = webCodecsProbeCache && webCodecsProbeCache.fastPath ? 'WebCodecs' : 'MediaRecorder';
     if (known === 0) {
-      out.textContent = 'Reading video metadata...';
+      out.textContent = `Engine: ${engineTag} · Reading video metadata...`;
     } else {
-      const approxBitrate = videos[0].meta
-        ? Math.round(computeTargetBitrates(videos[0].meta.width, videos[0].meta.height, videos[0].meta.duration, videos[0].file.size, opts).videoBps / 1000)
-        : 0;
-      out.textContent = `Est. output: ~${fmtBytes(totalEst)}${approxBitrate ? ` (${approxBitrate} kbps)` : ''}`;
+      const firstMetaVid = videos.find(v => v.meta && v.meta.duration > 0);
+      const firstRates = firstMetaVid
+        ? computeTargetBitrates(firstMetaVid.meta.width, firstMetaVid.meta.height, firstMetaVid.meta.duration, firstMetaVid.file.size, opts)
+        : null;
+      const approxBitrate = firstRates ? Math.round(firstRates.videoBps / 1000) : 0;
+      const savePct = totalOrig > 0 ? Math.round((1 - totalEst / totalOrig) * 100) : 0;
+      const saveStr = savePct > 0 ? ` (-${savePct}%)` : '';
+      const etaSec = firstMetaVid ? Math.max(1, Math.round(firstMetaVid.meta.duration)) : 0;
+      out.textContent = `${engineTag} · Est: ~${fmtBytes(totalEst)}${saveStr}${approxBitrate ? ` @ ${approxBitrate} kbps` : ''}${etaSec ? ` · ETA ~${fmtDuration(etaSec)}` : ''}`;
     }
   }
 
@@ -219,11 +228,17 @@
     v.preload = 'metadata';
     v.muted = true;
     v.playsInline = true;
+    let done = false;
+    let timer = null;
     const cleanup = () => {
+      if (done) return;
+      done = true;
+      if (timer) { clearTimeout(timer); timer = null; }
       v.removeAttribute('src');
       try { v.load(); } catch (_) {}
       URL.revokeObjectURL(url);
     };
+    timer = setTimeout(cleanup, 15000);
     v.addEventListener('loadedmetadata', () => {
       item.meta = {
         duration: Number.isFinite(v.duration) ? v.duration : 0,
@@ -238,6 +253,147 @@
       cleanup();
     }, { once: true });
     v.src = url;
+  }
+
+  /* =================== WEBCODECS CAPABILITY & FAST-PATH =================== */
+  async function detectWebCodecsCapability() {
+    if (webCodecsProbeCache) return webCodecsProbeCache;
+    const hasApis = typeof VideoDecoder === 'function' &&
+      typeof VideoEncoder === 'function' &&
+      typeof VideoFrame === 'function';
+    const hasMuxer = !!(window.WebMMuxer || window.Mp4Muxer);
+    let supportedCodec = null;
+    if (hasApis && typeof VideoEncoder.isConfigSupported === 'function') {
+      for (const codec of ['vp09.00.10.08', 'vp8', 'avc1.42001E']) {
+        try {
+          const res = await VideoEncoder.isConfigSupported({
+            codec,
+            width: 1280,
+            height: 720,
+            bitrate: 1500000,
+            framerate: 30
+          });
+          if (res && res.supported) {
+            supportedCodec = codec;
+            break;
+          }
+        } catch (_) {}
+      }
+    }
+    webCodecsProbeCache = {
+      hasApis,
+      hasMuxer,
+      supportedCodec,
+      fastPath: !!(hasApis && hasMuxer && supportedCodec)
+    };
+    return webCodecsProbeCache;
+  }
+
+  async function compressVideoWithWebCodecs(item, opts, signal, onProgress) {
+    const cap = await detectWebCodecsCapability();
+    if (!cap.fastPath || typeof MediaStreamTrackProcessor !== 'function') return null;
+
+    const fileUrl = URL.createObjectURL(item.file);
+    const video = document.createElement('video');
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.muted = true;
+    let track = null;
+    let reader = null;
+    let encoder = null;
+    let stream = null;
+
+    const cleanup = () => {
+      if (reader) { try { reader.cancel(); } catch (_) {} }
+      if (track) { try { track.stop(); } catch (_) {} }
+      if (stream) { stream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} }); }
+      if (encoder && encoder.state !== 'closed') { try { encoder.close(); } catch (_) {} }
+      try { video.pause(); } catch (_) {}
+      video.removeAttribute('src');
+      try { video.load(); } catch (_) {}
+      URL.revokeObjectURL(fileUrl);
+    };
+
+    try {
+      await new Promise((resolve, reject) => {
+        if (signal && signal.aborted) return reject(new DOMException('Cancelled', 'AbortError'));
+        const onAbort = () => reject(new DOMException('Cancelled', 'AbortError'));
+        if (signal) signal.addEventListener('abort', onAbort, { once: true });
+        video.addEventListener('loadeddata', () => {
+          if (signal) signal.removeEventListener('abort', onAbort);
+          resolve();
+        }, { once: true });
+        video.addEventListener('error', () => {
+          if (signal) signal.removeEventListener('abort', onAbort);
+          reject(new Error('WebCodecs probe decode failed'));
+        }, { once: true });
+        video.src = fileUrl;
+      });
+
+      const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+      const { videoBps, dims } = computeTargetBitrates(video.videoWidth, video.videoHeight, duration, item.file.size, opts);
+      const MuxerPkg = window.WebMMuxer || window.Mp4Muxer;
+      if (!MuxerPkg || !MuxerPkg.Muxer || !MuxerPkg.ArrayBufferTarget) return null;
+
+      const target = new MuxerPkg.ArrayBufferTarget();
+      const muxer = new MuxerPkg.Muxer({
+        target,
+        video: {
+          codec: cap.supportedCodec.startsWith('avc1') ? 'avc' : (cap.supportedCodec.startsWith('vp09') ? 'V_VP9' : 'V_VP8'),
+          width: dims.width,
+          height: dims.height
+        }
+      });
+
+      encoder = new VideoEncoder({
+        output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+        error: () => {}
+      });
+      encoder.configure({
+        codec: cap.supportedCodec,
+        width: dims.width,
+        height: dims.height,
+        bitrate: videoBps,
+        framerate: opts.fps
+      });
+
+      stream = video.captureStream ? video.captureStream(opts.fps) : null;
+      track = stream && stream.getVideoTracks()[0];
+      if (!track) return null;
+
+      const processor = new MediaStreamTrackProcessor({ track });
+      reader = processor.readable.getReader();
+      await video.play();
+      const startWall = performance.now();
+      let frameIdx = 0;
+      while (!video.ended) {
+        if (signal && signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+        const { value: frame, done } = await reader.read();
+        if (done || !frame) break;
+        try {
+          if (encoder.encodeQueueSize > 8) await encoder.flush();
+          encoder.encode(frame, { keyFrame: frameIdx % (opts.fps * 2) === 0 });
+          frameIdx++;
+          if (duration > 0 && frameIdx % 5 === 0) {
+            const elapsed = (performance.now() - startWall) / 1000;
+            const pct = Math.min(98, Math.round((video.currentTime / duration) * 100));
+            onProgress(pct, elapsed, Math.max(0, duration - video.currentTime), videoBps);
+          }
+        } finally {
+          frame.close();
+        }
+      }
+      await encoder.flush();
+      muxer.finalize();
+      const mime = window.Mp4Muxer && MuxerPkg === window.Mp4Muxer ? 'video/mp4' : 'video/webm';
+      const blob = new Blob([target.buffer], { type: mime });
+      return blob.size > 0 ? blob : null;
+    } catch (err) {
+      if (err && err.name === 'AbortError') throw err;
+      return null;
+    } finally {
+      cleanup();
+    }
   }
 
   /* =================== VIDEO RE-ENCODING ENGINE =================== */
@@ -260,6 +416,10 @@
   }
 
   async function compressVideoItem(item, opts, signal, onProgress) {
+    if (opts.mute) {
+      const fastBlob = await compressVideoWithWebCodecs(item, opts, signal, onProgress);
+      if (fastBlob) return fastBlob;
+    }
     if (typeof MediaRecorder === 'undefined') {
       throw new Error('MediaRecorder is not supported in this browser');
     }
@@ -309,7 +469,7 @@
         const onAbort = () => reject(new DOMException('Cancelled', 'AbortError'));
         if (signal) signal.addEventListener('abort', onAbort, { once: true });
 
-        video.addEventListener('loadedmetadata', () => {
+        video.addEventListener('loadeddata', () => {
           if (signal) signal.removeEventListener('abort', onAbort);
           resolve();
         }, { once: true });
@@ -412,7 +572,7 @@
 
         const finishEncoding = () => {
           ctx.drawImage(video, 0, 0, dims.width, dims.height);
-          onProgress(99, (performance.now() - startWall) / 1000, 0);
+          onProgress(99, (performance.now() - startWall) / 1000, 0, videoBps);
           if (recorder && recorder.state !== 'inactive') {
             try { recorder.requestData(); } catch (_) {}
             recorder.stop();
@@ -434,7 +594,7 @@
               ? Math.min(98, Math.max(0, Math.round((video.currentTime / duration) * 100)))
               : Math.min(95, Math.max(5, Math.round(elapsed * 8)));
             const remaining = hasFiniteDuration ? Math.max(0, duration - video.currentTime) : 0;
-            onProgress(pct, elapsed, remaining);
+            onProgress(pct, elapsed, remaining, videoBps);
             lastProgressUiMs = now;
           }
           if (useRvfc) {
@@ -624,7 +784,8 @@
         if (isVid) {
           const pct = Math.max(0, Math.min(100, Number(item.progress) || 0));
           const remTxt = item.remaining > 0 ? ` · ~${Math.ceil(item.remaining)}s left` : '';
-          statusHtml += `<span class="vid-progress-wrap"><span class="vid-progress-track"><span class="vid-progress-fill" data-vid-fill="${idx}" style="width:${pct}%"></span></span><span class="mono" data-vid-pct="${idx}" style="font-size:0.7rem;color:var(--compress);">${pct}%${remTxt}</span></span>`;
+          const bpsTxt = item.targetBps > 0 ? ` · ${Math.round(item.targetBps / 1000)}kbps` : '';
+          statusHtml += `<span class="vid-progress-wrap"><span class="vid-progress-track"><span class="vid-progress-fill" data-vid-fill="${idx}" style="width:${pct}%"></span></span><span class="mono" data-vid-pct="${idx}" style="font-size:0.7rem;color:var(--compress);">${pct}%${remTxt}${bpsTxt}</span></span>`;
         } else {
           statusHtml += `<span class="file-pill pill-img">Compressing...</span>`;
         }
@@ -703,13 +864,14 @@
     syncVideoBarVisibility();
   };
 
-  function updateRowVideoProgress(idx, pct, remaining) {
+  function updateRowVideoProgress(idx, pct, remaining, targetBps) {
     const fill = document.querySelector(`[data-vid-fill="${idx}"]`);
     const txt = document.querySelector(`[data-vid-pct="${idx}"]`);
     if (fill) fill.style.width = `${pct}%`;
     if (txt) {
       const remTxt = remaining > 0 ? ` · ~${Math.ceil(remaining)}s left` : '';
-      txt.textContent = `${pct}%${remTxt}`;
+      const bpsTxt = targetBps > 0 ? ` · ${Math.round(targetBps / 1000)}kbps` : '';
+      txt.textContent = `${pct}%${remTxt}${bpsTxt}`;
     }
   }
 
@@ -723,10 +885,10 @@
     try {
       const opts = getVideoSettings();
       const quality = opts.quality;
+      const batchItems = compressQueue.slice();
 
-      for (let i = 0; i < compressQueue.length; i++) {
-        const item = compressQueue[i];
-        if (!item) continue;
+      for (const item of batchItems) {
+        if (!item || !compressQueue.includes(item)) continue;
         const isVid = item.kind === 'video' || isVideoFile(item.file);
         item.status = 'working';
         item.progress = 0;
@@ -738,11 +900,13 @@
           if (isVid) {
             const ac = new AbortController();
             item._abortController = ac;
-            blob = await compressVideoItem(item, opts, ac.signal, (pct, elapsed, remaining) => {
+            blob = await compressVideoItem(item, opts, ac.signal, (pct, elapsed, remaining, targetBps) => {
               item.progress = pct;
               item.elapsed = elapsed;
               item.remaining = remaining;
-              updateRowVideoProgress(i, pct, remaining);
+              item.targetBps = targetBps || 0;
+              const liveIdx = compressQueue.indexOf(item);
+              if (liveIdx !== -1) updateRowVideoProgress(liveIdx, pct, remaining, targetBps);
             });
             item._abortController = null;
           } else if (item.file.name.toLowerCase().endsWith('.pdf')) {
@@ -850,6 +1014,7 @@
   }
 
   window.openKaakithamVideoCompress = openVideoCompressPicker;
+  detectWebCodecsCapability().then(() => updateVideoEstimate()).catch(() => {});
   ensureVideoControlsBar();
   syncVideoBarVisibility();
 })();

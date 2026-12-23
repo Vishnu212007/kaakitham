@@ -163,20 +163,56 @@
     };
   }
 
-  function mountFab() {
-    if (document.getElementById('kt-doctor-fab')) return;
-    const btn = document.createElement('button');
-    btn.id = 'kt-doctor-fab';
-    btn.type = 'button';
-    btn.textContent = 'Deck Doctor';
-    btn.title = 'Scan slides for glitches & extract brand palette from any image';
-    btn.style.cssText = 'position:fixed;left:12px;bottom:8px;z-index:9996;padding:6px 12px;border-radius:999px;border:1px solid #cbd5e1;background:rgba(255,255,255,0.96);color:#0f172a;font:600 11px/1.2 "Segoe UI",system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 12px rgba(15,23,42,0.14);';
-    btn.onclick = openPanel;
-    document.body.appendChild(btn);
+  function isPptModeActive() {
+    if (document.body && document.body.classList.contains('msppt-active')) return true;
+    if (document.getElementById('kkt-ppt-root')) return true;
+    if (window.KaakithamPptWorkspace && typeof window.KaakithamPptWorkspace.isActive === 'function' && window.KaakithamPptWorkspace.isActive()) return true;
+    return false;
   }
 
-  window.KaakithamDeckDoctor = { scanDeck, openPanel };
+  function syncFabVisibility() {
+    const active = isPptModeActive();
+    const btn = document.getElementById('kt-doctor-fab');
+    if (btn) {
+      btn.hidden = !active;
+      btn.style.display = active ? '' : 'none';
+    }
+    if (!active) {
+      const panel = document.getElementById('kt-doctor-panel');
+      if (panel) panel.remove();
+    }
+  }
 
+  function mountFab() {
+    let btn = document.getElementById('kt-doctor-fab');
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.id = 'kt-doctor-fab';
+      btn.type = 'button';
+      btn.textContent = 'Deck Doctor';
+      btn.title = 'Scan slides for glitches & extract brand palette from any image';
+      btn.style.cssText = 'position:fixed;left:12px;bottom:8px;z-index:9996;padding:6px 12px;border-radius:999px;border:1px solid #cbd5e1;background:rgba(255,255,255,0.96);color:#0f172a;font:600 11px/1.2 "Segoe UI",system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 12px rgba(15,23,42,0.14);';
+      btn.onclick = () => {
+        if (!isPptModeActive()) return;
+        openPanel();
+      };
+      document.body.appendChild(btn);
+    }
+    if (typeof MutationObserver === 'function' && !document.body.dataset.ktDoctorObs) {
+      document.body.dataset.ktDoctorObs = '1';
+      new MutationObserver(syncFabVisibility).observe(document.body, {
+        attributes: true,
+        attributeFilter: ['class'],
+        childList: true
+      });
+    }
+    syncFabVisibility();
+  }
+
+  window.KaakithamDeckDoctor = { scanDeck, openPanel, isPptModeActive, syncFabVisibility };
+
+  document.addEventListener('kaakitham:tabchange', () => { syncFabVisibility(); setTimeout(syncFabVisibility, 30); });
+  document.addEventListener('kaakitham:modechange', () => { syncFabVisibility(); setTimeout(syncFabVisibility, 30); });
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', mountFab);
   } else {

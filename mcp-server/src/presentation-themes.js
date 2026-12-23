@@ -1,6 +1,5 @@
-import dns from 'node:dns/promises';
-import net from 'node:net';
 import { imageSize } from 'image-size';
+import { fetchPinnedPublic } from './web-browser.js';
 
 export const PRESENTATION_THEMES = {
   'kaakitham-indigo': {
@@ -184,114 +183,14 @@ export function resolveFontForText(text, defaultFont = 'Aptos') {
   return { font, ...scripts };
 }
 
-function isPrivateIpv4(ip) {
-  const parts = ip.split('.').map((n) => Number.parseInt(n, 10));
-  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
-  const [a, b] = parts;
-  if (a === 0 || a === 10 || a === 127) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  if (a >= 224) return true;
-  return false;
-}
-
-function isPrivateIp(ip) {
-  const clean = String(ip || '').trim().toLowerCase();
-  if (!clean) return true;
-  if (clean.startsWith('::ffff:')) {
-    return isPrivateIpv4(clean.slice(7));
-  }
-  if (net.isIPv4(clean)) {
-    return isPrivateIpv4(clean);
-  }
-  if (net.isIPv6(clean)) {
-    if (clean === '::' || clean === '::1') return true;
-    const first = clean.split(':')[0] || '';
-    const val = Number.parseInt(first, 16);
-    // fc00::/7 (unique local) and fe80::/10 (link-local)
-    if ((val & 0xfe00) === 0xfc00) return true;
-    if ((val & 0xffc0) === 0xfe80) return true;
-    return false;
-  }
-  return true;
-}
-
-async function assertSafeRemoteUrl(rawUrl) {
-  let parsed;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    throw new Error('Invalid image URL.');
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error(`Unsupported image URL protocol: ${parsed.protocol}`);
-  }
-  const host = parsed.hostname.toLowerCase();
-  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) {
-    throw new Error(`Blocked local/private image host: ${host}`);
-  }
-  if (net.isIP(host)) {
-    if (isPrivateIp(host)) throw new Error(`Blocked private IP image host: ${host}`);
-    return parsed;
-  }
-  const records = await dns.lookup(host, { all: true });
-  if (!records.length || records.some((r) => isPrivateIp(r.address))) {
-    throw new Error(`Blocked private/unresolvable image host: ${host}`);
-  }
-  return parsed;
-}
-
 async function fetchRemoteImageBuffer(url) {
-  await assertSafeRemoteUrl(url);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), IMAGE_FETCH_TIMEOUT_MS);
-
-  try {
-    const res = await fetch(url, {
-      method: 'GET',
-      redirect: 'manual',
-      signal: controller.signal,
-      headers: { Accept: 'image/png,image/jpeg,image/webp,image/gif,*/*;q=0.5' }
-    });
-    if (res.status >= 300 && res.status < 400) {
-      throw new Error(`Image URL redirected (${res.status}), which is blocked for security.`);
-    }
-    if (!res.ok) {
-      throw new Error(`Image fetch failed with HTTP ${res.status}.`);
-    }
-    const contentLength = Number(res.headers.get('content-length') || '0');
-    if (contentLength > MAX_IMAGE_BYTES) {
-      throw new Error('Image exceeds the 5 MB size limit.');
-    }
-
-    const reader = res.body?.getReader();
-    if (!reader) {
-      const ab = await res.arrayBuffer();
-      if (ab.byteLength > MAX_IMAGE_BYTES) throw new Error('Image exceeds the 5 MB size limit.');
-      return { buffer: Buffer.from(ab), mime: (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase() };
-    }
-
-    const chunks = [];
-    let total = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > MAX_IMAGE_BYTES) {
-        await reader.cancel().catch(() => {});
-        throw new Error('Image exceeds the 5 MB size limit.');
-      }
-      chunks.push(Buffer.from(value));
-    }
-    return {
-      buffer: Buffer.concat(chunks),
-      mime: (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
-    };
-  } finally {
-    clearTimeout(timer);
-  }
+  const res = await fetchPinnedPublic(url, {
+    acceptHeader: 'image/png,image/jpeg,image/webp,image/gif,*/*;q=0.5',
+    timeoutMs: IMAGE_FETCH_TIMEOUT_MS,
+    maxBytes: MAX_IMAGE_BYTES,
+    allowRedirects: false
+  });
+  return { buffer: res.buffer, mime: res.contentType };
 }
 
 function extToMime(ext) {
@@ -321,9 +220,17 @@ export async function resolveSlideImage(image) {
         return { warning: 'Invalid or unsupported image data URL (expected png, jpeg, webp, or gif base64).' };
       }
       hintedMime = match[1].toLowerCase();
-      buffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+      const cleanedB64 = match[2].replace(/\s+/g, '');
+      if (Math.ceil((cleanedB64.length * 3) / 4) > MAX_IMAGE_BYTES + 64) {
+        return { warning: 'Slide image exceeds the 5 MB limit.' };
+      }
+      buffer = Buffer.from(cleanedB64, 'base64');
     } else if (typeof src.base64 === 'string' && src.base64.trim()) {
-      buffer = Buffer.from(src.base64.replace(/\s+/g, ''), 'base64');
+      const cleanedB64 = src.base64.replace(/\s+/g, '');
+      if (Math.ceil((cleanedB64.length * 3) / 4) > MAX_IMAGE_BYTES + 64) {
+        return { warning: 'Slide image exceeds the 5 MB limit.' };
+      }
+      buffer = Buffer.from(cleanedB64, 'base64');
     } else if (typeof src.url === 'string' && src.url.trim()) {
       const fetched = await fetchRemoteImageBuffer(src.url.trim());
       buffer = fetched.buffer;
@@ -341,7 +248,7 @@ export async function resolveSlideImage(image) {
 
     const meta = imageSize(buffer);
     const detectedMime = extToMime(meta?.type);
-    const mime = detectedMime || (ALLOWED_IMAGE_MIME.has(hintedMime) ? hintedMime : null);
+    const mime = detectedMime && ALLOWED_IMAGE_MIME.has(detectedMime) ? detectedMime : null;
     if (!mime || !meta?.width || !meta?.height) {
       return { warning: `Unsupported or unreadable image format (${meta?.type || hintedMime || 'unknown'}).` };
     }

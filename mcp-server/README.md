@@ -2,15 +2,16 @@
 
 > See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the end-to-end architecture guide (GitHub Pages PWA ↔ Render MCP ↔ AI clients), targeted revision workflows, and token-efficiency comparison.
 
-This optional service exposes nine remote MCP tools for AI clients to generate, inspect, edit, export Kaakitham documents and presentations, and browse/search public web pages:
+This optional service exposes ten remote MCP tools for AI clients to generate, inspect, edit, export Kaakitham documents and presentations, and browse/search public web pages:
 
-- `create_or_revise_word_document` creates a `.docx` from Markdown headings (`#`–`###`), paragraphs, bullet lists, callout blocks (`> [!NOTE]` / `> ...` / `:::callout`), Markdown pipe tables, and `---pagebreak---` dividers (with automatic Tamil & Hindi Unicode font support, plus optional `headerText`, `footerText`, `includePageNumbers`, `includeToc`, `pageSize`, `orientation`, and `stylePreset`), returning a download link (`DOWNLOAD_TTL_MINUTES`, default `60` minutes), a `documentId` for targeted revisions, and optional base64 payload. Revisions can replace the full Markdown body or apply targeted heading-section/block-index operations (`update`/`replace`, `insert`/`append`, `delete`/`remove`).
+- `create_or_revise_word_document` creates a `.docx` from Markdown headings (`#`–`###`), paragraphs, bullet lists, callout blocks (`> [!NOTE]` / `> ...` / `:::callout`), Markdown pipe tables, and `---pagebreak---` dividers (with automatic Tamil & Hindi Unicode font support, plus optional `headerText`, `footerText`, `includePageNumbers`, `includeToc`, `pageSize`, `orientation`, `margins`, `stylePreset`, `fontFamily`, `fontSizePt`, and `letterSpacingPt`), returning a download link (`DOWNLOAD_TTL_MINUTES`, default `60` minutes), a `documentId` for targeted revisions, and optional base64 payload. Revisions can replace the full Markdown body or apply targeted heading-section/block-index operations (`update`/`replace`, `insert`/`append`, `delete`/`remove`).
 - `read_word_document` reads a stored Word document by `documentId` into indexed structured blocks so an AI assistant can inspect its structure before making targeted `sectionOperations`.
 - `create_or_revise_powerpoint` creates or revises a `.pptx` supporting curated themes, optional `accentColor` (and custom `themeColors`), optional `footerText` and `showSlideNumbers`, dense-slide auto-fit text sizing, rich layouts (including `title-and-bullets`, `key-takeaway`, and `callout`), two-column content, images, native charts, tables, slide transitions, OOXML `<p:timing>` entrance animations (`fade-in`, `fly-in`, `zoom-in`, `wipe`, `bounce`, `stagger-bullets`), speaker notes, and Tamil/Hindi fonts, while storing a `deckId` for follow-up edits (`slideOperations` / `slideEdits` allow revising, inserting, or deleting individual slides without resending the full `slides` array).
 - `read_presentation` reads a stored deck by `deckId` or parses an uploaded `pptxBase64` into structured JSON slides so an AI assistant can inspect and revise individual slides.
-- `edit_presentation_slide` replaces (`replace`/`update`), inserts (`insert_after`/`insert_at`/`insert`), deletes (`delete`), or updates notes (`update_notes`) on one slide in a stored presentation (`deckId`), without resending the full deck (with optional `accentColor`).
+- `edit_presentation_slide` replaces (`replace`/`update`), inserts (`insert_after`/`insert_at`/`insert`), reorders (`reorder`), deletes (`delete`), or updates notes (`update_notes`) on one slide in a stored presentation (`deckId`), without resending the full deck (with optional `accentColor`, `slideTitle` / `presentationTitle`).
 - `regenerate_download_link` refreshes or extends the download link expiry for a `fileId`, `deckId`, or `documentId`.
 - `export_presentation_pdf` exports a stored presentation (`deckId`) or inline slides to a 16:9 PDF via `pdfkit`, preserving themes, layouts, footers, slide numbers, auto-fit sizing, tables, vector charts, images, and speaker notes.
+- `export_word_pdf` exports a stored Word document (`documentId`) or inline Markdown `content` to a PDF via `pdfkit`, honoring `title`, `stylePreset`, `pageSize`, `orientation`, `margins`, `fontSizePt`, `lineSpacing`, `headerText`, `footerText`, `includePageNumbers`, and `includeToc` (defaults match `create_or_revise_word_document`).
 - `browse_web_page` fetches and cleans a public `http:`/`https:` web page (with strict SSRF & redirect protection, `8s` timeout, and `2 MB` size cap), returning title, headings, markdown, plain text, links, and images.
 - `search_web_online` queries Wikipedia OpenSearch and DuckDuckGo Instant Answer APIs (`8s` timeout) and returns structured search results.
 
@@ -36,7 +37,7 @@ $env:DOWNLOAD_TTL_MINUTES = "60"
 npm start
 ```
 
-The Streamable HTTP endpoint is `http://localhost:8787/mcp`; the health check is `http://localhost:8787/health`. HTTP web proxy endpoints `GET/POST /api/browse` and `GET /api/search` (enforcing allowed hosts/origins, optional `MCP_ACCESS_TOKEN`, and rate limits) allow Kaakitham Studio's Online Browser to fetch and search web pages through the local MCP server. Test the document builders with `npm test`.
+The Streamable HTTP endpoint is `http://localhost:8787/mcp`; the health check is `http://localhost:8787/health`. HTTP web proxy endpoints `GET/POST /api/browse` and `GET /api/search` (enforcing allowed hosts/origins, optional `MCP_ACCESS_TOKEN`, and rate limits) allow Kaakitham Studio's Online Browser to fetch and search web pages through the local MCP server. `POST /api/qr-share` relays exact files between Kaakitham Studio browsers (trusted CORS origins, allowed MIME extensions, 20 MB cap, and rate limits). Test the document builders with `npm test`.
 
 ## Deploy
 
@@ -46,8 +47,9 @@ Deploy this folder as a container or Node.js service on a host that provides pub
 - `DOWNLOAD_TTL_MINUTES` to control default download link expiration (`1`–`10080`, default `60`). The legacy `FILE_TTL_HOURS` setting is used only when the new variable is unset.
 - `ALLOWED_HOSTS` to the exact public hostname if the host's forwarded `Host` header differs; comma-separated hostnames are supported.
 - Optionally, `MCP_ACCESS_TOKEN` to a long random bearer token. Clients that support static bearer authentication can send it as `Authorization: Bearer <token>`.
+- Optionally, `KAAKITHAM_REQUIRE_SHARE_TOKEN=1` to require the same bearer token on `POST /api/qr-share`. Off by default so the browser PWA QR file relay works anonymously; enable it when restricting uploads on a public deployment (browser PWA clients must then be served from a host that injects the token, or the relay must be gated at the hosting layer).
 
-The service does not implement OAuth. If a client requires OAuth, use a client configuration that permits no-auth for this document-generation service, or deploy behind an OAuth-capable gateway. Without `MCP_ACCESS_TOKEN`, anyone who can reach the endpoint can generate files.
+The service does not implement OAuth. If a client requires OAuth, use a client configuration that permits no-auth for this document-generation service, or deploy behind an OAuth-capable gateway. Without `MCP_ACCESS_TOKEN`, anyone who can reach the endpoint can generate files; without `KAAKITHAM_REQUIRE_SHARE_TOKEN`, anyone who can reach `/api/qr-share` can upload allowed file types up to the 20 MB limit.
 
 ## Connect an AI client
 

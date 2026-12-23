@@ -1205,24 +1205,52 @@
 
   async function detectHeaderFooterConfig(zip) {
     try {
-      const hf = { headerEnabled: false, headerText: '', headerAlign: 'right', footerEnabled: false, footerText: '', footerAlign: 'right', pageNumbers: false, pagePos: 'footer-right' };
+      const hf = {
+        headerEnabled: false,
+        headerText: '',
+        headerAlign: 'right',
+        footerEnabled: false,
+        footerText: '',
+        footerAlign: 'right',
+        pageNumEnabled: false,
+        pageNumAlign: 'right',
+        pageNumbers: false,
+        pagePos: 'footer-right'
+      };
       const names = Object.keys(zip.files);
       const headerPath = names.find(n => /^word\/header\d*\.xml$/i.test(n));
       const footerPath = names.find(n => /^word\/footer\d*\.xml$/i.test(n));
       const readPlain = async (p) => {
-        if (!p) return { text: '', hasPageField: false };
+        if (!p) return { text: '', hasPageField: false, align: '' };
         const xml = await zip.file(p).async('string');
         const doc = new DOMParser().parseFromString(xml, 'application/xml');
         const texts = Array.from(doc.getElementsByTagName('*')).filter(n => ln(n) === 't').map(n => (n.textContent || '').trim()).filter(Boolean);
         const instrs = Array.from(doc.getElementsByTagName('*')).filter(n => ln(n) === 'instrText' || ln(n) === 'fldSimple').map(n => `${n.textContent || ''} ${attr(n, 'instr')}`).join(' ');
-        return { text: texts.join(' ').trim(), hasPageField: /\bPAGE\b/i.test(instrs) };
+        const jc = Array.from(doc.getElementsByTagName('*')).find(n => ln(n) === 'jc');
+        const rawJc = jc ? String(attr(jc, 'val') || '').toLowerCase() : '';
+        const align = rawJc === 'left' || rawJc === 'center' || rawJc === 'right' ? rawJc : '';
+        return { text: texts.join(' ').trim(), hasPageField: /\bPAGE\b/i.test(instrs), align };
       };
       const hdr = await readPlain(headerPath);
       const ftr = await readPlain(footerPath);
-      if (hdr.text) { hf.headerEnabled = true; hf.headerText = hdr.text.slice(0, 120); }
-      if (ftr.hasPageField) { hf.pageNumbers = true; hf.pagePos = 'footer-right'; }
+      if (hdr.text) {
+        hf.headerEnabled = true;
+        hf.headerText = hdr.text.slice(0, 120);
+        if (hdr.align) hf.headerAlign = hdr.align;
+      }
+      if (ftr.hasPageField) {
+        const align = ftr.align || 'right';
+        hf.pageNumEnabled = true;
+        hf.pageNumAlign = align;
+        hf.pageNumbers = true;
+        hf.pagePos = `footer-${align}`;
+      }
       const ftrClean = ftr.text.replace(/^\d+$/, '').trim();
-      if (ftrClean) { hf.footerEnabled = true; hf.footerText = ftrClean.slice(0, 120); }
+      if (ftrClean) {
+        hf.footerEnabled = true;
+        hf.footerText = ftrClean.slice(0, 120);
+        if (ftr.align) hf.footerAlign = ftr.align;
+      }
       return hf;
     } catch (_) {
       return null;
@@ -1472,10 +1500,6 @@
       const dominantEntry = Object.entries(ctx.fontHits).sort((a, b) => b[1] - a[1])[0];
       if (dominantEntry && dominantEntry[0]) docBaseFont = dominantEntry[0];
       const baseFontCss = mapCssFont(docBaseFont);
-
-      if (typeof window.setKaakithamDocFont === 'function' && baseFontCss) {
-        window.setKaakithamDocFont(baseFontCss, false);
-      }
 
       const hfDetected = await detectHeaderFooterConfig(zip);
       if (hfDetected) {

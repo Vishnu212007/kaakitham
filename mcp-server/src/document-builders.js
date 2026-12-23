@@ -597,7 +597,12 @@ export async function buildWordDocumentDetailed({
           children: parseInlineMarkdownRuns(block.title, scripts, { bold: true, color: style.titleColor, size: 22, defaultFont: activeFont })
         }));
       }
-      const bodyLines = String(block.text ?? '').split('\n').filter(Boolean);
+      const rawBody = Array.isArray(block.lines)
+        ? block.lines.join('\n')
+        : Array.isArray(block.items)
+          ? block.items.join('\n')
+          : (block.text ?? block.body ?? block.content ?? '');
+      const bodyLines = String(rawBody).split('\n').filter(Boolean);
       if (bodyLines.length) {
         bodyLines.forEach((line, lIdx) => {
           cellParagraphs.push(new Paragraph({
@@ -1705,8 +1710,14 @@ function decodeXmlEntities(text) {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number.parseInt(dec, 10)))
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (full, dec) => {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
+    })
+    .replace(/&#x([0-9a-fA-F]+);/g, (full, hex) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
+    })
     .replace(/&amp;/g, '&');
 }
 
@@ -1744,24 +1755,65 @@ export async function parsePptxBuffer(buffer) {
     }
   }
 
-  const slideFiles = Object.keys(zip.files)
-    .map((name) => {
-      const m = name.match(/^ppt\/slides\/slide(\d+)\.xml$/);
-      return m ? { name, num: Number.parseInt(m[1], 10) } : null;
-    })
-    .filter(Boolean)
-    .sort((a, b) => a.num - b.num);
+  function resolveSlideOrderFromPresentation(zip) {
+    const presEntry = zip.file('ppt/presentation.xml');
+    const relsEntry = zip.file('ppt/_rels/presentation.xml.rels');
+    if (!presEntry || !relsEntry) return null;
+    return Promise.all([presEntry.async('string'), relsEntry.async('string')]).then(([presXml, relsXml]) => {
+      const relMap = new Map();
+      const relTagRe = /<Relationship\b([^>]*?)\/?>/g;
+      let rm;
+      while ((rm = relTagRe.exec(relsXml)) !== null) {
+        const attrs = rm[1];
+        const id = (attrs.match(/\bId="([^"]+)"/) || [])[1];
+        const target = (attrs.match(/\bTarget="([^"]+)"/) || [])[1];
+        const type = (attrs.match(/\bType="([^"]+)"/) || [])[1] || '';
+        const mode = (attrs.match(/\bTargetMode="([^"]+)"/) || [])[1] || '';
+        if (!id || !target || /^external$/i.test(mode)) continue;
+        if (type && !/\/slide$/i.test(type)) continue;
+        const clean = target.replace(/\\/g, '/').replace(/^\/+/, '');
+        const resolved = clean.startsWith('ppt/') ? clean : `ppt/${clean.replace(/^\.\//, '')}`;
+        relMap.set(id, resolved);
+      }
+
+      const ordered = [];
+      const sldIdRe = /<(?:[a-zA-Z_][\w-]*:)?sldId\b([^>]*?)\/?>/g;
+      let sm;
+      while ((sm = sldIdRe.exec(presXml)) !== null) {
+        const rid = (sm[1].match(/\b[a-zA-Z_][\w-]*:id="([^"]+)"/) || [])[1];
+        const target = rid ? relMap.get(rid) : '';
+        if (target && zip.file(target)) {
+          ordered.push({ name: target, num: ordered.length + 1 });
+        }
+      }
+      return ordered.length ? ordered : null;
+    });
+  }
+
+  let slideFiles = await resolveSlideOrderFromPresentation(zip);
+  if (!slideFiles) {
+    slideFiles = Object.keys(zip.files)
+      .map((name) => {
+        const m = name.match(/^ppt\/slides\/slide(\d+)\.xml$/);
+        return m ? { name, num: Number.parseInt(m[1], 10) } : null;
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.num - b.num);
+  }
 
   const slides = [];
   for (let i = 0; i < slideFiles.length; i++) {
     const sf = slideFiles[i];
     const slideXml = await zip.file(sf.name).async('string');
     const paragraphs = extractParagraphsFromXml(slideXml);
-    const slideTitle = paragraphs[0] || `Slide ${sf.num}`;
+    const slideTitle = paragraphs[0] || `Slide ${i + 1}`;
     const bullets = paragraphs.slice(1);
 
     let notes = '';
-    const relsPath = `ppt/slides/_rels/slide${sf.num}.xml.rels`;
+    const lastSlash = sf.name.lastIndexOf('/');
+    const slideDir = lastSlash >= 0 ? sf.name.slice(0, lastSlash) : '';
+    const slideFile = lastSlash >= 0 ? sf.name.slice(lastSlash + 1) : sf.name;
+    const relsPath = slideDir ? `${slideDir}/_rels/${slideFile}.rels` : `_rels/${slideFile}.rels`;
     const relsEntry = zip.file(relsPath);
     if (relsEntry) {
       const relsXml = await relsEntry.async('string');

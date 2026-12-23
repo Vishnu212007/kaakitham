@@ -42,7 +42,7 @@ When generating or revising files via MCP tools:
 
 ## 3. Rules When Modifying Studio Assets
 
-1. **PWA Cache Parity**: Every local `<script>` or `<link>` added to `index.html` MUST be listed in `sw.js` `CORE_ASSETS`, and `STATIC_CACHE`/`RUNTIME_CACHE` bumped (e.g., `v184` -> `v185`).
+1. **PWA Cache Parity**: Every local `<script>` or `<link>` added to `index.html` MUST be listed in `sw.js` `CORE_ASSETS`, and `STATIC_CACHE`/`RUNTIME_CACHE` bumped (e.g., `v185` -> `v186`).
 2. **Input Autohook Isolation**: Never attach global `HTMLInputElement.prototype.click` overrides; workspace autohooks (`kaakitham-docx-autohook.js`, `kaakitham-pptx-autohook.js`) must stay scoped to `#openWordInput`, `#openPptInput`, and `#anyFileInput`.
 3. **XSS Hygiene**: Parse untrusted HTML fragments with `new DOMParser().parseFromString(raw, 'text/html')` (never `div.innerHTML = raw` prior to stripping scripts/`on*`/`srcdoc`/`javascript:`), and escape dynamic strings in DOM templates.
 4. **Verification Gate**:

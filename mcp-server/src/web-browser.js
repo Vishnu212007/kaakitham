@@ -1,4 +1,6 @@
 import dns from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 
 const REQUEST_TIMEOUT_MS = 8000;
@@ -19,29 +21,81 @@ function isPrivateIpv4(ip) {
   return false;
 }
 
-function isPrivateIp(ip) {
+function expandIpv6Words(ip) {
+  let clean = String(ip || '').trim().toLowerCase().split('%')[0];
+  if (!clean) return null;
+  if (clean.includes('.')) {
+    const lastColon = clean.lastIndexOf(':');
+    if (lastColon === -1) return null;
+    const v4Part = clean.slice(lastColon + 1);
+    if (!net.isIPv4(v4Part)) return null;
+    const octets = v4Part.split('.').map(Number);
+    const hi = ((octets[0] << 8) | octets[1]).toString(16);
+    const lo = ((octets[2] << 8) | octets[3]).toString(16);
+    clean = `${clean.slice(0, lastColon)}:${hi}:${lo}`;
+  }
+  const halves = clean.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':').filter(Boolean) : [];
+  const right = halves[1] ? halves[1].split(':').filter(Boolean) : [];
+  const missing = halves.length === 2 ? 8 - (left.length + right.length) : 0;
+  if (missing < 0 || (halves.length === 1 && left.length !== 8)) return null;
+  const full = [...left, ...Array(missing).fill('0'), ...right];
+  if (full.length !== 8) return null;
+  return full.map((part) => Number.parseInt(part, 16));
+}
+
+export function isPrivateIp(ip) {
   const clean = String(ip || '').trim().toLowerCase();
   if (!clean) return true;
-  if (clean.startsWith('::ffff:')) {
-    return isPrivateIpv4(clean.slice(7));
-  }
   if (net.isIPv4(clean)) {
     return isPrivateIpv4(clean);
   }
   if (net.isIPv6(clean)) {
-    if (clean === '::' || clean === '::1') return true;
-    const first = clean.split(':')[0] || '';
-    const val = Number.parseInt(first, 16);
-    if (!Number.isFinite(val)) return true;
-    // fc00::/7 (unique local) and fe80::/10 (link-local)
-    if ((val & 0xfe00) === 0xfc00) return true;
-    if ((val & 0xffc0) === 0xfe80) return true;
+    const words = expandIpv6Words(clean);
+    if (!words) return true;
+    const isAllZeroPrefix = words[0] === 0 && words[1] === 0 && words[2] === 0 && words[3] === 0 && words[4] === 0;
+    // :: (unspecified), ::1 (loopback), ::/96 IPv4-compatible, ::ffff:0:0/96 IPv4-mapped
+    if (isAllZeroPrefix && (words[5] === 0 || words[5] === 0xffff)) {
+      if (words[5] === 0 && words[6] === 0 && (words[7] === 0 || words[7] === 1)) return true;
+      const v4 = `${words[6] >> 8}.${words[6] & 0xff}.${words[7] >> 8}.${words[7] & 0xff}`;
+      return isPrivateIpv4(v4);
+    }
+    // fc00::/7 (unique local), fe80::/10 (link-local), ff00::/8 (multicast)
+    if ((words[0] & 0xfe00) === 0xfc00) return true;
+    if ((words[0] & 0xffc0) === 0xfe80) return true;
+    if ((words[0] & 0xff00) === 0xff00) return true;
+    // 2002::/16 (6to4 embedding IPv4)
+    if (words[0] === 0x2002) {
+      const v4 = `${words[1] >> 8}.${words[1] & 0xff}.${words[2] >> 8}.${words[2] & 0xff}`;
+      return isPrivateIpv4(v4);
+    }
+    // 64:ff9b::/96 and 64:ff9b:1::/48 (NAT64)
+    if (words[0] === 0x0064 && words[1] === 0xff9b) {
+      const v4 = `${words[6] >> 8}.${words[6] & 0xff}.${words[7] >> 8}.${words[7] & 0xff}`;
+      return isPrivateIpv4(v4);
+    }
+    // 2001:0000::/32 (Teredo) and 2001:db8::/32 (documentation)
+    if (words[0] === 0x2001 && (words[1] === 0x0000 || words[1] === 0x0db8)) return true;
     return false;
   }
   return true;
 }
 
-export async function assertSafePublicUrl(rawUrl) {
+export function createPinnedLookup(address, family) {
+  const resolvedFamily = family || (net.isIPv6(address) ? 6 : 4);
+  return (_hostname, options, cb) => {
+    if (typeof options === 'function') {
+      return options(null, address, resolvedFamily);
+    }
+    if (options && options.all) {
+      return cb(null, [{ address, family: resolvedFamily }]);
+    }
+    return cb(null, address, resolvedFamily);
+  };
+}
+
+export async function resolveSafePublicTarget(rawUrl, lookupImpl = dns.lookup) {
   let parsed;
   try {
     parsed = new URL(String(rawUrl ?? '').trim());
@@ -52,116 +106,207 @@ export async function assertSafePublicUrl(rawUrl) {
     throw new Error(`Unsupported URL protocol: ${parsed.protocol}`);
   }
   const host = parsed.hostname.toLowerCase();
+  const bareHost = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
   if (
-    !host ||
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    host.endsWith('.local') ||
-    host.endsWith('.internal')
+    !bareHost ||
+    bareHost === 'localhost' ||
+    bareHost.endsWith('.localhost') ||
+    bareHost.endsWith('.local') ||
+    bareHost.endsWith('.internal')
   ) {
-    throw new Error(`Blocked local or private host: ${host || 'unknown'}`);
+    throw new Error(`Blocked local or private host: ${bareHost || 'unknown'}`);
   }
 
-  if (net.isIP(host)) {
-    if (isPrivateIp(host)) {
-      throw new Error(`Blocked private or reserved IP address: ${host}`);
+  const ipVersion = net.isIP(bareHost);
+  if (ipVersion) {
+    if (isPrivateIp(bareHost)) {
+      throw new Error(`Blocked private or reserved IP address: ${bareHost}`);
     }
-    return parsed;
+    return { url: parsed, bareHost, address: bareHost, family: ipVersion };
   }
 
   let records;
   try {
-    records = await dns.lookup(host, { all: true });
+    records = await lookupImpl(bareHost, { all: true });
   } catch {
-    throw new Error(`Unable to resolve host: ${host}`);
+    throw new Error(`Unable to resolve host: ${bareHost}`);
   }
   if (!Array.isArray(records) || records.length === 0 || records.some((r) => isPrivateIp(r.address))) {
-    throw new Error(`Blocked private or unresolvable host: ${host}`);
+    throw new Error(`Blocked private or unresolvable host: ${bareHost}`);
   }
-  return parsed;
+  const primary = records[0];
+  const family = primary.family || (net.isIPv6(primary.address) ? 6 : 4);
+  return { url: parsed, bareHost, address: primary.address, family };
 }
 
-async function readResponseWithLimit(res, maxBytes) {
-  const contentLength = Number(res.headers.get('content-length') || '0');
-  if (contentLength > maxBytes) {
-    throw new Error(`Response exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB size limit.`);
-  }
-
-  const reader = res.body?.getReader();
-  if (!reader) {
-    const ab = await res.arrayBuffer();
-    if (ab.byteLength > maxBytes) {
-      throw new Error(`Response exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB size limit.`);
-    }
-    return Buffer.from(ab);
-  }
-
-  const chunks = [];
-  let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => {});
-      throw new Error(`Response exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB size limit.`);
-    }
-    chunks.push(Buffer.from(value));
-  }
-  return Buffer.concat(chunks);
+export async function assertSafePublicUrl(rawUrl) {
+  const target = await resolveSafePublicTarget(rawUrl);
+  return target.url;
 }
 
-async function fetchSafePublic(rawUrl, acceptHeader) {
+function executePinnedHttpRequest(target, { acceptHeader, maxBytes, signal }) {
+  return new Promise((resolve, reject) => {
+    const isHttps = target.url.protocol === 'https:';
+    const transport = isHttps ? https : http;
+    const port = target.url.port ? Number(target.url.port) : (isHttps ? 443 : 80);
+    const isIpLiteral = net.isIP(target.bareHost) !== 0;
+
+    let settled = false;
+    const finishOk = (val) => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', onAbort);
+      resolve(val);
+    };
+    const finishErr = (err) => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', onAbort);
+      reject(err);
+    };
+
+    const req = transport.request({
+      protocol: target.url.protocol,
+      hostname: target.bareHost,
+      port,
+      path: `${target.url.pathname}${target.url.search}`,
+      method: 'GET',
+      lookup: createPinnedLookup(target.address, target.family),
+      ...(isHttps && !isIpLiteral ? { servername: target.bareHost } : {}),
+      headers: {
+        'User-Agent': USER_AGENT,
+        Accept: acceptHeader
+      }
+    }, (res) => {
+      const statusCode = res.statusCode ?? 0;
+      const rawContentType = Array.isArray(res.headers['content-type'])
+        ? res.headers['content-type'][0]
+        : (res.headers['content-type'] || 'application/octet-stream');
+      const contentType = String(rawContentType).split(';')[0].trim().toLowerCase();
+
+      if (statusCode >= 300 && statusCode < 400) {
+        const rawLoc = res.headers.location;
+        const location = Array.isArray(rawLoc) ? rawLoc[0] : rawLoc;
+        res.resume();
+        finishOk({ statusCode, location: location || null, contentType, buffer: Buffer.alloc(0) });
+        return;
+      }
+
+      if (statusCode < 200 || statusCode >= 400) {
+        res.resume();
+        finishOk({ statusCode, location: null, contentType, buffer: Buffer.alloc(0) });
+        return;
+      }
+
+      const contentLength = Number(res.headers['content-length'] || '0');
+      if (contentLength > maxBytes) {
+        res.destroy();
+        req.destroy();
+        finishErr(new Error(`Response exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB size limit.`));
+        return;
+      }
+
+      const chunks = [];
+      let total = 0;
+      res.on('data', (chunk) => {
+        total += chunk.length;
+        if (total > maxBytes) {
+          res.destroy();
+          req.destroy();
+          finishErr(new Error(`Response exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB size limit.`));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      res.on('end', () => {
+        finishOk({ statusCode, location: null, contentType, buffer: Buffer.concat(chunks) });
+      });
+      res.on('error', finishErr);
+    });
+
+    const onAbort = () => {
+      const abortErr = new Error('AbortError');
+      abortErr.name = 'AbortError';
+      req.destroy(abortErr);
+      finishErr(abortErr);
+    };
+
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
+    signal?.addEventListener('abort', onAbort, { once: true });
+    req.on('error', finishErr);
+    req.end();
+  });
+}
+
+export async function fetchPinnedPublic(rawUrl, {
+  acceptHeader = 'text/html,application/xhtml+xml,text/plain,application/json;q=0.9,*/*;q=0.5',
+  timeoutMs = REQUEST_TIMEOUT_MS,
+  maxBytes = MAX_RESPONSE_BYTES,
+  maxRedirects = MAX_REDIRECTS,
+  allowRedirects = true,
+  lookupImpl = dns.lookup
+} = {}) {
   let currentUrl = String(rawUrl ?? '').trim();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    for (let hops = 0; hops <= MAX_REDIRECTS; hops++) {
-      await assertSafePublicUrl(currentUrl);
-      const res = await fetch(currentUrl, {
-        method: 'GET',
-        redirect: 'manual',
-        signal: controller.signal,
-        headers: {
-          'User-Agent': USER_AGENT,
-          Accept: acceptHeader
-        }
+    const hopsLimit = allowRedirects ? maxRedirects : 0;
+    for (let hops = 0; hops <= hopsLimit; hops++) {
+      const target = await resolveSafePublicTarget(currentUrl, lookupImpl);
+      const res = await executePinnedHttpRequest(target, {
+        acceptHeader,
+        maxBytes,
+        signal: controller.signal
       });
 
-      if (res.status >= 300 && res.status < 400) {
-        const location = res.headers.get('location');
-        if (!location) {
-          throw new Error(`Redirect (${res.status}) missing Location header.`);
+      if (res.statusCode >= 300 && res.statusCode < 400) {
+        if (!allowRedirects) {
+          throw new Error(`URL redirected (${res.statusCode}), which is blocked for security.`);
         }
-        if (hops === MAX_REDIRECTS) {
-          throw new Error(`Too many redirects (>${MAX_REDIRECTS}).`);
+        if (!res.location) {
+          throw new Error(`Redirect (${res.statusCode}) missing Location header.`);
         }
-        currentUrl = new URL(location, currentUrl).toString();
+        if (hops === hopsLimit) {
+          throw new Error(`Too many redirects (>${maxRedirects}).`);
+        }
+        currentUrl = new URL(res.location, currentUrl).toString();
         continue;
       }
 
-      if (!res.ok) {
-        throw new Error(`Remote server returned HTTP ${res.status}.`);
+      if (res.statusCode < 200 || res.statusCode >= 400) {
+        throw new Error(`Remote server returned HTTP ${res.statusCode}.`);
       }
 
-      const buffer = await readResponseWithLimit(res, MAX_RESPONSE_BYTES);
-      const contentType = (res.headers.get('content-type') || 'application/octet-stream').split(';')[0].trim().toLowerCase();
       return {
         finalUrl: currentUrl,
-        contentType,
-        buffer
+        resolvedAddress: target.address,
+        contentType: res.contentType,
+        buffer: res.buffer
       };
     }
     throw new Error('Too many redirects.');
   } catch (err) {
     if (err?.name === 'AbortError') {
-      throw new Error('Request timed out after 8s.');
+      throw new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s.`);
     }
     throw err;
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function fetchSafePublic(rawUrl, acceptHeader) {
+  return fetchPinnedPublic(rawUrl, {
+    acceptHeader,
+    timeoutMs: REQUEST_TIMEOUT_MS,
+    maxBytes: MAX_RESPONSE_BYTES,
+    maxRedirects: MAX_REDIRECTS,
+    allowRedirects: true
+  });
 }
 
 function decodeHtmlEntities(str) {

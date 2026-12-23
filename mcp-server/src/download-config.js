@@ -21,11 +21,20 @@ export function getDefaultDownloadTtlMinutes(env = process.env) {
 }
 
 export function resolveDownloadTtl({ ttlMinutes, ttlHours, defaultTtlMinutes }) {
-  let effectiveMinutes = defaultTtlMinutes;
+  const safeDefault = Number.isFinite(defaultTtlMinutes) ? clampMinutes(defaultTtlMinutes) : 60;
+  let effectiveMinutes = safeDefault;
   if (ttlMinutes !== undefined) {
-    effectiveMinutes = clampMinutes(ttlMinutes);
+    const parsedMinutes = typeof ttlMinutes === 'number' ? ttlMinutes : Number(ttlMinutes);
+    if (!Number.isFinite(parsedMinutes)) {
+      throw new Error('ttlMinutes must be a finite number.');
+    }
+    effectiveMinutes = clampMinutes(parsedMinutes);
   } else if (ttlHours !== undefined) {
-    const boundedHours = Math.min(MAX_TTL_HOURS, Math.max(MIN_TTL_HOURS, ttlHours));
+    const parsedHours = typeof ttlHours === 'number' ? ttlHours : Number(ttlHours);
+    if (!Number.isFinite(parsedHours)) {
+      throw new Error('ttlHours must be a finite number.');
+    }
+    const boundedHours = Math.min(MAX_TTL_HOURS, Math.max(MIN_TTL_HOURS, parsedHours));
     effectiveMinutes = clampMinutes(Math.round(boundedHours * 60));
   }
 

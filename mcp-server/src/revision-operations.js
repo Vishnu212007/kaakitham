@@ -114,10 +114,13 @@ function mergePartialSlide(existing, patch) {
     'takeaway',
     'callout',
     'calloutText',
+    'calloutLabel',
     'statement',
     'highlight',
     'summary',
     'layout',
+    'leftTitle',
+    'rightTitle',
     'leftContent',
     'rightContent',
     'leftColumn',
@@ -142,6 +145,16 @@ function mergePartialSlide(existing, patch) {
   } else if (patch.bullets !== undefined && patch.content === undefined) {
     merged.bullets = patch.bullets.map((b) => String(b).trim()).filter(Boolean);
     merged.content = merged.bullets.map((b) => `- ${b}`).join('\n');
+  }
+  if (patch.leftContent !== undefined && patch.leftColumn === undefined) {
+    merged.leftColumn = Array.isArray(patch.leftContent)
+      ? patch.leftContent.map((item) => String(item ?? '').trim()).filter(Boolean)
+      : parseSlideContent(patch.leftContent);
+  }
+  if (patch.rightContent !== undefined && patch.rightColumn === undefined) {
+    merged.rightColumn = Array.isArray(patch.rightContent)
+      ? patch.rightContent.map((item) => String(item ?? '').trim()).filter(Boolean)
+      : parseSlideContent(patch.rightContent);
   }
   return merged;
 }

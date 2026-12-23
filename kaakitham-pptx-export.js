@@ -757,14 +757,17 @@
         const fill = normalizedColor(box.fill, 'EEF2FF');
         const line = normalizedColor(box.border, '4F46E5');
         const isDivider = box.shapeType === 'divider';
-        slide.addShape(shapeType, {
+        const shapeOpts = {
           x,
           y,
           w,
           h: isDivider ? 0 : h,
-          fill: { color: fill, transparency: isDivider ? 100 : 0 },
-          line: { color: line, width: isDivider ? 2 : 1.2, transparency: isDivider ? 0 : 0 }
-        });
+          line: { color: line, width: isDivider ? 2 : 1.2, transparency: 0 }
+        };
+        if (!isDivider) {
+          shapeOpts.fill = { color: fill, transparency: 0 };
+        }
+        slide.addShape(shapeType, shapeOpts);
       }
       const text = boxHtmlText(box.html);
       const isDivider = box.shapeType === 'divider';
@@ -1337,6 +1340,7 @@
         while (rowStart < rows.length) {
           const slideRows = [];
           let estH = 0;
+          let dataRowCount = 0;
 
           if (rowStart > 0 && headerRow) {
             slideRows.push(headerRow);
@@ -1350,16 +1354,17 @@
               ...r.map(c => Math.ceil((c.text || '').length / Math.max(8, Math.floor((colW[0] * 72) / (11.5 * 0.55)))))
             );
             const rH = Math.max(0.34, maxLines * 0.22 + 0.12);
-            if (slideRows.length > (rowStart > 0 && headerRow ? 1 : 0) && curY + estH + rH > maxY) {
+            if (dataRowCount > 0 && curY + estH + rH > maxY) {
               break;
             }
-            if (slideRows.length === 0 && curY > START_Y && curY + rH > maxY) {
+            if (dataRowCount === 0 && curY > START_Y && curY + estH + rH > maxY) {
               activeSlide = createSlide();
               curY = START_Y;
               continue;
             }
             slideRows.push(r);
             estH += rH;
+            dataRowCount++;
             rowStart++;
           }
 

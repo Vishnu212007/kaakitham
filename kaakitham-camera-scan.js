@@ -20,6 +20,7 @@
 
   let modal = null;
   let stream = null;
+  let cameraSessionId = 0;
   let torchOn = false;
   let facingMode = 'environment';
   let sourceImage = null;
@@ -74,6 +75,7 @@
 
   /* =================== STREAM LIFECYCLE =================== */
   function stopCameraStream() {
+    cameraSessionId++;
     torchOn = false;
     if (stream) {
       stream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
@@ -82,7 +84,7 @@
     const vid = $('ktCamVideo');
     if (vid) vid.srcObject = null;
     const tb = $('ktCamTorchBtn');
-    if (tb) tb.hidden = true;
+    if (tb) { tb.hidden = true; tb.textContent = 'Flash'; }
   }
 
   async function startCameraStream() {
@@ -100,18 +102,29 @@
     $('ktCamOutputActions').style.display = 'none';
 
     stopCameraStream();
+    const mySession = cameraSessionId;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       if (status) status.textContent = 'Live camera unavailable here. Click "Take / Choose Photo" to scan an image.';
       return;
     }
     if (status) status.textContent = 'Starting camera...';
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
+      const nextStream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: facingMode }, width: { ideal: 1920 }, height: { ideal: 1080 } },
         audio: false
       });
+      // Abort if modal was closed or user switched to photo import while awaiting permission
+      if (mySession !== cameraSessionId || !modal || !modal.classList.contains('open')) {
+        nextStream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
+        return;
+      }
+      stream = nextStream;
       vid.srcObject = stream;
       await vid.play().catch(() => {});
+      if (mySession !== cameraSessionId || !modal || !modal.classList.contains('open')) {
+        stopCameraStream();
+        return;
+      }
       updateGuideAspect();
       const track = stream.getVideoTracks()[0];
       const tb = $('ktCamTorchBtn');
@@ -123,7 +136,9 @@
       }
       if (status) status.textContent = 'Point camera at document — tap Shutter to capture & auto-detect corners.';
     } catch (_) {
-      if (status) status.textContent = 'Camera blocked or unavailable. Use "Take / Choose Photo" instead.';
+      if (mySession === cameraSessionId && status) {
+        status.textContent = 'Camera blocked or unavailable. Use "Take / Choose Photo" instead.';
+      }
     }
   }
 
@@ -289,25 +304,32 @@
   function warpQuadToCanvas(rotC, normQuad, outW, outH) {
     const srcW = rotC.width;
     const srcH = rotC.height;
+    const safeOutW = Math.max(2, Math.round(outW));
+    const safeOutH = Math.max(2, Math.round(outH));
+    const out = document.createElement('canvas');
+    out.width = safeOutW;
+    out.height = safeOutH;
+    const outCtx = out.getContext('2d');
+    if (srcW < 2 || srcH < 2) {
+      outCtx.drawImage(rotC, 0, 0, safeOutW, safeOutH);
+      return out;
+    }
     const srcPts = normQuad.map(p => ({ x: p.x * srcW, y: p.y * srcH }));
     const dstPts = [
       { x: 0, y: 0 },
-      { x: outW - 1, y: 0 },
-      { x: outW - 1, y: outH - 1 },
-      { x: 0, y: outH - 1 }
+      { x: safeOutW - 1, y: 0 },
+      { x: safeOutW - 1, y: safeOutH - 1 },
+      { x: 0, y: safeOutH - 1 }
     ];
     const H = computeHomography(dstPts, srcPts);
     const srcData = rotC.getContext('2d').getImageData(0, 0, srcW, srcH).data;
-    const out = document.createElement('canvas');
-    out.width = outW;
-    out.height = outH;
-    const outCtx = out.getContext('2d');
-    const dstImg = outCtx.createImageData(outW, outH);
+    const dstImg = outCtx.createImageData(safeOutW, safeOutH);
     const dstData = dstImg.data;
 
-    for (let y = 0; y < outH; y++) {
-      for (let x = 0; x < outW; x++) {
-        const denom = H[6] * x + H[7] * y + H[8] || 1e-9;
+    for (let y = 0; y < safeOutH; y++) {
+      for (let x = 0; x < safeOutW; x++) {
+        const rawDenom = H[6] * x + H[7] * y + H[8];
+        const denom = Math.abs(rawDenom) < 1e-9 ? (rawDenom < 0 ? -1e-9 : 1e-9) : rawDenom;
         const sx = (H[0] * x + H[1] * y + H[2]) / denom;
         const sy = (H[3] * x + H[4] * y + H[5]) / denom;
         const ix = Math.max(0, Math.min(srcW - 2, Math.floor(sx)));
@@ -318,7 +340,7 @@
         const p10 = p00 + 4;
         const p01 = p00 + srcW * 4;
         const p11 = p01 + 4;
-        const di = (y * outW + x) * 4;
+        const di = (y * safeOutW + x) * 4;
         const w00 = (1 - fx) * (1 - fy);
         const w10 = fx * (1 - fy);
         const w01 = (1 - fx) * fy;
@@ -418,8 +440,14 @@
       const preset = SIZE_PRESETS[$('ktCamSizePreset').value] || SIZE_PRESETS.a4_portrait;
       const filterMode = $('ktCamFilter') ? $('ktCamFilter').value : 'magic_color';
       const contrast = $('ktCamContrast') ? Number($('ktCamContrast').value) || 1.25 : 1.25;
-      const prevW = preset.ratio && preset.ratio > 1 ? 520 : 370;
-      const prevH = preset.ratio ? Math.round(prevW / preset.ratio) : 480;
+      let ratio = preset.ratio;
+      if (!ratio) {
+        const topW = Math.hypot((quad[1].x - quad[0].x) * rotC.width, (quad[1].y - quad[0].y) * rotC.height);
+        const leftH = Math.hypot((quad[3].x - quad[0].x) * rotC.width, (quad[3].y - quad[0].y) * rotC.height);
+        ratio = Math.max(0.25, Math.min(4, topW / Math.max(1, leftH)));
+      }
+      const prevW = ratio > 1 ? 520 : 370;
+      const prevH = Math.max(120, Math.round(prevW / ratio));
       const warped = warpQuadToCanvas(rotC, quad, prevW, prevH);
       applyDocumentFilter(warped, filterMode, contrast);
       canvas.width = warped.width;
@@ -818,6 +846,10 @@
 
     $('ktCamClose').addEventListener('click', closeModal);
     modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && modal && modal.classList.contains('open')) closeModal();
+    });
+    window.addEventListener('pagehide', stopCameraStream);
 
     $('ktCamSizePreset').addEventListener('change', () => {
       updateGuideAspect();
@@ -866,8 +898,10 @@
       reader.onload = () => {
         const img = new Image();
         img.onload = () => enterCropStage(img);
+        img.onerror = () => notify('Could not decode selected image file');
         img.src = reader.result;
       };
+      reader.onerror = () => notify('Could not read selected image file');
       reader.readAsDataURL(file);
     });
 
@@ -926,7 +960,7 @@
     const prevPalette = window.buildPaletteCommands;
     window.buildPaletteCommands = function () {
       prevPalette.apply(this, arguments);
-      if (!paletteItems.some(i => i && i.label.includes('Camera Document Scanner'))) {
+      if (Array.isArray(paletteItems) && !paletteItems.some(i => i && i.label.includes('Scan Document with Camera'))) {
         paletteItems.push({
           label: 'Scan Document with Camera (Adobe Scan Style)',
           kbd: '',

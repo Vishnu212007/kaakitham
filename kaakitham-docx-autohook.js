@@ -30,12 +30,18 @@
     if (ev && ev.__kktDocxWsHandled) return;
     if (ev) ev.__kktDocxWsHandled = true;
 
-    if (!global.KaakithamWordWorkspace || typeof JSZip === "undefined") return;
-    const buf = await docxFile.arrayBuffer();
-    // Slight delay lets Kaakitham finish switching tabs before we mount cleanly inside center pane
-    setTimeout(() => {
-      global.KaakithamWordWorkspace.openDocxInWorkspace(buf, docxFile.name);
-    }, 120);
+    if (!global.KaakithamWordWorkspace || typeof global.KaakithamWordWorkspace.openDocxInWorkspace !== "function" || typeof JSZip === "undefined") return;
+    try {
+      const buf = await docxFile.arrayBuffer();
+      // Slight delay lets Kaakitham finish switching tabs before we mount cleanly inside center pane
+      setTimeout(() => {
+        if (global.KaakithamWordWorkspace && typeof global.KaakithamWordWorkspace.openDocxInWorkspace === "function") {
+          global.KaakithamWordWorkspace.openDocxInWorkspace(buf, docxFile.name);
+        }
+      }, 120);
+    } catch (err) {
+      console.warn("[Kaakitham DOCX Autohook] Could not read file:", err);
+    }
   }
 
   const OPEN_INPUT_IDS = new Set(["openWordInput", "anyFileInput"]);

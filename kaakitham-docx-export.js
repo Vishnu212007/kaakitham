@@ -14,11 +14,11 @@
     'executive-memo': { font: 'Segoe UI', h1Color: '0F766E', h2Color: '0F766E', justifyParagraphs: false }
   };
 
-  function getActiveWordStylePreset() {
+  function getActiveWordStylePreset(page) {
     let key = '';
     try {
-      key = (typeof document !== 'undefined' && document.body && document.body.getAttribute('data-word-style-preset'))
-        || localStorage.getItem('kaakitham_word_style_preset_v1')
+      key = (page && page.pageSetup && page.pageSetup.stylePreset)
+        || (typeof document !== 'undefined' && document.body && document.body.getAttribute('data-word-style-preset'))
         || 'clean-report';
     } catch (_) {
       key = 'clean-report';
@@ -26,8 +26,8 @@
     const base = WORD_STYLE_PRESET_MAP[key] || WORD_STYLE_PRESET_MAP['clean-report'];
     let docFont = '';
     try {
-      docFont = (typeof document !== 'undefined' && document.body && document.body.getAttribute('data-word-doc-font'))
-        || localStorage.getItem('kaakitham_word_doc_font_v1')
+      docFont = (page && page.pageSetup && (page.pageSetup.fontFamily || page.pageSetup.baseFontCss))
+        || (typeof document !== 'undefined' && document.body && document.body.getAttribute('data-word-doc-font'))
         || '';
     } catch (_) {
       docFont = '';
@@ -36,6 +36,28 @@
       ? docFont.split(',')[0].replace(/["']/g, '').trim()
       : '';
     return cleanDocFont ? Object.assign({}, base, { font: cleanDocFont }) : base;
+  }
+
+  function extractElementFont(el) {
+    if (!el || el.nodeType !== 1) return null;
+    if (el.style && el.style.fontFamily) {
+      const clean = el.style.fontFamily.replace(/["']/g, '').split(',')[0].trim();
+      if (clean) return clean;
+    }
+    if (el.tagName && el.tagName.toUpperCase() === 'FONT' && el.getAttribute('face')) {
+      const face = el.getAttribute('face').replace(/["']/g, '').split(',')[0].trim();
+      if (face) return face;
+    }
+    return null;
+  }
+
+  function extractElementFontSizePt(el) {
+    if (!el || el.nodeType !== 1 || !el.style || !el.style.fontSize) return null;
+    const match = String(el.style.fontSize).match(/^([\d.]+)\s*(pt|px)$/i);
+    if (!match) return null;
+    const val = Number(match[1]);
+    if (!Number.isFinite(val) || val <= 0) return null;
+    return match[2].toLowerCase() === 'px' ? val * 0.75 : val;
   }
 
   let docxLoadPromise = null;
@@ -496,15 +518,19 @@
   }
 
   function dataUrlToUint8Array(dataUrl) {
-    const parts = String(dataUrl || '').split(',');
-    if (parts.length < 2) return null;
-    const isBase64 = /;base64/i.test(parts[0]);
-    const raw = isBase64 ? atob(parts[1]) : decodeURIComponent(parts.slice(1).join(','));
-    const bytes = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i++) {
-      bytes[i] = raw.charCodeAt(i);
+    try {
+      const parts = String(dataUrl || '').split(',');
+      if (parts.length < 2) return null;
+      const isBase64 = /;base64/i.test(parts[0]);
+      const raw = isBase64 ? atob(parts[1]) : decodeURIComponent(parts.slice(1).join(','));
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) {
+        bytes[i] = raw.charCodeAt(i);
+      }
+      return bytes;
+    } catch (_) {
+      return null;
     }
-    return bytes;
   }
 
   function loadImageForDocx(src) {
@@ -554,7 +580,11 @@
 
       img.onload = () => {
         clearTimeout(timer);
-        finishFromImage(img, null);
+        try {
+          finishFromImage(img, null);
+        } catch (_) {
+          resolve(null);
+        }
       };
       img.onerror = () => {
         clearTimeout(timer);
@@ -564,10 +594,11 @@
     });
   }
 
-  async function buildParagraphChildren(specs, docx, defaults) {
+  async function buildParagraphChildren(specs, docx, defaults, page) {
     const { TextRun, ExternalHyperlink, ImageRun, UnderlineType, ShadingType } = docx;
     const def = defaults || {};
     const children = [];
+    const styleMeta = getActiveWordStylePreset(page);
 
     for (let i = 0; i < specs.length; i++) {
       const sp = specs[i];
@@ -591,7 +622,6 @@
         continue;
       }
 
-      const styleMeta = getActiveWordStylePreset();
       const runOpts = {
         text: sp.text,
         font: sp.font || def.font || styleMeta.font || DEFAULT_FONT,
@@ -639,9 +669,14 @@
     return children;
   }
 
-  function extractListSpecs(listEl, ordered, level, numberingRef) {
+  function extractListSpecs(listEl, ordered, level, numberingRef, baseState) {
     const items = [];
     const safeLevel = Math.min(4, level || 0);
+    const listBase = Object.assign({}, baseState || {});
+    const listFont = extractElementFont(listEl);
+    if (listFont) listBase.font = listFont;
+    const listSize = extractElementFontSizePt(listEl);
+    if (listSize) listBase.fontSizePt = listSize;
 
     Array.from(listEl.children).forEach(child => {
       if (!child.tagName || child.tagName.toUpperCase() !== 'LI') return;
@@ -655,7 +690,7 @@
         }
       });
 
-      const specs = extractInlineSpecs(clone, {}, false);
+      const specs = extractInlineSpecs(clone, listBase, false);
       if (specs.length > 0) {
         items.push({
           specs,
@@ -666,7 +701,7 @@
       }
 
       nested.forEach(nl => {
-        items.push(...extractListSpecs(nl.el, nl.ordered, safeLevel + 1, numberingRef));
+        items.push(...extractListSpecs(nl.el, nl.ordered, safeLevel + 1, numberingRef, listBase));
       });
     });
 
@@ -817,7 +852,7 @@
     return specs.slice(0, idx).concat(replacement, specs.slice(idx + 1));
   }
 
-  async function convertHtmlToDocxNodes(html, docx, numberingConfigs) {
+  async function convertHtmlToDocxNodes(html, docx, numberingConfigs, page) {
     const {
       Paragraph,
       TextRun,
@@ -834,6 +869,7 @@
 
     const tmp = document.createElement('div');
     tmp.innerHTML = cleanHtml(html || '');
+    const styleMeta = getActiveWordStylePreset(page);
 
     const outNodes = [];
     let inlineBuffer = [];
@@ -865,24 +901,34 @@
       return ref;
     };
 
-    async function flushInlineBuffer() {
+    function inheritedToInlineState(inherited) {
+      const state = {};
+      if (inherited && inherited.font) state.font = inherited.font;
+      if (inherited && inherited.sizePt) state.fontSizePt = inherited.sizePt;
+      if (inherited && inherited.color) state.color = inherited.color;
+      return state;
+    }
+
+    async function flushInlineBuffer(inherited) {
       if (!inlineBuffer.length) return;
       const wrapper = document.createElement('div');
       inlineBuffer.forEach(n => wrapper.appendChild(n.cloneNode(true)));
       inlineBuffer = [];
 
-      const specs = extractInlineSpecs(wrapper, {}, false);
+      const specs = extractInlineSpecs(wrapper, inheritedToInlineState(inherited), false);
       if (!specs.length) return;
-      const children = await buildParagraphChildren(specs, docx, { size: 22, color: '0F172A' });
+      const children = await buildParagraphChildren(specs, docx, { size: 22, color: '0F172A' }, page);
       if (children.length) {
         outNodes.push(new Paragraph({
           children,
+          alignment: (inherited && inherited.align) || (styleMeta.justifyParagraphs ? AlignmentType.JUSTIFIED : undefined),
           spacing: { after: 120, line: 276 }
         }));
       }
     }
 
-    async function processContainer(container) {
+    async function processContainer(container, inherited) {
+      const inh = inherited || {};
       const nodes = Array.from(container.childNodes);
       for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i];
@@ -901,17 +947,17 @@
           continue;
         }
 
-        await flushInlineBuffer();
+        await flushInlineBuffer(inh);
 
         if (tag === 'IMG') {
           const src = node.getAttribute('src');
           const imgPayload = await loadImageForDocx(src);
           if (imgPayload) {
-            const children = await buildParagraphChildren([{ imageSrc: src }], docx);
+            const children = await buildParagraphChildren([{ imageSrc: src }], docx, {}, page);
             if (children.length) {
               outNodes.push(new Paragraph({
                 children,
-                alignment: mapAlignment(node, docx),
+                alignment: mapAlignment(node, docx) || inh.align,
                 spacing: { before: 80, after: 140 }
               }));
             }
@@ -938,18 +984,18 @@
               ? HeadingLevel.HEADING_2
               : HeadingLevel.HEADING_3;
           const fontSize = lvl === 1 ? 36 : lvl === 2 ? 28 : 24;
-          const styleMeta = getActiveWordStylePreset();
           const headingColor = lvl === 1 ? styleMeta.h1Color : (lvl === 2 ? styleMeta.h2Color : '334155');
-          const specs = extractInlineSpecs(node, { bold: true }, false);
+          const hBase = Object.assign({ bold: true }, inheritedToInlineState(inh));
+          const specs = extractInlineSpecs(node, hBase, false);
           const children = await buildParagraphChildren(specs, docx, {
             bold: true,
             size: fontSize,
             color: headingColor
-          });
+          }, page);
           if (children.length) {
             outNodes.push(new Paragraph({
               heading: headingEnum,
-              alignment: mapAlignment(node, docx),
+              alignment: mapAlignment(node, docx) || inh.align,
               children,
               spacing: extractParagraphSpacing(node, { before: lvl === 1 ? 160 : 140, after: 100 })
             }));
@@ -962,16 +1008,17 @@
             !!node.querySelector('li input[type="checkbox"]');
           const isOrdered = tag === 'OL' && !isChecklist;
           const ref = isChecklist ? null : (isOrdered ? createDecimalNumbering() : 'kaakitham-bullets');
-          const listItems = extractListSpecs(node, isOrdered, 0, ref);
+          const listItems = extractListSpecs(node, isOrdered, 0, ref, inheritedToInlineState(inh));
           for (let k = 0; k < listItems.length; k++) {
             const li = listItems[k];
             const children = await buildParagraphChildren(li.specs, docx, {
               size: 22,
               color: '0F172A'
-            });
+            }, page);
             if (children.length) {
               const pOpts = {
                 children,
+                alignment: mapAlignment(node, docx) || inh.align,
                 spacing: { after: 80, line: 276 }
               };
               if (isChecklist) {
@@ -1001,7 +1048,7 @@
             for (const item of items) {
               const number = (item.querySelector('.kt-footnote-num') || {}).textContent || '';
               const textNode = item.querySelector('.kt-footnote-text') || item;
-              const specs = extractInlineSpecs(textNode, {}, false);
+              const specs = extractInlineSpecs(textNode, inheritedToInlineState(inh), false);
               const footnoteRuns = [
                 new TextRun({
                   text: `${number.trim() || '1.'} `,
@@ -1009,7 +1056,7 @@
                   superScript: true,
                   size: 16
                 }),
-                ...await buildParagraphChildren(specs, docx, { size: 18, color: '334155' })
+                ...await buildParagraphChildren(specs, docx, { size: 18, color: '334155' }, page)
               ];
               outNodes.push(new Paragraph({
                 children: footnoteRuns,
@@ -1042,7 +1089,7 @@
                 size: 21,
                 bold: !!spec.isHeader,
                 color: '0F172A'
-              });
+              }, page);
             return new TableCell({
               children: [
                 new Paragraph({
@@ -1107,16 +1154,17 @@
         }
 
         if (tag === 'BLOCKQUOTE') {
-          const specs = extractInlineSpecs(node, { italics: true }, false);
+          const bqBase = Object.assign({ italics: true }, inheritedToInlineState(inh));
+          const specs = extractInlineSpecs(node, bqBase, false);
           const children = await buildParagraphChildren(specs, docx, {
             italics: true,
             size: 22,
             color: '334155'
-          });
+          }, page);
           if (children.length) {
             outNodes.push(new Paragraph({
               children,
-              alignment: mapAlignment(node, docx),
+              alignment: mapAlignment(node, docx) || inh.align,
               indent: { left: 480 },
               border: {
                 left: { style: BorderStyle.SINGLE, size: 18, color: '4F46E5', space: 10 }
@@ -1151,11 +1199,11 @@
             node.style && (node.style.borderLeftColor || node.style.borderColor),
             '4F46E5'
           );
-          const innerNodes = await convertHtmlToDocxNodes(node.innerHTML || '', docx, numberingConfigs);
+          const innerNodes = await convertHtmlToDocxNodes(node.innerHTML || '', docx, numberingConfigs, page);
           const cellChildren = innerNodes.filter(n => n instanceof Paragraph);
           if (!cellChildren.length) {
-            const cSpecs = extractInlineSpecs(node, {}, false);
-            const cRuns = await buildParagraphChildren(cSpecs, docx, { size: 22, color: '0F172A' });
+            const cSpecs = extractInlineSpecs(node, inheritedToInlineState(inh), false);
+            const cRuns = await buildParagraphChildren(cSpecs, docx, { size: 22, color: '0F172A' }, page);
             if (cRuns.length) cellChildren.push(new Paragraph({ children: cRuns }));
           }
           if (cellChildren.length) {
@@ -1187,33 +1235,38 @@
         }
 
         if ((tag === 'DIV' || tag === 'SECTION' || tag === 'ARTICLE') && hasBlockChild(node)) {
-          await processContainer(node);
+          const nextInherited = {
+            align: mapAlignment(node, docx) || inh.align,
+            font: extractElementFont(node) || inh.font,
+            sizePt: extractElementFontSizePt(node) || inh.sizePt,
+            color: toHex6(node.style && node.style.color, null) || inh.color
+          };
+          await processContainer(node, nextInherited);
           continue;
         }
 
         /* Paragraph or leaf DIV */
-        let specs = extractInlineSpecs(node, {}, false);
+        let specs = extractInlineSpecs(node, inheritedToInlineState(inh), false);
         if (node.classList && node.classList.contains('kt-dropcap') && !node.querySelector('.kt-dropcap')) {
           specs = applyDropCapToSpecs(specs);
         }
-        const styleMeta = getActiveWordStylePreset();
         const children = await buildParagraphChildren(specs, docx, {
           size: 22,
           color: '0F172A'
-        });
+        }, page);
         if (children.length) {
           outNodes.push(new Paragraph({
             children,
-            alignment: mapAlignment(node, docx) || (styleMeta.justifyParagraphs ? AlignmentType.JUSTIFIED : undefined),
+            alignment: mapAlignment(node, docx) || inh.align || (styleMeta.justifyParagraphs ? AlignmentType.JUSTIFIED : undefined),
             spacing: extractParagraphSpacing(node, { after: 120, line: 276 })
           }));
         }
       }
 
-      await flushInlineBuffer();
+      await flushInlineBuffer(inh);
     }
 
-    await processContainer(tmp);
+    await processContainer(tmp, {});
     return outNodes;
   }
 
@@ -1405,7 +1458,7 @@
       const page = currentPages[i] || {};
       const sectionChildren = [];
 
-      const pageNodes = await convertHtmlToDocxNodes(page.html || '', docx, numberingConfigs);
+      const pageNodes = await convertHtmlToDocxNodes(page.html || '', docx, numberingConfigs, page);
       sectionChildren.push(...pageNodes);
 
       /* Include floating text boxes if present */
@@ -1416,7 +1469,7 @@
           boxDiv.innerHTML = cleanHtml(box && box.html ? box.html : '');
           const specs = extractInlineSpecs(boxDiv, {}, false);
           if (!specs.length) continue;
-          const children = await buildParagraphChildren(specs, docx, { size: 21, color: '0F172A' });
+          const children = await buildParagraphChildren(specs, docx, { size: 21, color: '0F172A' }, page);
           if (children.length) {
             const borderDef = { style: BorderStyle.DASHED, size: 6, color: '4F46E5', space: 6 };
             sectionChildren.push(new Paragraph({
@@ -1431,7 +1484,7 @@
 
       /* Include freehand drawing overlay if present */
       if (page.drawing && /^data:image\//i.test(page.drawing)) {
-        const drawChildren = await buildParagraphChildren([{ imageSrc: page.drawing }], docx);
+        const drawChildren = await buildParagraphChildren([{ imageSrc: page.drawing }], docx, {}, page);
         if (drawChildren.length) {
           sectionChildren.push(new Paragraph({
             children: drawChildren,

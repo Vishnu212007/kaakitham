@@ -12,11 +12,14 @@
   const QRCODE_LOCAL = './vendor-qrcode.min.js';
   const QRCODE_CDN = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';
   const FILE_EXT_RE = /\.(docx?|pdf|pptx?|zip|png|jpe?g|webp|txt|md|json|ktdoc)(?:$|[?#])/i;
+  const DOWNLOAD_PATH_RE = /\/download\/[A-Za-z0-9_~%-]+$/i;
+  const IS_DOWNLOAD_SEGMENT_RE = /\/download\//i;
   const DEFAULT_SHARE_RELAY = (typeof window.KAAKITHAM_SHARE_ORIGIN === 'string' && window.KAAKITHAM_SHARE_ORIGIN)
     ? window.KAAKITHAM_SHARE_ORIGIN.replace(/\/+$/, '')
     : 'https://kaakitham.onrender.com';
   const shareUploadCache = new Map();
   let qrRenderSeq = 0;
+  let lastRemoteFileError = '';
 
   let modal = null;
   let stream = null;
@@ -288,11 +291,46 @@
   }
 
   async function openRemoteFileUrl(urlObj) {
-    if (!urlObj || typeof handleSingleOpen !== 'function') return false;
+    lastRemoteFileError = '';
+    if (!urlObj) return false;
+    const isDownloadRelay = IS_DOWNLOAD_SEGMENT_RE.test(urlObj.pathname || '');
+    if (typeof handleSingleOpen !== 'function') {
+      lastRemoteFileError = 'File opener is not ready yet.';
+      notify(lastRemoteFileError);
+      return false;
+    }
     notify(`Fetching ${urlObj.pathname.split('/').pop() || 'document'}...`);
+    let res;
     try {
-      const res = await fetch(urlObj.href);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      res = await fetch(urlObj.href);
+    } catch (_) {
+      if (isDownloadRelay) {
+        lastRemoteFileError = 'Could not reach the temporary download server. Check your connection and try again.';
+        if ($('ktQrStatus')) $('ktQrStatus').textContent = lastRemoteFileError;
+        notify(lastRemoteFileError);
+        return false;
+      }
+      if (typeof window.openKaakithamWebBrowser === 'function') {
+        window.openKaakithamWebBrowser(urlObj.href);
+        notify('Opened file link in Online Browser (remote host blocked direct CORS read)');
+        return true;
+      }
+      window.open(urlObj.href, '_blank', 'noopener');
+      return true;
+    }
+
+    if (!res.ok) {
+      if (res.status === 404 || res.status === 410 || isDownloadRelay) {
+        lastRemoteFileError = `This temporary QR download link has expired or is no longer available (HTTP ${res.status}).`;
+      } else {
+        lastRemoteFileError = `Unable to open file: server returned HTTP ${res.status}.`;
+      }
+      if ($('ktQrStatus')) $('ktQrStatus').textContent = lastRemoteFileError;
+      notify(lastRemoteFileError);
+      return false;
+    }
+
+    try {
       const cdName = filenameFromContentDisposition(res.headers.get('content-disposition'));
       const blob = await res.blob();
       const urlName = decodeURIComponent((urlObj.pathname.split('/').pop() || '').trim());
@@ -350,13 +388,10 @@
       await handleSingleOpen(file);
       return true;
     } catch (err) {
-      if (typeof window.openKaakithamWebBrowser === 'function') {
-        window.openKaakithamWebBrowser(urlObj.href);
-        notify('Opened file link in Online Browser (remote host blocked direct CORS read)');
-        return true;
-      }
-      window.open(urlObj.href, '_blank', 'noopener');
-      return true;
+      lastRemoteFileError = `Unable to open downloaded file: ${err && err.message ? err.message : 'Unsupported or corrupted file.'}`;
+      if ($('ktQrStatus')) $('ktQrStatus').textContent = lastRemoteFileError;
+      notify(lastRemoteFileError);
+      return false;
     }
   }
 
@@ -381,6 +416,7 @@
   }
 
   async function dispatchQrPayload(rawText) {
+    lastRemoteFileError = '';
     const trimmed = String(rawText || '').trim();
     if (!trimmed) return false;
 
@@ -432,18 +468,23 @@
           return true;
         }
       }
-      // Linked downloadable document file (?file=... or direct .docx/.pdf/.pptx/.zip URL)
-      const isSelfAppUrl = (u) => u && u.origin === location.origin && !FILE_EXT_RE.test(u.pathname) && /^\/?(kaakitham\/)?(index\.html|scan\.html)?$/i.test(u.pathname);
+      // Linked downloadable document file (?file=... or direct .docx/.pdf/.pptx/.zip or /download/<id> URL)
+      const isSelfAppUrl = (u) => u && u.origin === location.origin && !FILE_EXT_RE.test(u.pathname) && !DOWNLOAD_PATH_RE.test(u.pathname) && /^\/?(kaakitham\/)?(index\.html|scan\.html)?$/i.test(u.pathname);
+      const isRemoteFileOrDownload = (u) => !!(u && (FILE_EXT_RE.test(u.pathname) || DOWNLOAD_PATH_RE.test(u.pathname) || IS_DOWNLOAD_SEGMENT_RE.test(u.pathname)));
       const linkedFile = p.get('file') ? safeHttpUrl(p.get('file')) : null;
       if (linkedFile && !isSelfAppUrl(linkedFile)) return await openRemoteFileUrl(linkedFile);
-      if (FILE_EXT_RE.test(urlObj.pathname)) return await openRemoteFileUrl(urlObj);
+      if (FILE_EXT_RE.test(urlObj.pathname) || DOWNLOAD_PATH_RE.test(urlObj.pathname)) return await openRemoteFileUrl(urlObj);
 
-      // Kaakitham / Smart-Scan parameter route (?action= / ?t= / ?w= / ?m= / ?open=)
+      // Kaakitham / Smart-Scan parameter route (?action= / ?t= / ?w= / ?m= / ?open= / ?url=)
       const modeRaw = (p.get('action') || p.get('t') || p.get('type') || '').toLowerCase();
       const normalizedMode = modeRaw === 'pptx' ? 'ppt' : (modeRaw === 'docx' ? 'word' : modeRaw);
       const openParam = p.get('open') ? safeHttpUrl(p.get('open')) : null;
-      if (openParam && FILE_EXT_RE.test(openParam.pathname)) {
+      if (openParam && isRemoteFileOrDownload(openParam)) {
         return await openRemoteFileUrl(openParam);
+      }
+      const urlParam = p.get('url') ? safeHttpUrl(p.get('url')) : null;
+      if (urlParam && isRemoteFileOrDownload(urlParam)) {
+        return await openRemoteFileUrl(urlParam);
       }
       if (normalizedMode === 'compress' || normalizedMode === 'combine' || normalizedMode === 'zip') {
         if (typeof openStudioTool === 'function') {
@@ -531,6 +572,14 @@
       return;
     }
 
+    if (lastRemoteFileError) {
+      const box = $('ktQrResultBox');
+      const st = $('ktQrStatus');
+      if (box) box.classList.remove('open');
+      if (st) st.textContent = lastRemoteFileError;
+      return;
+    }
+
     // Not an auto-launch Kaakitham doc: let user pick Word / PPT / PDF / Link directly!
     const box = $('ktQrResultBox');
     const valEl = $('ktQrResultText');
@@ -541,8 +590,23 @@
     if (linkBtn) {
       const u = safeHttpUrl(lastScannedValue);
       linkBtn.hidden = !u;
-      linkBtn.onclick = () => {
+      linkBtn.onclick = async () => {
         if (!u) return;
+        const sp = u.searchParams;
+        const fileParam = sp.get('file') ? safeHttpUrl(sp.get('file')) : null;
+        const openParam = sp.get('open') ? safeHttpUrl(sp.get('open')) : null;
+        const urlParam = sp.get('url') ? safeHttpUrl(sp.get('url')) : null;
+        const isDownloadOrFile =
+          IS_DOWNLOAD_SEGMENT_RE.test(u.pathname) ||
+          FILE_EXT_RE.test(u.pathname) ||
+          Boolean(fileParam) ||
+          Boolean(openParam && (IS_DOWNLOAD_SEGMENT_RE.test(openParam.pathname) || FILE_EXT_RE.test(openParam.pathname))) ||
+          Boolean(urlParam && (IS_DOWNLOAD_SEGMENT_RE.test(urlParam.pathname) || FILE_EXT_RE.test(urlParam.pathname)));
+        if (isDownloadOrFile) {
+          const ok = await dispatchQrPayload(u.href);
+          if (ok) closeQrModal();
+          return;
+        }
         closeQrModal();
         if (typeof window.openKaakithamWebBrowser === 'function') window.openKaakithamWebBrowser(u.href);
         else window.open(u.href, '_blank', 'noopener');
@@ -826,7 +890,9 @@
 
   function insertQrIntoCurrentPage() {
     const qrCanvas = $('ktQrGenCanvas');
-    if (!qrCanvas) return;
+    if (!qrCanvas || qrCanvas.dataset.qrReady !== '1') {
+      return notify('QR code is not ready yet — wait a moment and try again');
+    }
     if (!Array.isArray(pages) || pages.length === 0) {
       if (typeof createNewDocument === 'function') createNewDocument('word');
     }
@@ -949,6 +1015,9 @@
 
     $('ktQrCloseBtn').addEventListener('click', closeQrModal);
     modal.addEventListener('click', e => { if (e.target === modal) closeQrModal(); });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && modal && modal.classList.contains('open')) closeQrModal();
+    });
     $('ktQrTabScan').addEventListener('click', () => setQrTab('scan'));
     $('ktQrTabGen').addEventListener('click', () => setQrTab('gen'));
 
@@ -979,6 +1048,10 @@
           } catch (_) {
             $('ktQrStatus').textContent = 'Could not decode QR image.';
           }
+        };
+        img.onerror = () => {
+          $('ktQrStatus').textContent = 'Could not load selected image.';
+          notify('Could not load selected image');
         };
         img.src = reader.result;
       };
@@ -1090,7 +1163,7 @@
         openQrModal(qrTab);
         return;
       }
-      if (p.has('kt') || p.has('docId') || p.has('file') || p.has('t') || p.has('w') || p.has('m')) {
+      if (p.has('kt') || p.has('docId') || p.has('file') || p.has('open') || p.has('url') || p.has('action') || p.has('type') || p.has('t') || p.has('w') || p.has('m')) {
         dispatchQrPayload(window.location.href);
       }
     } catch (_) {}

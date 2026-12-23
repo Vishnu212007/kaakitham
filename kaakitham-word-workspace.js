@@ -116,6 +116,12 @@
     btnFit: null,
     btn100: null,
     btnZen: null,
+    fontSelect: null,
+    fontSizeSelect: null,
+    btnAlignL: null,
+    btnAlignC: null,
+    btnAlignR: null,
+    btnJustify: null,
     host: null,
     docked: false,
     hiddenNodes: [],
@@ -277,13 +283,21 @@
     return `${px.toFixed(2)}px ${style} ${col}`;
   }
 
+  function primaryFontName(fam) {
+    return String(fam || "").split(",")[0].replace(/['"]/g, "").trim();
+  }
+
   function fontStack(fam) {
-    if (!fam) return '"Times New Roman", Times, serif';
-    const low = fam.toLowerCase();
-    if (low.includes("calibri") || low.includes("aptos") || low.includes("segoe") || low.includes("arial") || low.includes("inter")) {
-      return `"${fam}", "Calibri", "Segoe UI", Arial, sans-serif`;
+    const clean = primaryFontName(fam);
+    if (!clean || clean.toLowerCase() === "auto") return '"Times New Roman", Times, serif';
+    const low = clean.toLowerCase();
+    if (low.includes("courier") || low.includes("mono") || low.includes("consolas")) {
+      return `"${clean}", "Courier New", monospace`;
     }
-    return `"${fam}", "Times New Roman", Times, serif`;
+    if (low.includes("calibri") || low.includes("aptos") || low.includes("segoe") || low.includes("arial") || low.includes("inter") || low.includes("verdana") || low.includes("tahoma") || low.includes("trebuchet") || low.includes("jakarta")) {
+      return low === "calibri" ? '"Calibri", "Segoe UI", Arial, sans-serif' : `"${clean}", "Calibri", "Segoe UI", Arial, sans-serif`;
+    }
+    return low === "times new roman" ? '"Times New Roman", Times, serif' : `"${clean}", "Times New Roman", Times, serif`;
   }
 
   function measureTextPt(text, rPr) {
@@ -993,7 +1007,7 @@
       const cls = runClasses(baseRPr);
       segItems.push({
         kind: "html",
-        html: `<span${cls ? ` class="${cls}"` : ""} style="${runStyleCss(baseRPr)}">${esc(marker)}</span>`,
+        html: `<span data-kkt-marker="1"${cls ? ` class="${cls}"` : ""} style="${runStyleCss(baseRPr)}">${esc(marker)}</span>`,
         wPt: measureTextPt(marker, baseRPr)
       });
       hasContent = true;
@@ -1127,7 +1141,11 @@
 
     state.paraMap.set(pid, {
       pid, pEl, partPath: ctx.partPath, xmlDoc: ctx.xmlDoc,
-      origText: rawTextAll, hasSpecial: hasSpecial || segIdx > 1
+      origText: rawTextAll,
+      origAlign: (pPr.align || "left").toLowerCase(),
+      origFont: primaryFontName(baseRPr.fontFamily || ""),
+      origHtml: undefined,
+      hasSpecial: hasSpecial || segIdx > 1
     });
 
     return blocks;
@@ -1666,56 +1684,259 @@
     return true;
   }
 
+  function snapshotDomParas(rootNode) {
+    if (!rootNode || rootNode.nodeType !== 1) return;
+    const list = [];
+    if (rootNode.matches(".kkt-docx-p[data-kkt-pid]")) list.push(rootNode);
+    rootNode.querySelectorAll(".kkt-docx-p[data-kkt-pid]").forEach((n) => list.push(n));
+    for (const domP of list) {
+      const pEntry = state.paraMap.get(domP.dataset.kktPid);
+      if (pEntry && pEntry.origHtml === undefined) {
+        pEntry.origHtml = domP.innerHTML;
+        pEntry.origAlign = (domP.style.textAlign || pEntry.origAlign || "left").toLowerCase();
+      }
+    }
+  }
+
+  function getSubRangeInParagraph(r, p) {
+    if (!r || !p || !r.intersectsNode(p)) return null;
+    try {
+      const pRange = document.createRange();
+      pRange.selectNodeContents(p);
+      const sub = document.createRange();
+      if (r.compareBoundaryPoints(Range.START_TO_START, pRange) <= 0) {
+        sub.setStart(pRange.startContainer, pRange.startOffset);
+      } else {
+        sub.setStart(r.startContainer, r.startOffset);
+      }
+      if (r.compareBoundaryPoints(Range.END_TO_END, pRange) >= 0) {
+        sub.setEnd(pRange.endContainer, pRange.endOffset);
+      } else {
+        sub.setEnd(r.endContainer, r.endOffset);
+      }
+      if (sub.collapsed) return null;
+      return sub;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function findCollapsedTargetParagraph(r) {
+    if (!r) return null;
+    const node = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement;
+    const direct = node?.closest(".kkt-docx-p");
+    if (direct && state.root?.contains(direct)) return direct;
+    if (node && state.root?.contains(node)) {
+      const childAt = r.startContainer.nodeType === 1 ? r.startContainer.childNodes[r.startOffset] : null;
+      const fromChild = childAt?.nodeType === 1 ? (childAt.closest(".kkt-docx-p") || childAt.querySelector(".kkt-docx-p")) : null;
+      if (fromChild) return fromChild;
+      return node.querySelector(".kkt-docx-p");
+    }
+    return null;
+  }
+
   function getActiveParagraphs() {
     restoreLastSelection();
     const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0) return [];
+    if (!sel || sel.rangeCount === 0 || !state.root) return [];
     const r = sel.getRangeAt(0);
-    const startP = (r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement)?.closest(".kkt-docx-p");
-    const endP = (r.endContainer.nodeType === 1 ? r.endContainer : r.endContainer.parentElement)?.closest(".kkt-docx-p");
-    if (startP && (!endP || startP === endP)) return [startP];
+    if (!state.root.contains(r.commonAncestorContainer)) return [];
+    if (r.collapsed) {
+      const p = findCollapsedTargetParagraph(r);
+      return p ? [p] : [];
+    }
     const hit = [];
-    if (startP && endP && state.root) {
-      let inside = false;
-      state.root.querySelectorAll(".kkt-docx-p").forEach((p) => {
-        if (p === startP) inside = true;
-        if (inside) hit.push(p);
-        if (p === endP) inside = false;
-      });
+    state.root.querySelectorAll(".kkt-docx-p").forEach((p) => {
+      if (p.querySelector(".kkt-docx-p")) return;
+      if (getSubRangeInParagraph(r, p)) hit.push(p);
+    });
+    if (!hit.length) {
+      const fallback = findCollapsedTargetParagraph(r);
+      if (fallback) hit.push(fallback);
     }
     return hit;
+  }
+
+  function clearInlineStyleOverrides(rootNode, styleProp) {
+    if (!rootNode) return;
+    rootNode.querySelectorAll("*").forEach((el) => {
+      if (el.style && el.style[styleProp]) el.style[styleProp] = "";
+      if (el.tagName === "FONT") {
+        if (styleProp === "fontFamily") el.removeAttribute("face");
+        else if (styleProp === "fontSize") el.removeAttribute("size");
+      }
+    });
+  }
+
+  function syncSelectToFont(selectEl, primaryFam) {
+    if (!selectEl || !primaryFam) return;
+    const low = primaryFam.toLowerCase();
+    if (low === "auto") return;
+    let matched = Array.from(selectEl.options).find((o) => primaryFontName(o.value).toLowerCase() === low || o.textContent.trim().toLowerCase() === low);
+    if (!matched && selectEl === state.fontSelect) {
+      matched = document.createElement("option");
+      matched.value = primaryFam;
+      matched.textContent = primaryFam;
+      selectEl.appendChild(matched);
+    }
+    if (matched) selectEl.value = matched.value;
+  }
+
+  function syncHostFontSelect(primaryFam) {
+    const famSel = document.getElementById("fontFamilySelect");
+    if (famSel) syncSelectToFont(famSel, primaryFam);
+  }
+
+  function syncWorkspaceToolbarToSelection() {
+    if (!state.active || !state.root) return;
+    const sel = window.getSelection();
+    let anchor = null;
+    if (sel && sel.rangeCount > 0 && state.root.contains(sel.anchorNode)) {
+      anchor = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+    } else if (state.lastRange && state.root.contains(state.lastRange.startContainer)) {
+      anchor = state.lastRange.startContainer.nodeType === 1 ? state.lastRange.startContainer : state.lastRange.startContainer.parentElement;
+    }
+    if (!anchor) return;
+
+    const cs = getComputedStyle(anchor);
+    const primary = primaryFontName(cs.fontFamily);
+    if (primary && state.fontSelect) syncSelectToFont(state.fontSelect, primary);
+    if (primary) syncHostFontSelect(primary);
+
+    const pt = Math.round(parseFloat(cs.fontSize) * 0.75);
+    if (Number.isFinite(pt) && pt >= 6 && pt <= 72) {
+      if (state.fontSizeSelect) {
+        const val = `${pt}pt`;
+        let opt = Array.from(state.fontSizeSelect.options).find((o) => o.value === val);
+        if (!opt) {
+          opt = document.createElement("option");
+          opt.value = val;
+          opt.textContent = val;
+          state.fontSizeSelect.appendChild(opt);
+        }
+        state.fontSizeSelect.value = val;
+      }
+      const hostSz = document.getElementById("mswFontSize");
+      if (hostSz && document.activeElement !== hostSz) hostSz.value = String(pt);
+    }
+
+    const p = anchor.closest(".kkt-docx-p");
+    const align = ((p && p.style.textAlign) || cs.textAlign || "left").toLowerCase();
+    if (state.btnAlignL) state.btnAlignL.classList.toggle("kkt-ws-on", align === "left" || align === "start");
+    if (state.btnAlignC) state.btnAlignC.classList.toggle("kkt-ws-on", align === "center");
+    if (state.btnAlignR) state.btnAlignR.classList.toggle("kkt-ws-on", align === "right" || align === "end");
+    if (state.btnJustify) state.btnJustify.classList.toggle("kkt-ws-on", align === "justify");
+    const hostJustify = document.getElementById("mswJustify");
+    if (hostJustify) hostJustify.classList.toggle("active", align === "justify");
   }
 
   function runExec(cmd, val = null) {
     restoreLastSelection();
     try {
+      const affected = getActiveParagraphs();
       document.execCommand(cmd, false, val);
+      affected.forEach((p) => { if (p && p.isConnected) p.dataset.kktFmtDirty = "1"; });
       saveSelectionIfInside();
+      syncWorkspaceToolbarToSelection();
       scheduleMetaAndRepag();
     } catch (_) {}
+  }
+
+  function applyAlignmentToSelection(align) {
+    const ps = getActiveParagraphs();
+    if (!ps.length) return;
+    ps.forEach((p) => {
+      p.style.textAlign = align;
+      p.querySelectorAll("div, p").forEach((el) => {
+        if (el.style && el.style.textAlign) el.style.textAlign = "";
+      });
+      p.dataset.kktFmtDirty = "1";
+    });
+    saveSelectionIfInside();
+    syncWorkspaceToolbarToSelection();
+    scheduleMetaAndRepag();
+  }
+
+  function applyFontToAllParagraphs(fontCssStack) {
+    if (!state.root) return;
+    state.root.querySelectorAll(".kkt-docx-p").forEach((p) => {
+      p.style.fontFamily = fontCssStack;
+      clearInlineStyleOverrides(p, "fontFamily");
+      p.dataset.kktFmtDirty = "1";
+    });
+    syncWorkspaceToolbarToSelection();
+    scheduleMetaAndRepag();
   }
 
   function applySpanStyleToSelection(styleProp, value) {
     restoreLastSelection();
     const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0 || !state.root.contains(sel.anchorNode)) return;
+    if (!sel || sel.rangeCount === 0 || !state.root || !state.root.contains(sel.anchorNode)) return;
     const r = sel.getRangeAt(0);
     if (r.collapsed) {
-      const p = (r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement)?.closest(".kkt-docx-p");
-      if (p) p.style[styleProp] = value;
+      const p = findCollapsedTargetParagraph(r);
+      if (p) {
+        p.style[styleProp] = value;
+        if (styleProp === "fontFamily" || styleProp === "fontSize" || styleProp === "fontVariant") {
+          clearInlineStyleOverrides(p, styleProp);
+        }
+        p.dataset.kktFmtDirty = "1";
+      }
+      syncWorkspaceToolbarToSelection();
       scheduleMetaAndRepag();
       return;
     }
+
     try {
-      const span = document.createElement("span");
-      span.style[styleProp] = value;
-      span.appendChild(r.extractContents());
-      r.insertNode(span);
-      const nr = document.createRange();
-      nr.selectNodeContents(span);
-      sel.removeAllRanges();
-      sel.addRange(nr);
+      const paras = Array.from(state.root.querySelectorAll(".kkt-docx-p")).filter((p) => !p.querySelector(".kkt-docx-p"));
+      const touchedNodes = [];
+      for (const p of paras) {
+        const sub = getSubRangeInParagraph(r, p);
+        if (!sub) continue;
+        const subTxt = sub.toString().replace(/\u00a0/g, " ");
+        const pTxt = (p.textContent || "").replace(/\u00a0/g, " ");
+        if (pTxt.length > 0 && subTxt.length >= pTxt.length) {
+          p.style[styleProp] = value;
+          if (styleProp === "fontFamily" || styleProp === "fontSize" || styleProp === "fontVariant") {
+            clearInlineStyleOverrides(p, styleProp);
+          }
+          p.dataset.kktFmtDirty = "1";
+          touchedNodes.push(p);
+        } else {
+          const frag = sub.extractContents();
+          if (styleProp === "fontFamily" || styleProp === "fontSize" || styleProp === "fontVariant") {
+            clearInlineStyleOverrides(frag, styleProp);
+          }
+          const span = document.createElement("span");
+          span.style[styleProp] = value;
+          span.appendChild(frag);
+          sub.insertNode(span);
+          p.dataset.kktFmtDirty = "1";
+          touchedNodes.push(span);
+        }
+      }
+
+      if (touchedNodes.length) {
+        const nr = document.createRange();
+        nr.setStartBefore(touchedNodes[0]);
+        nr.setEndAfter(touchedNodes[touchedNodes.length - 1]);
+        if (touchedNodes.length === 1) nr.selectNodeContents(touchedNodes[0]);
+        sel.removeAllRanges();
+        sel.addRange(nr);
+      } else if (!r.commonAncestorContainer.closest?.(".kkt-docx-p") && !r.cloneContents().querySelector?.(".kkt-docx-p")) {
+        const frag = r.extractContents();
+        clearInlineStyleOverrides(frag, styleProp);
+        const span = document.createElement("span");
+        span.style[styleProp] = value;
+        span.appendChild(frag);
+        r.insertNode(span);
+        const nr = document.createRange();
+        nr.selectNodeContents(span);
+        sel.removeAllRanges();
+        sel.addRange(nr);
+      }
       saveSelectionIfInside();
+      syncWorkspaceToolbarToSelection();
       scheduleMetaAndRepag();
     } catch (_) {}
   }
@@ -1782,6 +2003,7 @@
       div.title = `Double-click to edit ${kind}`;
       div.style.cssText = cssPos;
       div.innerHTML = html || "";
+      snapshotDomParas(div);
       return div;
     };
 
@@ -2057,6 +2279,7 @@
       const tag = node.tagName.toLowerCase();
       if (tag === "br") { runs.push({ kind: "br" }); return; }
       if (node.dataset && node.dataset.kktTab === "1") { runs.push({ kind: "tab" }); return; }
+      if (node.dataset && node.dataset.kktMarker === "1") return;
       const cs = getComputedStyle(node);
       const next = { ...fmt };
       if (tag === "b" || tag === "strong" || Number(cs.fontWeight) >= 600) next.bold = true;
@@ -2071,14 +2294,61 @@
         if (mPt) next.szHalfPt = Math.round(Number(mPt[1]) * 2);
         else if (mPx) next.szHalfPt = Math.round(Number(mPx[1]) * 0.75 * 2);
       }
+      if (tag === "font" && node.hasAttribute("face")) {
+        const faceFam = primaryFontName(node.getAttribute("face"));
+        if (faceFam) next.fontFamily = faceFam;
+      }
       if (node.style && node.style.fontFamily) {
-        const firstFam = node.style.fontFamily.split(",")[0].replace(/['"]/g, "").trim();
+        const firstFam = primaryFontName(node.style.fontFamily);
         if (firstFam) next.fontFamily = firstFam;
       }
       for (const ch of node.childNodes) walk(ch, next);
     }
     walk(domP, { bold: false, italic: false, underline: false, strike: false, colorHex: null, szHalfPt: null, fontFamily: null });
     return runs;
+  }
+
+  function setRFontsOnRPr(xmlDoc, rPrEl, fontName) {
+    const clean = primaryFontName(fontName);
+    if (!clean || !rPrEl) return;
+    let rf = child(rPrEl, "rFonts");
+    if (!rf) {
+      rf = xmlDoc.createElementNS(W_NS, "w:rFonts");
+      const rStyle = child(rPrEl, "rStyle");
+      if (rStyle && rStyle.nextSibling) rPrEl.insertBefore(rf, rStyle.nextSibling);
+      else if (rStyle) rPrEl.appendChild(rf);
+      else rPrEl.prepend(rf);
+    }
+    for (const thAttr of ["asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme", "csTheme"]) {
+      rf.removeAttributeNS(W_NS, thAttr);
+      rf.removeAttribute("w:" + thAttr);
+      rf.removeAttribute(thAttr);
+    }
+    rf.setAttributeNS(W_NS, "w:ascii", clean);
+    rf.setAttributeNS(W_NS, "w:hAnsi", clean);
+    rf.setAttributeNS(W_NS, "w:cs", clean);
+  }
+
+  function upsertXmlPPrJc(xmlDoc, pEl, cssAlign) {
+    if (!pEl || !cssAlign) return;
+    const low = String(cssAlign).trim().toLowerCase();
+    const jcMap = { left: "left", start: "left", center: "center", right: "right", end: "right", justify: "both", both: "both" };
+    const val = jcMap[low];
+    if (!val) return;
+    let pPrEl = child(pEl, "pPr");
+    if (!pPrEl) {
+      pPrEl = xmlDoc.createElementNS(W_NS, "w:pPr");
+      pEl.prepend(pPrEl);
+    }
+    let jcEl = child(pPrEl, "jc");
+    if (!jcEl) {
+      jcEl = xmlDoc.createElementNS(W_NS, "w:jc");
+      const afterJc = new Set(["textDirection", "textAlignment", "textboxTightWrap", "outlineLvl", "divId", "cnfStyle", "rPr", "sectPr", "pPrChange"]);
+      const refNode = Array.from(pPrEl.children).find((c) => afterJc.has(ln(c)));
+      if (refNode) pPrEl.insertBefore(jcEl, refNode);
+      else pPrEl.appendChild(jcEl);
+    }
+    jcEl.setAttributeNS(W_NS, "w:val", val);
   }
 
   function appendRunsToXmlP(xmlDoc, pEl, runs, baseRPrClone) {
@@ -2119,10 +2389,7 @@
         }
       }
       if (rn.fontFamily) {
-        let rf = child(rPr, "rFonts");
-        if (!rf) { rf = xmlDoc.createElementNS(W_NS, "w:rFonts"); rPr.prepend(rf); }
-        rf.setAttributeNS(W_NS, "w:ascii", rn.fontFamily);
-        rf.setAttributeNS(W_NS, "w:hAnsi", rn.fontFamily);
+        setRFontsOnRPr(xmlDoc, rPr, rn.fontFamily);
       }
       if (rPr.children.length > 0) rEl.appendChild(rPr);
 
@@ -2153,30 +2420,148 @@
           lastAnchorP = entry.pEl;
           const normCur = curText.replace(/\s+$/g, "");
           const normOrig = entry.origText.replace(/\u00a0/g, " ").replace(/\s+$/g, "");
-          if (normCur === normOrig) continue;
+          const curAlign = (domP.style.textAlign || "").toLowerCase();
+          const alignChanged = !!curAlign && curAlign !== (entry.origAlign || "left").toLowerCase();
+          const htmlChanged = entry.origHtml !== undefined && domP.innerHTML !== entry.origHtml;
+          const curFont = primaryFontName(domP.style.fontFamily || "");
+          const fontChanged = !!curFont && curFont.toLowerCase() !== (entry.origFont || "").toLowerCase();
+          const fmtDirty = domP.dataset.kktFmtDirty === "1";
+          const formatOrAlignChanged = fmtDirty || alignChanged || htmlChanged || fontChanged;
+          if (normCur === normOrig && !formatOrAlignChanged) continue;
 
           if (entry.hasSpecial) {
-            const tNodes = [];
-            const q = [entry.pEl];
-            while (q.length) {
-              const n = q.shift();
-              if (ln(n) === "t") tNodes.push(n);
-              else for (const ch of n.children) q.push(ch);
+            let effectiveCurText = curText;
+            const markerEl = domP.querySelector('[data-kkt-marker="1"]');
+            if (markerEl) {
+              const mTxt = (markerEl.textContent || "").replace(/\u00a0/g, " ");
+              if (effectiveCurText.startsWith(mTxt)) {
+                effectiveCurText = effectiveCurText.slice(mTxt.length);
+              }
             }
-            if (tNodes.length > 0) {
-              tNodes[0].setAttributeNS(XML_NS, "xml:space", "preserve");
-              tNodes[0].textContent = curText;
-              for (let k = 1; k < tNodes.length; k++) tNodes[k].textContent = "";
-              entry.origText = curText;
+            const effNormCur = effectiveCurText.replace(/\s+$/g, "");
+            const textChanged = effNormCur !== normOrig;
+            let didUpdateSpecial = false;
+
+            if (textChanged) {
+              const tNodes = [];
+              const q = [entry.pEl];
+              while (q.length) {
+                const n = q.shift();
+                if (ln(n) === "t") tNodes.push(n);
+                else for (const ch of n.children) q.push(ch);
+              }
+              if (tNodes.length > 0) {
+                tNodes[0].setAttributeNS(XML_NS, "xml:space", "preserve");
+                tNodes[0].textContent = effectiveCurText;
+                for (let k = 1; k < tNodes.length; k++) tNodes[k].textContent = "";
+                entry.origText = effectiveCurText;
+                didUpdateSpecial = true;
+              }
+            }
+
+            if (formatOrAlignChanged) {
+              if (domP.style.textAlign) {
+                upsertXmlPPrJc(entry.xmlDoc, entry.pEl, domP.style.textAlign);
+                didUpdateSpecial = true;
+              }
+              const domRuns = extractInlineRunsFromDom(domP).filter((rn) => rn.kind === "text");
+              const domFonts = Array.from(new Set(domRuns.map((rn) => rn.fontFamily).filter(Boolean)));
+              const fallbackFont = primaryFontName(domP.style.fontFamily || "");
+              const targetFont = domFonts.length === 1 ? domFonts[0] : (fallbackFont || domFonts[0] || "");
+              const domSizes = Array.from(new Set(domRuns.map((rn) => rn.szHalfPt).filter(Boolean)));
+              const targetSz = domSizes.length === 1 ? domSizes[0] : null;
+
+              if (targetFont || targetSz) {
+                const rNodes = [];
+                const rq = [entry.pEl];
+                while (rq.length) {
+                  const n = rq.shift();
+                  const tag = ln(n);
+                  if (tag === "r") rNodes.push(n);
+                  else if (tag !== "pPr") {
+                    for (const ch of n.children) rq.push(ch);
+                  }
+                }
+                let runCursor = 0;
+                for (const rEl of rNodes) {
+                  let rFont = targetFont;
+                  if (domFonts.length > 1) {
+                    const rText = Array.from(rEl.children).filter((c) => ln(c) === "t").map((t) => t.textContent || "").join("");
+                    if (rText) {
+                      const matchIdx = domRuns.findIndex((rn, idx) => idx >= runCursor && rn.text && (rn.text.includes(rText) || rText.includes(rn.text)));
+                      if (matchIdx >= 0) {
+                        rFont = domRuns[matchIdx].fontFamily || rFont;
+                        runCursor = matchIdx;
+                      }
+                    }
+                  }
+                  let rPr = child(rEl, "rPr");
+                  if (!rPr) {
+                    rPr = entry.xmlDoc.createElementNS(W_NS, "w:rPr");
+                    rEl.prepend(rPr);
+                  }
+                  if (rFont) setRFontsOnRPr(entry.xmlDoc, rPr, rFont);
+                  if (targetSz && (domP.style.fontSize || domP.dataset.kktFmtDirty === "1")) {
+                    for (const t of ["sz", "szCs"]) {
+                      const oldS = child(rPr, t);
+                      if (oldS) oldS.remove();
+                      const sEl = entry.xmlDoc.createElementNS(W_NS, "w:" + t);
+                      sEl.setAttributeNS(W_NS, "w:val", String(targetSz));
+                      rPr.appendChild(sEl);
+                    }
+                  }
+                }
+                if (targetFont) {
+                  const pPrEl = child(entry.pEl, "pPr");
+                  if (pPrEl) {
+                    let pRPr = child(pPrEl, "rPr");
+                    if (!pRPr) {
+                      pRPr = entry.xmlDoc.createElementNS(W_NS, "w:rPr");
+                      const sectPr = child(pPrEl, "sectPr");
+                      if (sectPr) pPrEl.insertBefore(pRPr, sectPr);
+                      else pPrEl.appendChild(pRPr);
+                    }
+                    setRFontsOnRPr(entry.xmlDoc, pRPr, targetFont);
+                  }
+                }
+                didUpdateSpecial = true;
+              }
+            }
+
+            if (didUpdateSpecial) {
+              entry.origHtml = domP.innerHTML;
+              if (domP.style.textAlign) entry.origAlign = domP.style.textAlign.toLowerCase();
+              if (domP.style.fontFamily) entry.origFont = primaryFontName(domP.style.fontFamily);
+              delete domP.dataset.kktFmtDirty;
               touchedParts.add(entry.partPath);
               updatedCount++;
             }
           } else {
+            if (domP.style.textAlign) {
+              upsertXmlPPrJc(entry.xmlDoc, entry.pEl, domP.style.textAlign);
+            }
             const firstR = child(entry.pEl, "r");
             const baseRPr = child(firstR, "rPr")?.cloneNode(true) || null;
             for (const ch of Array.from(entry.pEl.children)) if (ln(ch) !== "pPr") ch.remove();
-            appendRunsToXmlP(entry.xmlDoc, entry.pEl, extractInlineRunsFromDom(domP), baseRPr);
+            const domRuns = extractInlineRunsFromDom(domP);
+            appendRunsToXmlP(entry.xmlDoc, entry.pEl, domRuns, baseRPr);
+            if (!domRuns.some((rn) => rn.kind === "text") && domP.style.fontFamily) {
+              let pPrEl = child(entry.pEl, "pPr");
+              if (!pPrEl) { pPrEl = entry.xmlDoc.createElementNS(W_NS, "w:pPr"); entry.pEl.prepend(pPrEl); }
+              let pRPr = child(pPrEl, "rPr");
+              if (!pRPr) {
+                pRPr = entry.xmlDoc.createElementNS(W_NS, "w:rPr");
+                const sectPr = child(pPrEl, "sectPr");
+                if (sectPr) pPrEl.insertBefore(pRPr, sectPr);
+                else pPrEl.appendChild(pRPr);
+              }
+              setRFontsOnRPr(entry.xmlDoc, pRPr, domP.style.fontFamily);
+            }
             entry.origText = curText;
+            entry.origHtml = domP.innerHTML;
+            if (domP.style.textAlign) entry.origAlign = domP.style.textAlign.toLowerCase();
+            if (domP.style.fontFamily) entry.origFont = primaryFontName(domP.style.fontFamily);
+            delete domP.dataset.kktFmtDirty;
             touchedParts.add(entry.partPath);
             updatedCount++;
           }
@@ -2190,6 +2575,9 @@
             if (sp) sp.remove();
             if (domP.dataset && domP.dataset.kktHardBreak === "1" && !child(pPrClone, "pageBreakBefore")) pPrClone.appendChild(ownerDoc.createElementNS(W_NS, "w:pageBreakBefore"));
             newP.appendChild(pPrClone);
+          }
+          if (domP.style && domP.style.textAlign) {
+            upsertXmlPPrJc(ownerDoc, newP, domP.style.textAlign);
           }
           appendRunsToXmlP(ownerDoc, newP, extractInlineRunsFromDom(domP), null);
           lastAnchorP.parentNode.insertBefore(newP, lastAnchorP.nextSibling);
@@ -2309,18 +2697,73 @@
     metaSpan.className = "kkt-ws-meta";
     metaSpan.textContent = "Loading...";
 
+    const fontSelect = document.createElement("select");
+    fontSelect.className = "kkt-ws-select kkt-ws-font-select";
+    fontSelect.setAttribute("aria-label", "Font family");
+    fontSelect.title = "Font Family";
+    [
+      "Times New Roman",
+      "Calibri",
+      "Arial",
+      "Georgia",
+      "Cambria",
+      "Courier New",
+      "Verdana",
+      "Inter"
+    ].forEach((fam) => {
+      const opt = document.createElement("option");
+      opt.value = fam;
+      opt.textContent = fam;
+      opt.style.fontFamily = fontStack(fam);
+      fontSelect.appendChild(opt);
+    });
+    fontSelect.addEventListener("change", () => {
+      const fam = primaryFontName(fontSelect.value);
+      if (!fam || fam.toLowerCase() === "auto") return;
+      applySpanStyleToSelection("fontFamily", fontStack(fam));
+      syncHostFontSelect(fam);
+    });
+
+    const fontSizeSelect = document.createElement("select");
+    fontSizeSelect.className = "kkt-ws-select kkt-ws-size-select";
+    fontSizeSelect.setAttribute("aria-label", "Font size");
+    fontSizeSelect.title = "Font Size";
+    [9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36].forEach((pt) => {
+      const opt = document.createElement("option");
+      opt.value = `${pt}pt`;
+      opt.textContent = `${pt}pt`;
+      fontSizeSelect.appendChild(opt);
+    });
+    fontSizeSelect.value = "12pt";
+    fontSizeSelect.addEventListener("change", () => {
+      if (!fontSizeSelect.value) return;
+      applySpanStyleToSelection("fontSize", fontSizeSelect.value);
+      const hostSz = document.getElementById("mswFontSize");
+      if (hostSz) hostSz.value = String(parseInt(fontSizeSelect.value, 10));
+    });
+
+    state.fontSelect = fontSelect;
+    state.fontSizeSelect = fontSizeSelect;
+
     bar.appendChild(fileSpan);
     bar.appendChild(metaSpan);
+    bar.appendChild(sep());
+    bar.appendChild(fontSelect);
+    bar.appendChild(fontSizeSelect);
     bar.appendChild(sep());
     bar.appendChild(mkBtn("B", "Bold (Ctrl+B)", () => runExec("bold")));
     bar.appendChild(mkBtn("I", "Italic (Ctrl+I)", () => runExec("italic")));
     bar.appendChild(mkBtn("U", "Underline (Ctrl+U)", () => runExec("underline")));
     bar.appendChild(mkBtn("S", "Strikethrough", () => runExec("strikeThrough")));
     bar.appendChild(sep());
-    bar.appendChild(mkBtn("L", "Align Left", () => runExec("justifyLeft")));
-    bar.appendChild(mkBtn("C", "Align Center", () => runExec("justifyCenter")));
-    bar.appendChild(mkBtn("R", "Align Right", () => runExec("justifyRight")));
-    bar.appendChild(mkBtn("J", "Justify", () => runExec("justifyFull")));
+    state.btnAlignL = mkBtn("L", "Align Left", () => applyAlignmentToSelection("left"));
+    state.btnAlignC = mkBtn("C", "Align Center", () => applyAlignmentToSelection("center"));
+    state.btnAlignR = mkBtn("R", "Align Right", () => applyAlignmentToSelection("right"));
+    state.btnJustify = mkBtn("J", "Justify", () => applyAlignmentToSelection("justify"));
+    bar.appendChild(state.btnAlignL);
+    bar.appendChild(state.btnAlignC);
+    bar.appendChild(state.btnAlignR);
+    bar.appendChild(state.btnJustify);
     bar.appendChild(sep());
     bar.appendChild(mkBtn("\u21a9", "Undo", () => runExec("undo")));
     bar.appendChild(mkBtn("\u21aa", "Redo", () => runExec("redo")));
@@ -2458,7 +2901,11 @@
 
   // Lightweight Host Tool Bridge
   function bindHostIntegration() {
-    const onSelChange = () => { if (state.active) saveSelectionIfInside(); };
+    const onSelChange = () => {
+      if (!state.active) return;
+      saveSelectionIfInside();
+      syncWorkspaceToolbarToSelection();
+    };
     document.addEventListener("selectionchange", onSelChange);
         state.cleanupFns.push(() => document.removeEventListener("selectionchange", onSelChange));
 
@@ -2512,7 +2959,7 @@
       const sig = `${lowTxt} | ${title} | ${onclk} | ${idCls}`;
       const r = btn.getBoundingClientRect();
       const inTopBar = r.top < 54;
-      const inRibbonBody = r.top >= 54 && r.top <= 265;
+      const inRibbonBody = (r.top >= 54 && r.top <= 265) || !!btn.closest("#editRibbon");
       const inLeftSidebar = r.left < 245 && r.top >= 54;
       const inZoomZone = (r.left > window.innerWidth * 0.72 && r.top > window.innerHeight - 150) ||
                          (r.top > window.innerHeight - 48 && r.left > window.innerWidth * 0.65);
@@ -2568,32 +3015,44 @@
         if (txt === "I" || /\bitalic\b/.test(title) || /execcommand\(['"]italic/.test(onclk)) { stop(); runExec("italic"); return; }
         if (txt === "U" || /\bunderline\b/.test(title) || /execcommand\(['"]underline/.test(onclk)) { stop(); runExec("underline"); return; }
         if (txt === "S" || /\bstrike/.test(title) || /strikethrough/.test(onclk)) { stop(); runExec("strikeThrough"); return; }
+        if (btn.id === "mswApplyFontDoc" || /^doc font$/i.test(txt)) {
+          stop();
+          const famSel = document.getElementById("fontFamilySelect");
+          const rawFam = famSel ? famSel.value : (state.fontSelect ? state.fontSelect.value : "");
+          const primary = primaryFontName(rawFam);
+          if (primary && primary.toLowerCase() !== "auto") {
+            applyFontToAllParagraphs(fontStack(primary));
+            if (state.fontSelect) syncSelectToFont(state.fontSelect, primary);
+            showToast(`Applied ${primary} to document`);
+          }
+          return;
+        }
         if (/^a-$|^a\u2212$/i.test(txt) || /decrease font/.test(title)) { stop(); stepFontSize(-2); return; }
         if (/^a\+$/i.test(txt) || /increase font/.test(title)) { stop(); stepFontSize(2); return; }
         if (/^smcaps$/i.test(txt)) { stop(); applySpanStyleToSelection("fontVariant", "small-caps"); return; }
         if (/subscript|x\u2082/.test(sig)) { stop(); runExec("subscript"); return; }
         if (/superscript|x\u00b2/.test(sig)) { stop(); runExec("superscript"); return; }
-        if (/^justify$/i.test(txt) || /justifyfull/.test(onclk) || /align justify/.test(title)) { stop(); runExec("justifyFull"); return; }
-        if (/align left|justifyleft/.test(sig)) { stop(); runExec("justifyLeft"); return; }
-        if (/align center|justifycenter/.test(sig)) { stop(); runExec("justifyCenter"); return; }
-        if (/align right|justifyright/.test(sig)) { stop(); runExec("justifyRight"); return; }
+        if (btn.id === "mswJustify" || /^justify$/i.test(txt) || /justifyfull/.test(sig) || /align justify/.test(title)) { stop(); applyAlignmentToSelection("justify"); return; }
+        if (/align left|justifyleft/.test(sig)) { stop(); applyAlignmentToSelection("left"); return; }
+        if (/align center|justifycenter/.test(sig)) { stop(); applyAlignmentToSelection("center"); return; }
+        if (/align right|justifyright/.test(sig)) { stop(); applyAlignmentToSelection("right"); return; }
         if (/bullet|insertunorderedlist/.test(sig)) { stop(); runExec("insertUnorderedList"); return; }
         if (/number.*list|insertorderedlist/.test(sig)) { stop(); runExec("insertOrderedList"); return; }
         if (/^indent$/i.test(txt)) {
           stop();
-          getActiveParagraphs().forEach((p) => { p.style.marginLeft = `${(parseFloat(p.style.marginLeft) || 0) + 18}pt`; });
+          getActiveParagraphs().forEach((p) => { p.style.marginLeft = `${(parseFloat(p.style.marginLeft) || 0) + 18}pt`; p.dataset.kktFmtDirty = "1"; });
           return;
         }
         if (/^outdent$/i.test(txt)) {
           stop();
-          getActiveParagraphs().forEach((p) => { p.style.marginLeft = `${Math.max(0, (parseFloat(p.style.marginLeft) || 0) - 18)}pt`; });
+          getActiveParagraphs().forEach((p) => { p.style.marginLeft = `${Math.max(0, (parseFloat(p.style.marginLeft) || 0) - 18)}pt`; p.dataset.kktFmtDirty = "1"; });
           return;
         }
         if (/^clear format$/i.test(txt)) { stop(); runExec("removeFormat"); return; }
-        if (/^heading 1$/i.test(txt)) { stop(); getActiveParagraphs().forEach((p) => { p.style.fontSize = "16pt"; p.style.fontWeight = "700"; }); scheduleMetaAndRepag(); return; }
-        if (/^heading 2$/i.test(txt)) { stop(); getActiveParagraphs().forEach((p) => { p.style.fontSize = "14pt"; p.style.fontWeight = "700"; }); scheduleMetaAndRepag(); return; }
-        if (/^title$/i.test(txt)) { stop(); getActiveParagraphs().forEach((p) => { p.style.fontSize = "20pt"; p.style.fontWeight = "700"; p.style.textAlign = "center"; }); scheduleMetaAndRepag(); return; }
-        if (/^normal$/i.test(txt)) { stop(); getActiveParagraphs().forEach((p) => { p.style.fontSize = "12pt"; p.style.fontWeight = "400"; }); scheduleMetaAndRepag(); return; }
+        if (/^heading 1$/i.test(txt)) { stop(); getActiveParagraphs().forEach((p) => { p.style.fontSize = "16pt"; p.style.fontWeight = "700"; p.dataset.kktFmtDirty = "1"; }); scheduleMetaAndRepag(); return; }
+        if (/^heading 2$/i.test(txt)) { stop(); getActiveParagraphs().forEach((p) => { p.style.fontSize = "14pt"; p.style.fontWeight = "700"; p.dataset.kktFmtDirty = "1"; }); scheduleMetaAndRepag(); return; }
+        if (/^title$/i.test(txt)) { stop(); getActiveParagraphs().forEach((p) => { p.style.fontSize = "20pt"; p.style.fontWeight = "700"; p.style.textAlign = "center"; p.dataset.kktFmtDirty = "1"; }); scheduleMetaAndRepag(); return; }
+        if (/^normal$/i.test(txt)) { stop(); getActiveParagraphs().forEach((p) => { p.style.fontSize = "12pt"; p.style.fontWeight = "400"; p.dataset.kktFmtDirty = "1"; }); scheduleMetaAndRepag(); return; }
       }
 
       // 5. Right & Bottom Zoom buttons (stop MPM handler from touching sidebar/zoom)
@@ -2639,6 +3098,14 @@
     const onDocChange = (ev) => {
       if (!state.active || !state.root || state.root.contains(ev.target)) return;
       const el = ev.target;
+      if (el.id === "mswFontSize") {
+        ev.stopImmediatePropagation();
+        const pt = parseFloat(el.value);
+        if (Number.isFinite(pt) && pt >= 6 && pt <= 96) {
+          applySpanStyleToSelection("fontSize", `${pt}pt`);
+        }
+        return;
+      }
       if (el.tagName !== "SELECT") return;
       const val = (el.value || "").trim();
       const txt = (el.options[el.selectedIndex]?.textContent || "").trim();
@@ -2651,21 +3118,33 @@
       }
 
       const r = el.getBoundingClientRect();
-      if (r.top < 54 || r.top > 265) return;
+      if ((r.top < 54 || r.top > 265) && !el.closest("#editRibbon")) return;
       const sig = `${el.id || ""} ${el.title || ""} ${el.className || ""} ${el.options[0]?.textContent || ""}`.toLowerCase();
 
       if (/line\s*1|line.?spac/.test(sig) || /^line\s*[\d.]+$/i.test(txt)) {
+        ev.stopImmediatePropagation();
         const num = parseFloat(val || txt.replace(/[^\d.]/g, ""));
         if (Number.isFinite(num) && num >= 0.8 && num <= 4) {
-          getActiveParagraphs().forEach((p) => { p.style.lineHeight = String((num * 1.15).toFixed(3)); });
+          getActiveParagraphs().forEach((p) => { p.style.lineHeight = String((num * 1.15).toFixed(3)); p.dataset.kktFmtDirty = "1"; });
           scheduleMetaAndRepag();
         }
       } else if (/change case|uppercase|lowercase/.test(sig)) {
+        ev.stopImmediatePropagation();
         applyCaseTransform(val || txt);
       } else if (/^\d{1,2}(\.\d)?(pt|px)?$/.test(val) && Number(parseFloat(val)) >= 6 && Number(parseFloat(val)) <= 96) {
+        ev.stopImmediatePropagation();
         applySpanStyleToSelection("fontSize", `${parseFloat(val)}pt`);
       } else if (/inter|times|calibri|arial|georgia|cambria|garamond|font/.test(sig)) {
-        if (val) applySpanStyleToSelection("fontFamily", fontStack(val));
+        ev.stopImmediatePropagation();
+        const primary = primaryFontName(val);
+        if (primary && primary.toLowerCase() !== "auto") {
+          if (el.id === "mswDocFont" || el.id === "wordProDocFont") {
+            applyFontToAllParagraphs(fontStack(primary));
+          } else {
+            applySpanStyleToSelection("fontFamily", fontStack(primary));
+          }
+          if (state.fontSelect) syncSelectToFont(state.fontSelect, primary);
+        }
       }
     };
     document.addEventListener("change", onDocChange, true);
@@ -2764,6 +3243,12 @@
     state.hiddenNodes = [];
     if (state.host && !state.hostOrigClass) state.host.classList.remove("kkt-ws-host-active");
     if (state.root) { state.root.remove(); state.root = null; }
+    state.fontSelect = null;
+    state.fontSizeSelect = null;
+    state.btnAlignL = null;
+    state.btnAlignC = null;
+    state.btnAlignR = null;
+    state.btnJustify = null;
     state.pages = [];
     state.hfEditSlot = null;
     state.zenMode = false;
@@ -2909,6 +3394,7 @@
             holder.innerHTML = tok.html;
             const el = holder.firstElementChild;
             if (!el) continue;
+            snapshotDomParas(el);
             cur.content.appendChild(el);
 
             const curRect = cur.content.getBoundingClientRect();

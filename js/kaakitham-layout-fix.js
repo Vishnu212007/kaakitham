@@ -15,20 +15,78 @@
   let initialResetDone = false;
   let applyTm = null;
 
+  const DOCK_SLOTS = [
+    { id: 'kt-doctor-fab', group: 'left' },
+    { id: 'kt-tidy-btn', group: 'left' },
+    { id: 'kkt-docx-pill', group: 'center' },
+    { id: 'kkt-pptx-pill', group: 'center' },
+    { id: 'ktfix-fit-btn', group: 'right' },
+    { id: 'ktai-fab', group: 'right' }
+  ];
+  const DOCK_IDS = new Set(DOCK_SLOTS.map(s => s.id));
+  let dockSyncing = false;
+
+  function ensureBottomDock() {
+    if (!document.body) return null;
+    let dock = document.getElementById('ktfix-bottom-dock');
+    if (!dock) {
+      dock = document.createElement('div');
+      dock.id = 'ktfix-bottom-dock';
+      dock.className = 'kaakitham-export-hide';
+      dock.setAttribute('aria-label', 'Workspace Quick Dock');
+      ['left', 'center', 'right'].forEach(slotName => {
+        const grp = document.createElement('div');
+        grp.className = `ktfix-dock-group ktfix-dock-${slotName}`;
+        grp.dataset.ktfixGroup = slotName;
+        dock.appendChild(grp);
+      });
+      document.body.appendChild(dock);
+    }
+    return dock;
+  }
+
+  function syncBottomDock() {
+    if (dockSyncing || !document.body) return;
+    const dock = ensureBottomDock();
+    if (!dock) return;
+    dockSyncing = true;
+    try {
+      DOCK_SLOTS.forEach(({ id, group }) => {
+        const el = document.getElementById(id);
+        const grp = dock.querySelector(`[data-ktfix-group="${group}"]`);
+        if (!el || !grp) return;
+        el.classList.add('ktfix-docked-pill');
+        if (id === 'kkt-docx-pill' || id === 'kkt-pptx-pill') el.classList.add('ktfix-ws-btn');
+        if (id === 'ktai-fab') el.classList.add('ktfix-ai-fab');
+        if (el.parentElement !== grp) grp.appendChild(el);
+      });
+      const hideDock = !!document.querySelector(
+        '#presentOverlay.open, #kts-show.open, #kts-presenter.open, #kts-rec-ov.open, #kkt-ppt-root.kkt-ppt-zen, #kkt-ppt-present'
+      );
+      dock.classList.toggle('ktfix-dock-hidden', hideDock);
+    } finally {
+      dockSyncing = false;
+    }
+  }
+
   function tagFloatingChrome() {
-    let aiFab = null;
-    document.querySelectorAll('button, a, div').forEach(el => {
-      if (el.id === 'ktfix-fit-btn' || el.children.length > 3) return;
-      const txt = norm(el.textContent);
-      const cs = getComputedStyle(el);
-      if ((cs.position === 'fixed' || cs.position === 'sticky') && /AI\s*Copilot$/i.test(txt)) {
-        const r = el.getBoundingClientRect();
-        if (r.width > 40 && r.width < 240 && r.height < 64) {
-          el.classList.add('ktfix-ai-fab');
-          aiFab = el;
+    let aiFab = document.getElementById('ktai-fab');
+    if (aiFab) {
+      aiFab.classList.add('ktfix-ai-fab');
+    } else {
+      document.querySelectorAll('button, a, div').forEach(el => {
+        if (el.id === 'ktfix-fit-btn' || el.children.length > 3) return;
+        const txt = norm(el.textContent);
+        const cs = getComputedStyle(el);
+        if ((cs.position === 'fixed' || cs.position === 'sticky') && /AI\s*Copilot$/i.test(txt)) {
+          const r = el.getBoundingClientRect();
+          if (r.width > 40 && r.width < 240 && r.height < 64) {
+            el.classList.add('ktfix-ai-fab');
+            aiFab = el;
+          }
         }
-      }
-    });
+      });
+    }
 
     const wordBtn = Array.from(document.querySelectorAll('button')).find(b => /^Word Workspace$/i.test(norm(b.textContent)) && isVis(b));
     const pptBtn  = Array.from(document.querySelectorAll('button')).find(b => /^PPT Workspace$/i.test(norm(b.textContent)) && isVis(b));
@@ -36,11 +94,11 @@
       wordBtn.classList.add('ktfix-ws-btn');
       pptBtn.classList.add('ktfix-ws-btn');
       let p = wordBtn.parentElement;
-      if (p && p.contains(pptBtn)) {
+      if (p && p.id !== 'ktfix-bottom-dock' && !p.classList.contains('ktfix-dock-group') && p.contains(pptBtn)) {
         const cs = getComputedStyle(p);
         if (cs.position === 'fixed' || cs.position === 'sticky' || cs.position === 'absolute') {
           p.classList.add('ktfix-ws-pill');
-        } else if (p.parentElement) {
+        } else if (p.parentElement && p.parentElement.id !== 'ktfix-bottom-dock') {
           const pcs = getComputedStyle(p.parentElement);
           if (pcs.position === 'fixed' || pcs.position === 'sticky') {
             p.parentElement.classList.add('ktfix-ws-pill');
@@ -48,6 +106,7 @@
         }
       }
     }
+    syncBottomDock();
     return aiFab;
   }
 
@@ -70,10 +129,8 @@
       document.body.appendChild(btn);
     }
     btn.textContent = fitEnabled ? 'Zoom: Fit' : 'Zoom: 100%';
-    btn.style.right = (aiFab && isVis(aiFab))
-      ? Math.round(aiFab.getBoundingClientRect().width + 20) + 'px'
-      : '12px';
     btn.style.display = 'inline-flex';
+    syncBottomDock();
   }
 
   function saveOrig(el, key, prop) {
@@ -200,8 +257,9 @@
   window.addEventListener('resize', () => scheduleApply(120));
   document.addEventListener('kaakitham:tabchange', () => scheduleApply(160));
   document.addEventListener('click', e => {
-    if (e.target.closest('#ktfix-fit-btn')) return;
-    if (e.target.closest('button, [role="tab"], input[type="file"]')) {
+    const t = e.target instanceof Element ? e.target : null;
+    if (!t || t.closest('#ktfix-fit-btn')) return;
+    if (t.closest('button, [role="tab"], input[type="file"]')) {
       scheduleApply(220);
       setTimeout(() => applyAll(false), 750);
     }
@@ -212,6 +270,21 @@
       setTimeout(() => applyAll(true), 1200);
     }
   }, true);
+
+  if (typeof MutationObserver === 'function' && document.body) {
+    const dockMo = new MutationObserver((mutations) => {
+      if (dockSyncing) return;
+      for (const m of mutations) {
+        for (const n of m.addedNodes) {
+          if (n && n.nodeType === 1 && (DOCK_IDS.has(n.id) || n.id === 'kkt-ppt-present')) {
+            syncBottomDock();
+            return;
+          }
+        }
+      }
+    });
+    dockMo.observe(document.body, { childList: true });
+  }
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => { applyAll(true); setTimeout(() => applyAll(true), 600); });

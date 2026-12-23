@@ -4,6 +4,10 @@
 
   const PPT_TABS = ['Home','Insert','Design','Transitions','Animations','Slide Show'];
   const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
+  const safeCssColor = v => {
+    const s = String(v || '').trim();
+    return /^[#a-zA-Z0-9(),.% \-_]+$/.test(s) && !/url\s*\(|expression\s*\(/i.test(s) ? s : '#64748b';
+  };
   const isVis = el => {
     if (!el || !document.body.contains(el)) return false;
     const cs = getComputedStyle(el);
@@ -169,11 +173,11 @@
 
   function getAllCards() {
     const eds = Array.from(document.querySelectorAll('.page-editable'));
-    const cards = eds.map(ed => ed.closest('.page-card, .slide-card, .slide-canvas, .page-wrapper, .page') || ed.parentElement).filter(Boolean);
+    const cards = eds.map(ed => ed.closest('.doc-page, .page-card, .slide-card, .slide-canvas, .page-wrapper, .page') || ed.parentElement).filter(Boolean);
     return Array.from(new Set(cards));
   }
   function getActiveCard() {
-    const active = document.querySelector('.page-card.active, .slide.active, .page.active');
+    const active = document.querySelector('.doc-page.active-page, .page-card.active, .slide.active, .page.active');
     if (active && isVis(active)) return active;
     return getAllCards().find(isVis) || getAllCards()[0] || null;
   }
@@ -541,7 +545,7 @@
     c.style.background = t.bg;
     c.style.color = t.fg;
     c.style.fontFamily = t.font;
-    c.innerHTML = `<div class="ktd-theme-gfx">${themeGfxHtml(t.gfx, t.sw)}</div><span class="ktd-card-aa">Aa</span><span class="ktd-card-sw">${t.sw.map(s => `<i style="background:${s}"></i>`).join('')}</span>`;
+    c.innerHTML = `<div class="ktd-theme-gfx">${themeGfxHtml(t.gfx, (t.sw || []).map(safeCssColor))}</div><span class="ktd-card-aa">Aa</span><span class="ktd-card-sw">${(t.sw || []).map(s => `<i style="background:${safeCssColor(s)}"></i>`).join('')}</span>`;
     c.onmousedown = e => e.preventDefault();
     c.onclick = () => {
       state.themeIdx = idx;
@@ -599,7 +603,21 @@
           inp.files[0].text().then(txt => {
             try {
               const d = JSON.parse(txt);
-              if (d.theme && d.theme.bg) { THEMES.push(d.theme); state.themeIdx = THEMES.length - 1; state.variantIdx = d.variantIdx || 0; }
+              if (d.theme && typeof d.theme.bg === 'string') {
+                const cleanSw = Array.isArray(d.theme.sw) ? d.theme.sw.slice(0, 6).map(safeCssColor) : ['#156082', '#e97132', '#196b24', '#0f9ed5', '#a02b93', '#4ea72e'];
+                THEMES.push({
+                  id: String(d.theme.id || `custom-${Date.now()}`).replace(/[^\w-]/g, ''),
+                  name: norm(d.theme.name || 'Custom Theme').slice(0, 48),
+                  bg: safeCssColor(d.theme.bg),
+                  fg: safeCssColor(d.theme.fg || '#0f172a'),
+                  sub: safeCssColor(d.theme.sub || '#475569'),
+                  font: String(d.theme.font || 'sans-serif').replace(/[<>;"']/g, ''),
+                  sw: cleanSw,
+                  gfx: ''
+                });
+                state.themeIdx = THEMES.length - 1;
+                state.variantIdx = Number.isInteger(d.variantIdx) ? Math.max(0, Math.min(3, d.variantIdx)) : 0;
+              }
               if (d.bg) Object.assign(state.bg, d.bg);
               applyThemeToCards(true);
               if (d.bg) applyBgToCards(true);
@@ -627,7 +645,7 @@
       c.className = 'ktd-card' + (state.variantIdx === i ? ' ktd-active' : '');
       c.title = v.label;
       c.style.background = v.bg;
-      c.innerHTML = `<span class="ktd-card-aa" style="font-size:10px;opacity:0">A</span><span class="ktd-card-sw">${v.sw.map(s => `<i style="background:${s}"></i>`).join('')}</span>`;
+      c.innerHTML = `<span class="ktd-card-aa" style="font-size:10px;opacity:0">A</span><span class="ktd-card-sw">${(v.sw || []).map(s => `<i style="background:${safeCssColor(s)}"></i>`).join('')}</span>`;
       c.onmousedown = e => e.preventDefault();
       c.onclick = () => { state.variantIdx = i; applyThemeToCards(true); toast(v.label); };
       vGal.appendChild(c);
@@ -779,10 +797,52 @@
     return best;
   }
 
+  function isPptAddonAllowed() {
+    const ribbon = document.getElementById('mspptRibbon');
+    if (!ribbon || ribbon.hidden) return false;
+    if (!document.body.classList.contains('msppt-active')) return false;
+    if (document.getElementById('kkt-ppt-root')) return false;
+    if (window.KaakithamPptWorkspace && typeof window.KaakithamPptWorkspace.isActive === 'function' && window.KaakithamPptWorkspace.isActive()) return false;
+    return true;
+  }
+
+  function hideAuxiliaryPanes() {
+    closeMenu();
+    const pane = document.getElementById('ktd-pane');
+    if (pane) pane.classList.remove('open');
+  }
+
+  function attachModeObservers() {
+    if (typeof MutationObserver !== 'function') return;
+    if (!document.body.dataset.ktdBodyObs) {
+      document.body.dataset.ktdBodyObs = '1';
+      new MutationObserver(() => syncBar()).observe(document.body, {
+        attributes: true,
+        attributeFilter: ['class'],
+        childList: true
+      });
+    }
+    const rib = document.getElementById('mspptRibbon');
+    if (rib && !rib.dataset.ktdRibObs) {
+      rib.dataset.ktdRibObs = '1';
+      new MutationObserver(() => syncBar()).observe(rib, {
+        attributes: true,
+        attributeFilter: ['hidden', 'class', 'style']
+      });
+    }
+  }
+
   /* Shift the main workspace container down by bar height so nothing is covered */
   function setWorkspaceOffset(ribbonBottom, heightPx) {
-    if (shiftedTarget && document.body.contains(shiftedTarget)) {
+    if (shiftedTarget && document.body.contains(shiftedTarget) && shiftedTarget.dataset.ktOffsetOwner === 'ktd') {
       shiftedTarget.style.marginTop = '';
+      delete shiftedTarget.dataset.ktOffsetOwner;
+    }
+    if (!heightPx) {
+      document.querySelectorAll('[data-kt-offset-owner="ktd"]').forEach(el => {
+        el.style.marginTop = '';
+        delete el.dataset.ktOffsetOwner;
+      });
     }
     shiftedTarget = null;
     if (!heightPx) return;
@@ -791,23 +851,29 @@
       const r = el.getBoundingClientRect();
       return r.top >= ribbonBottom - 4 && r.top <= ribbonBottom + 18 && r.width >= window.innerWidth * 0.75 && r.height >= 220;
     });
-    if (slidesHdr) {
+    if (slidesHdr && (!slidesHdr.dataset.ktOffsetOwner || slidesHdr.dataset.ktOffsetOwner === 'ktd')) {
+      slidesHdr.dataset.ktOffsetOwner = 'ktd';
       slidesHdr.style.marginTop = heightPx + 'px';
       shiftedTarget = slidesHdr;
     }
   }
 
   function syncBar() {
-    const strip = findPptTabStrip();
+    attachModeObservers();
+    const allowed = isPptAddonAllowed();
+    const strip = allowed ? findPptTabStrip() : null;
     let bar = document.getElementById('ktd-bar');
-    if (!strip) {
+    if (!allowed || !strip) {
       if (bar) bar.classList.remove('ktd-open');
+      if (!allowed) hideAuxiliaryPanes();
+      else closeMenu();
       setWorkspaceOffset(0, 0);
       return;
     }
     const active = detectActiveTab(strip);
     if (active !== 'Design') {
       if (bar) bar.classList.remove('ktd-open');
+      closeMenu();
       renderedKey = '';
       setWorkspaceOffset(0, 0);
       return;
@@ -833,10 +899,10 @@
   }
 
   window.__ktdStatus = () => {
-    const s = findPptTabStrip();
+    const s = isPptAddonAllowed() ? findPptTabStrip() : null;
     const b = document.getElementById('ktd-bar');
     const r = b ? b.getBoundingClientRect() : null;
-    return { hasStrip: !!s, activeTab: s ? detectActiveTab(s) : null, barOpen: b ? b.classList.contains('ktd-open') : false, rect: r ? { top:Math.round(r.top), w:Math.round(r.width), h:Math.round(r.height) } : null };
+    return { allowed: isPptAddonAllowed(), hasStrip: !!s, activeTab: s ? detectActiveTab(s) : null, barOpen: b ? b.classList.contains('ktd-open') : false, rect: r ? { top:Math.round(r.top), w:Math.round(r.width), h:Math.round(r.height) } : null };
   };
 
   document.addEventListener('click', e => {
@@ -854,5 +920,6 @@
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', syncBar);
   else syncBar();
-  document.addEventListener('kaakitham:tabchange', () => setTimeout(syncBar, 30));
+  document.addEventListener('kaakitham:tabchange', () => { syncBar(); setTimeout(syncBar, 30); });
+  document.addEventListener('kaakitham:modechange', () => { syncBar(); setTimeout(syncBar, 30); });
 })();

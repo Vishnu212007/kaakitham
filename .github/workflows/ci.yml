@@ -16,8 +16,12 @@ jobs:
           node-version: "22"
           cache: "npm"
           cache-dependency-path: mcp-server/package-lock.json
-      - name: Check root JS syntax
-        run: find . -maxdepth 1 -name "*.js" -print0 | xargs -0 -n1 node --check
+      - name: Check JS syntax (root, js/, mcp-server/)
+        run: |
+          find . -maxdepth 1 -name "*.js" -print0 | xargs -0 -n1 node --check
+          find js mcp-server/src mcp-server/test -maxdepth 1 -name "*.js" -print0 | xargs -0 -n1 node --check
+      - name: Run static smoke checks
+        run: node scripts/smoke-test.mjs
       - name: Install and test mcp-server
         working-directory: mcp-server
         run: |
