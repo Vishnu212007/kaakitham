@@ -1,0 +1,225 @@
+/*!
+ * Kaakitham Cross-Platform Optimization Stylesheet
+ * Targets: Windows (Edge/Chrome/Firefox), Apple (macOS/iPadOS/iOS Safari), Android (Chrome/Samsung)
+ * Covers Kaakitham core UI + all Studio Plugins (Slide Effects, Presenter, Infographics,
+ * Video Export, Theme Engine, Watermark Studio, Text-to-Slides, Diagram Builder).
+ */
+
+:root {
+  --kk-vh: 100vh;
+  --kk-safe-top: env(safe-area-inset-top, 0px);
+  --kk-safe-right: env(safe-area-inset-right, 0px);
+  --kk-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --kk-safe-left: env(safe-area-inset-left, 0px);
+}
+
+@supports (height: 100dvh) {
+  :root {
+    --kk-vh: 100dvh;
+  }
+}
+
+/* =========================================================================
+   1. UNIVERSAL SMOOTH RENDERING & SAFARI WEBKIT COMPATIBILITY
+   ========================================================================= */
+html, body {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+/* Safari -webkit-backdrop-filter fallback for all overlays & HUDs */
+#kk-pres-overlay .kk-pres-hud,
+#kk-pres-grid,
+#kk-fx-overlay,
+#kk-info-overlay,
+#kk-vid-modal-overlay,
+#kk-th-overlay,
+#kk-wm-overlay,
+#kk-tts-overlay,
+#kk-dg-overlay {
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* Dynamic Viewport Height (fixes iOS Safari & Android Chrome bottom bar clipping) */
+#kk-pres-overlay,
+#kk-pres-overlay .kk-pres-stage,
+#kk-vid-stage-overlay,
+#kk-vid-stage-overlay #kkVidStageInner {
+  height: var(--kk-vh) !important;
+  max-height: var(--kk-vh) !important;
+}
+
+/* Safe-Area Insets for iPhone Notch / Dynamic Island / Home Indicator & Android Gestures */
+#kk-pres-overlay .kk-pres-hud {
+  bottom: calc(16px + var(--kk-safe-bottom)) !important;
+  max-width: calc(100vw - 24px - var(--kk-safe-left) - var(--kk-safe-right));
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+#kk-pres-overlay .kk-pres-hud::-webkit-scrollbar { display: none; }
+
+#kk-pres-overlay .kk-pres-progress {
+  top: var(--kk-safe-top);
+}
+
+/* Hide editor-only drag/page labels cleanly in Cinema Presenter too */
+.kk-pres-slide-holder .floating-box-handle,
+.kk-pres-slide-holder .floating-box-del,
+.kk-pres-slide-holder .page-number {
+  display: none !important;
+}
+
+/* =========================================================================
+   2. WINDOWS DESKTOP SCROLLBARS & HIGH-DPI POLISH
+   ========================================================================= */
+html[data-kk-os="windows"] ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+html[data-kk-os="windows"] ::-webkit-scrollbar-track {
+  background: transparent;
+}
+html[data-kk-os="windows"] ::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.35);
+  border-radius: 99px;
+}
+html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.58);
+}
+
+/* =========================================================================
+   3. TOUCH DEVICES (iPhone, iPad, Android Phones & Tablets)
+   ========================================================================= */
+@media (hover: none) and (pointer: coarse) {
+  /* Prevent iOS Safari auto-zoom when focusing inputs/selects/textareas */
+  #kk-fx-overlay input, #kk-fx-overlay select, #kk-fx-overlay textarea,
+  #kk-info-overlay input, #kk-info-overlay select,
+  #kk-vid-modal-overlay select,
+  #kk-th-overlay select,
+  #kk-wm-overlay input, #kk-wm-overlay select,
+  #kk-tts-overlay textarea, #kk-tts-overlay select {
+    font-size: 16px !important;
+  }
+
+  /* Comfortable 40px+ finger tap targets */
+  .kk-fx-ribbon-btn,
+  .kk-pres-ribbon-btn,
+  .kk-info-ribbon-btn,
+  .kk-vid-ribbon-btn,
+  .kk-th-ribbon-btn,
+  .kk-tts-ribbon-btn,
+  .kk-dg-ribbon-btn,
+  .kk-wm-nav-btn,
+  .kk-pres-hud button,
+  .kk-pres-hud select {
+    min-height: 38px;
+    padding-top: 7px;
+    padding-bottom: 7px;
+  }
+
+  /* Keep Presenter HUD visible on touch devices (no hover cursor) */
+  #kk-pres-overlay .kk-pres-hud.hidden {
+    opacity: 0.92 !important;
+    pointer-events: auto !important;
+    transform: translate(-50%, 0) !important;
+  }
+
+  /* Horizontal smooth scroll for crowded top ribbon/nav bars on phones/tablets */
+  header, nav, .ribbon-bar, .toolbar-row {
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+/* =========================================================================
+   4. RESPONSIVE STACKING FOR PHONES & COMPACT TABLETS (<= 860px)
+   ========================================================================= */
+@media (max-width: 860px) {
+  /* Full-screen sheet style modals on phones/small tablets */
+  #kk-fx-overlay,
+  #kk-info-overlay,
+  #kk-vid-modal-overlay,
+  #kk-th-overlay,
+  #kk-wm-overlay,
+  #kk-tts-overlay,
+  #kk-dg-overlay {
+    padding: calc(8px + var(--kk-safe-top)) 8px calc(8px + var(--kk-safe-bottom)) 8px !important;
+  }
+
+  .kk-fx-modal,
+  .kk-info-modal,
+  .kk-th-modal,
+  .kk-wm-modal,
+  .kk-tts-modal,
+  .kk-dg-modal {
+    width: 100vw !important;
+    height: calc(var(--kk-vh) - 16px - var(--kk-safe-top) - var(--kk-safe-bottom)) !important;
+    max-height: none !important;
+    border-radius: 12px !important;
+  }
+
+  /* Stack 2-column studio layouts vertically so preview + controls both fit */
+  .kk-fx-body,
+  .kk-info-body,
+  .kk-th-body,
+  .kk-wm-pane.active,
+  .kk-tts-body {
+    flex-direction: column !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .kk-fx-side,
+  .kk-info-side,
+  .kk-th-right,
+  .kk-wm-side,
+  .kk-tts-left {
+    width: 100% !important;
+    max-width: 100% !important;
+    border-left: none !important;
+    border-right: none !important;
+    border-top: 1px solid #e2e8f0 !important;
+    flex-shrink: 0 !important;
+    overflow-y: visible !important;
+  }
+
+  .kk-tts-left textarea {
+    min-height: 150px !important;
+  }
+
+  .kk-fx-stage-col,
+  .kk-info-stage-col,
+  .kk-wm-stage-col,
+  .kk-tts-right,
+  .kk-dg-stage {
+    flex: none !important;
+    padding: 12px !important;
+  }
+
+  #kkWmCanvas {
+    max-height: 36vh !important;
+  }
+
+  /* Compact grid cards on narrow screens */
+  .kk-th-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+
+  .kk-vid-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* Hide side nav hover arrows on phones (use swipe gestures instead) */
+  .kk-pres-nav-zone {
+    display: none !important;
+  }
+
+  #kk-pres-grid {
+    padding: calc(16px + var(--kk-safe-top)) 14px calc(88px + var(--kk-safe-bottom)) !important;
+  }
+  .kk-pres-grid-list {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) !important;
+    gap: 10px !important;
+  }
+}
