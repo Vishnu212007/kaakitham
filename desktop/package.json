@@ -1,7 +1,7 @@
 {
   "name": "kaakitham-studio",
   "version": "1.0.0",
-  "description": "Kaakitham Studio — Local-first Word, PDF, PowerPoint & ZIP studio",
+  "description": "Kaakitham Studio - Local-first Word, PDF, PowerPoint & ZIP studio",
   "main": "main.js",
   "author": "Vishnu212007",
   "license": "MIT",
