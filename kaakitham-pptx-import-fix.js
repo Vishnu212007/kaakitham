@@ -723,16 +723,234 @@
     return `<div class="kkt-tx" style="justify-content:${justify};padding:${padT.toFixed(1)}px ${padR.toFixed(1)}px ${padB.toFixed(1)}px ${padL.toFixed(1)}px;">${pHtml.join("")}</div>`;
   }
 
-  // Image rendering (<a:srcRect> crop)
-  async function getMediaUrl(zip, target, blobCache) {
+  // Image rendering (<a:srcRect> crop) + KaakithamCore.media lifecycle
+  async function getMediaUrl(zip, target, blobCache, mediaScope = "pptx-fix") {
     if (blobCache[target]) return blobCache[target];
     const f = zip.file(target);
     if (!f) return "";
     const bytes = await f.async("uint8array");
     const ext = target.split(".").pop().toLowerCase();
-    const url = URL.createObjectURL(new Blob([bytes], { type: MIME_BY_EXT[ext] || "application/octet-stream" }));
+    const blob = new Blob([bytes], { type: MIME_BY_EXT[ext] || "application/octet-stream" });
+    const mediaApi = global.KaakithamCore && global.KaakithamCore.media;
+    const url = (mediaApi && typeof mediaApi.createUrl === "function")
+      ? mediaApi.createUrl(blob, mediaScope)
+      : URL.createObjectURL(blob);
     blobCache[target] = url;
     return url;
+  }
+
+  let svgDefSeq = 0;
+
+  function extractEffectsCss(spPr, theme, clrMap, useDropShadow) {
+    const effLst = child(spPr, "effectLst");
+    if (!effLst) return "";
+    const filters = [];
+    const shadows = [];
+    const shdw = child(effLst, "outerShdw");
+    if (shdw) {
+      const blur = Math.max(0, numAttr(shdw, "blurRad", 50800) / EMU_PER_PX);
+      const dist = Math.max(0, numAttr(shdw, "dist", 38100) / EMU_PER_PX);
+      const dirRad = (numAttr(shdw, "dir", 2700000) / 60000) * (Math.PI / 180);
+      const ox = dist * Math.cos(dirRad);
+      const oy = dist * Math.sin(dirRad);
+      const col = resolveColorFromContainer(shdw, theme, clrMap) || "rgba(0,0,0,0.28)";
+      shadows.push(`${ox.toFixed(1)}px ${oy.toFixed(1)}px ${blur.toFixed(1)}px ${col}`);
+      filters.push(`drop-shadow(${ox.toFixed(1)}px ${oy.toFixed(1)}px ${(blur * 0.65).toFixed(1)}px ${col})`);
+    }
+    const glow = child(effLst, "glow");
+    if (glow) {
+      const rad = Math.max(1, numAttr(glow, "rad", 63500) / EMU_PER_PX);
+      const col = resolveColorFromContainer(glow, theme, clrMap) || "rgba(56,189,248,0.55)";
+      shadows.push(`0 0 ${rad.toFixed(1)}px ${col}`);
+      filters.push(`drop-shadow(0 0 ${(rad * 0.65).toFixed(1)}px ${col})`);
+    }
+    if (useDropShadow) return filters.length ? `filter:${filters.join(" ")};` : "";
+    return shadows.length ? `box-shadow:${shadows.join(",")};` : "";
+  }
+
+  function extractLineInfo(spPr, styleEl, theme, clrMap) {
+    const lnEl = child(spPr, "ln");
+    let color = "";
+    let widthPx = 0;
+    let dash = "";
+    let headEnd = null;
+    let tailEnd = null;
+    if (lnEl) {
+      if (child(lnEl, "noFill")) {
+        return { none: true, color: "", widthPx: 0, dash: "", headEnd: null, tailEnd: null };
+      }
+      const solid = child(lnEl, "solidFill");
+      if (solid) {
+        widthPx = Math.max(0.75, numAttr(lnEl, "w", 12700) / EMU_PER_PX);
+        color = resolveColorFromContainer(solid, theme, clrMap) || "#000000";
+      }
+      const prstDash = child(lnEl, "prstDash")?.getAttribute("val") || "";
+      if (prstDash === "dash" || prstDash === "lgDash") dash = "6,4";
+      else if (prstDash === "dot" || prstDash === "sysDot") dash = "2,3";
+      else if (prstDash === "dashDot" || prstDash === "lgDashDot") dash = "6,3,2,3";
+      else if (prstDash === "sysDash") dash = "4,3";
+      const hNode = child(lnEl, "headEnd");
+      const tNode = child(lnEl, "tailEnd");
+      if (hNode && hNode.getAttribute("type") && hNode.getAttribute("type") !== "none") {
+        headEnd = { type: hNode.getAttribute("type"), w: hNode.getAttribute("w") || "med", len: hNode.getAttribute("len") || "med" };
+      }
+      if (tNode && tNode.getAttribute("type") && tNode.getAttribute("type") !== "none") {
+        tailEnd = { type: tNode.getAttribute("type"), w: tNode.getAttribute("w") || "med", len: tNode.getAttribute("len") || "med" };
+      }
+    }
+    if (!color) {
+      const lnRef = child(styleEl, "lnRef");
+      if (lnRef && numAttr(lnRef, "idx", 0) > 0) {
+        color = resolveColorFromContainer(lnRef, theme, clrMap) || "";
+        if (color) widthPx = 1.25;
+      }
+    }
+    return { none: false, color, widthPx, dash, headEnd, tailEnd };
+  }
+
+  function buildArrowMarker(id, endSpec, color, isStart) {
+    const scaleMap = { sm: 0.75, med: 1, lg: 1.35 };
+    const mw = 8 * (scaleMap[endSpec.len] || 1);
+    const mh = 8 * (scaleMap[endSpec.w] || 1);
+    const refX = isStart ? 1 : mw - 1;
+    const refY = mh / 2;
+    let body = "";
+    const t = endSpec.type;
+    if (t === "oval") {
+      body = `<circle cx="${(mw / 2).toFixed(2)}" cy="${refY.toFixed(2)}" r="${(Math.min(mw, mh) * 0.38).toFixed(2)}" fill="${color}"/>`;
+    } else if (t === "diamond") {
+      body = `<polygon points="0,${refY.toFixed(2)} ${(mw / 2).toFixed(2)},0 ${mw.toFixed(2)},${refY.toFixed(2)} ${(mw / 2).toFixed(2)},${mh.toFixed(2)}" fill="${color}"/>`;
+    } else if (t === "arrow") {
+      body = isStart
+        ? `<polyline points="${mw.toFixed(2)},1 1,${refY.toFixed(2)} ${mw.toFixed(2)},${(mh - 1).toFixed(2)}" fill="none" stroke="${color}" stroke-width="1.6"/>`
+        : `<polyline points="1,1 ${mw.toFixed(2)},${refY.toFixed(2)} 1,${(mh - 1).toFixed(2)}" fill="none" stroke="${color}" stroke-width="1.6"/>`;
+    } else {
+      const notch = t === "stealth" ? (isStart ? mw * 0.75 : mw * 0.25) : (isStart ? mw : 0);
+      body = isStart
+        ? `<polygon points="${mw.toFixed(2)},0 0,${refY.toFixed(2)} ${mw.toFixed(2)},${mh.toFixed(2)} ${notch.toFixed(2)},${refY.toFixed(2)}" fill="${color}"/>`
+        : `<polygon points="0,0 ${mw.toFixed(2)},${refY.toFixed(2)} 0,${mh.toFixed(2)} ${notch.toFixed(2)},${refY.toFixed(2)}" fill="${color}"/>`;
+    }
+    return `<marker id="${id}" markerWidth="${mw.toFixed(2)}" markerHeight="${mh.toFixed(2)}" refX="${refX.toFixed(2)}" refY="${refY.toFixed(2)}" orient="auto" markerUnits="strokeWidth">${body}</marker>`;
+  }
+
+  function renderConnectorSvg(r, lnInfo, flipH, flipV) {
+    const stroke = lnInfo.color || "#0f172a";
+    const sw = Math.max(1, lnInfo.widthPx || 1.5);
+    const w = Math.max(2, r.w);
+    const h = Math.max(2, r.h);
+    const x1 = flipH ? w : 0;
+    const x2 = flipH ? 0 : w;
+    const y1 = r.h < 2 ? h / 2 : (flipV ? h : 0);
+    const y2 = r.h < 2 ? h / 2 : (flipV ? 0 : h);
+    const defs = [];
+    let mStart = "";
+    let mEnd = "";
+    if (lnInfo.headEnd) {
+      const id = `kkt_m_${++svgDefSeq}`;
+      defs.push(buildArrowMarker(id, lnInfo.headEnd, stroke, true));
+      mStart = ` marker-start="url(#${id})"`;
+    }
+    if (lnInfo.tailEnd) {
+      const id = `kkt_m_${++svgDefSeq}`;
+      defs.push(buildArrowMarker(id, lnInfo.tailEnd, stroke, false));
+      mEnd = ` marker-end="url(#${id})"`;
+    }
+    const dashAttr = lnInfo.dash ? ` stroke-dasharray="${lnInfo.dash}"` : "";
+    return `<svg viewBox="0 0 ${w.toFixed(2)} ${h.toFixed(2)}" style="position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;">${defs.length ? `<defs>${defs.join("")}</defs>` : ""}<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="${stroke}" stroke-width="${sw.toFixed(2)}" stroke-linecap="round"${dashAttr}${mStart}${mEnd}/></svg>`;
+  }
+
+  function renderCustomGeomSvg(custGeom, r, box, fill, lnInfo) {
+    const pathLst = child(custGeom, "pathLst");
+    if (!pathLst) return "";
+    const paths = children(pathLst, "path");
+    if (!paths.length) return "";
+    const defs = [];
+    let svgFill = fill || "none";
+    if (svgFill.startsWith("linear-gradient(")) {
+      const stops = svgFill.match(/(#[0-9a-f]{3,8}|rgba?\([^)]+\))\s+(\d+)%/gi) || [];
+      if (stops.length >= 2) {
+        const gid = `kkt_g_${++svgDefSeq}`;
+        const stopEls = stops.map(st => {
+          const m = st.match(/^(.*)\s+(\d+)%$/);
+          return m ? `<stop offset="${m[2]}%" stop-color="${m[1].trim()}"/>` : "";
+        }).join("");
+        defs.push(`<linearGradient id="${gid}" x1="0%" y1="0%" x2="0%" y2="100%">${stopEls}</linearGradient>`);
+        svgFill = `url(#${gid})`;
+      } else {
+        svgFill = "none";
+      }
+    }
+    const strokeAttr = (!lnInfo.none && lnInfo.color)
+      ? ` stroke="${lnInfo.color}" stroke-width="${Math.max(1, lnInfo.widthPx || 1).toFixed(2)}" vector-effect="non-scaling-stroke"${lnInfo.dash ? ` stroke-dasharray="${lnInfo.dash}"` : ""}`
+      : "";
+    const defW = Math.max(1, box.w || r.w * EMU_PER_PX);
+    const defH = Math.max(1, box.h || r.h * EMU_PER_PX);
+    const pathEls = [];
+    let refW = defW;
+    let refH = defH;
+
+    paths.forEach((pEl, idx) => {
+      const pw = Math.max(1, numAttr(pEl, "w", defW));
+      const ph = Math.max(1, numAttr(pEl, "h", defH));
+      if (idx === 0) { refW = pw; refH = ph; }
+      const d = [];
+      let curX = 0;
+      let curY = 0;
+      for (const cmd of pEl.children) {
+        const tag = ln(cmd);
+        if (tag === "moveTo") {
+          const pt = child(cmd, "pt");
+          if (pt) {
+            curX = numAttr(pt, "x", 0);
+            curY = numAttr(pt, "y", 0);
+            d.push(`M${curX} ${curY}`);
+          }
+        } else if (tag === "lnTo") {
+          const pt = child(cmd, "pt");
+          if (pt) {
+            curX = numAttr(pt, "x", 0);
+            curY = numAttr(pt, "y", 0);
+            d.push(`L${curX} ${curY}`);
+          }
+        } else if (tag === "cubicBezTo") {
+          const pts = children(cmd, "pt");
+          if (pts.length === 3) {
+            curX = numAttr(pts[2], "x", 0);
+            curY = numAttr(pts[2], "y", 0);
+            d.push(`C${numAttr(pts[0], "x", 0)} ${numAttr(pts[0], "y", 0)} ${numAttr(pts[1], "x", 0)} ${numAttr(pts[1], "y", 0)} ${curX} ${curY}`);
+          }
+        } else if (tag === "quadBezTo") {
+          const pts = children(cmd, "pt");
+          if (pts.length === 2) {
+            curX = numAttr(pts[1], "x", 0);
+            curY = numAttr(pts[1], "y", 0);
+            d.push(`Q${numAttr(pts[0], "x", 0)} ${numAttr(pts[0], "y", 0)} ${curX} ${curY}`);
+          }
+        } else if (tag === "arcTo") {
+          const wR = Math.max(1, numAttr(cmd, "wR", 0));
+          const hR = Math.max(1, numAttr(cmd, "hR", 0));
+          const stAng = numAttr(cmd, "stAng", 0);
+          const swAng = numAttr(cmd, "swAng", 0);
+          const st = (stAng / 60000) * (Math.PI / 180);
+          const sw = (swAng / 60000) * (Math.PI / 180);
+          const cx = curX - wR * Math.cos(st);
+          const cy = curY - hR * Math.sin(st);
+          curX = cx + wR * Math.cos(st + sw);
+          curY = cy + hR * Math.sin(st + sw);
+          const largeArc = Math.abs(swAng) > 10800000 ? 1 : 0;
+          const sweep = swAng >= 0 ? 1 : 0;
+          d.push(`A${wR} ${hR} 0 ${largeArc} ${sweep} ${curX.toFixed(2)} ${curY.toFixed(2)}`);
+        } else if (tag === "close") {
+          d.push("Z");
+        }
+      }
+      if (d.length) {
+        const pFill = pEl.getAttribute("fill") === "none" ? "none" : svgFill;
+        pathEls.push(`<path d="${d.join(" ")}" fill="${pFill}"${strokeAttr}/>`);
+      }
+    });
+    if (!pathEls.length) return "";
+    return `<svg viewBox="0 0 ${refW} ${refH}" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;">${defs.length ? `<defs>${defs.join("")}</defs>` : ""}${pathEls.join("")}</svg>`;
   }
 
   async function renderPic(picEl, ctx, parentT) {
@@ -744,7 +962,7 @@
     const rId = getRelAttr(child(blipFill, "blip"), "embed");
     const rel = ctx.rels[rId];
     if (!rel || rel.external) return "";
-    const url = await getMediaUrl(ctx.zip, rel.target, ctx.blobCache);
+    const url = await getMediaUrl(ctx.zip, rel.target, ctx.blobCache, ctx.mediaScope);
     if (!url) return "";
 
     const srcRect = child(blipFill, "srcRect");
@@ -761,11 +979,12 @@
       r.flipV ? "scaleY(-1)" : ""
     ].filter(Boolean).join(" ");
     const tfStyle = tf ? `transform:${tf};` : "";
+    const fxStyle = extractEffectsCss(spPr, ctx.theme, ctx.clrMap, true);
     const imgStyle = `position:absolute;width:${(100 / vw).toFixed(2)}%;height:${(100 / vh).toFixed(2)}%;left:${((-l * 100) / vw).toFixed(2)}%;top:${((-t * 100) / vh).toFixed(2)}%;object-fit:fill;`;
-    return `<div class="kkt-el kkt-pic" style="left:${r.x.toFixed(2)}px;top:${r.y.toFixed(2)}px;width:${r.w.toFixed(2)}px;height:${r.h.toFixed(2)}px;overflow:hidden;${tfStyle}"><img src="${url}" alt="" style="${imgStyle}" draggable="false"></div>`;
+    return `<div class="kkt-el kkt-pic" style="left:${r.x.toFixed(2)}px;top:${r.y.toFixed(2)}px;width:${r.w.toFixed(2)}px;height:${r.h.toFixed(2)}px;overflow:hidden;${tfStyle}${fxStyle}"><img src="${url}" alt="" style="${imgStyle}" draggable="false"></div>`;
   }
 
-  // Shape rendering (fill + border + text + full placeholder chain)
+  // Shape rendering (fill + border + text + custGeom + connectors + effects + placeholder chain)
   function renderShape(spEl, ctx, parentT, skipPlaceholders) {
     const ph = getPhEl(spEl);
     if (skipPlaceholders && ph) return "";
@@ -819,21 +1038,39 @@
       }
     }
     const border = extractBorder(spPr, styleEl, ctx.theme, ctx.clrMap);
+    const lnInfo = extractLineInfo(spPr, styleEl, ctx.theme, ctx.clrMap);
 
     let prstGeom = child(spPr, "prstGeom");
-    if (!prstGeom) {
+    let custGeom = child(spPr, "custGeom");
+    if (!prstGeom && !custGeom) {
       for (const phItem of phChain) {
         prstGeom = child(phItem.spPr, "prstGeom");
-        if (prstGeom) break;
+        custGeom = child(phItem.spPr, "custGeom");
+        if (prstGeom || custGeom) break;
       }
     }
     const prst = prstGeom?.getAttribute("prst") || "rect";
+    const isConnector = ln(spEl) === "cxnSp" || prst === "line" || /^straightConnector/i.test(prst);
+    const connR = isConnector
+      ? {
+          ...r,
+          x: r.w < 2 ? r.x - 1 : r.x,
+          y: r.h < 2 ? r.y - 1 : r.y,
+          w: Math.max(2, r.w),
+          h: Math.max(2, r.h)
+        }
+      : r;
+    const custSvg = (!isConnector && custGeom) ? renderCustomGeomSvg(custGeom, r, box, fill, lnInfo) : "";
+    const connSvg = isConnector ? renderConnectorSvg(connR, lnInfo, r.flipH, r.flipV) : "";
     const radius = prst === "ellipse" ? "50%" : prst === "roundRect" ? "10px" : "0";
-    const tf = [
-      r.rot ? `rotate(${r.rot.toFixed(2)}deg)` : "",
-      r.flipH ? "scaleX(-1)" : "",
-      r.flipV ? "scaleY(-1)" : ""
-    ].filter(Boolean).join(" ");
+    const tf = isConnector
+      ? (r.rot ? `rotate(${r.rot.toFixed(2)}deg)` : "")
+      : [
+          r.rot ? `rotate(${r.rot.toFixed(2)}deg)` : "",
+          r.flipH ? "scaleX(-1)" : "",
+          r.flipV ? "scaleY(-1)" : ""
+        ].filter(Boolean).join(" ");
+    const fxStyle = extractEffectsCss(spPr, ctx.theme, ctx.clrMap, !!(custSvg || connSvg));
 
     const trace = {};
     const txHtml = renderTxBody(child(spEl, "txBody"), ctx, styleEl, phType, {
@@ -859,9 +1096,11 @@
       });
     }
 
-    const bgStyle = fill ? `background:${fill};` : "";
+    const useCssBox = !custSvg && !connSvg;
+    const bgStyle = (useCssBox && fill) ? `background:${fill};` : "";
+    const borderStyle = useCssBox ? `border:${border};border-radius:${radius};` : "border:none;";
     const tfStyle = tf ? `transform:${tf};` : "";
-    return `<div class="kkt-el kkt-sp" style="left:${r.x.toFixed(2)}px;top:${r.y.toFixed(2)}px;width:${r.w.toFixed(2)}px;height:${r.h.toFixed(2)}px;${bgStyle}border:${border};border-radius:${radius};${tfStyle}">${txHtml}</div>`;
+    return `<div class="kkt-el kkt-sp" style="left:${connR.x.toFixed(2)}px;top:${connR.y.toFixed(2)}px;width:${connR.w.toFixed(2)}px;height:${connR.h.toFixed(2)}px;${bgStyle}${borderStyle}${tfStyle}${fxStyle}">${custSvg}${connSvg}${txHtml}</div>`;
   }
 
   // Table rendering (<a:tbl> + tableStyles.xml)
@@ -928,7 +1167,146 @@
     return `<div class="kkt-el kkt-tbl" style="left:${r.x.toFixed(2)}px;top:${r.y.toFixed(2)}px;width:${r.w.toFixed(2)}px;height:${r.h.toFixed(2)}px;"><table style="width:100%;height:100%;border-collapse:collapse;table-layout:fixed;">${rowsHtml}</table></div>`;
   }
 
-  // SmartArt / GraphicFrame
+  function renderChartSummary(chartRoot, r, ctx) {
+    if (!chartRoot) return "";
+    const findFirst = (node, name) => {
+      if (!node) return null;
+      const all = node.getElementsByTagName("*");
+      for (let i = 0; i < all.length; i++) if (ln(all[i]) === name) return all[i];
+      return null;
+    };
+    const titleNode = findFirst(chartRoot, "title");
+    const titleParts = titleNode ? Array.from(titleNode.getElementsByTagName("*")).filter(n => ln(n) === "t").map(n => n.textContent || "") : [];
+    const chartTitle = titleParts.join("").trim() || "Chart";
+    const plotArea = findFirst(chartRoot, "plotArea");
+    if (!plotArea) return "";
+
+    const chartTypes = ["barChart", "bar3DChart", "lineChart", "pieChart", "doughnutChart", "areaChart", "scatterChart", "radarChart"];
+    let chartTypeEl = null;
+    let chartKind = "bar";
+    for (const ct of chartTypes) {
+      const hit = findFirst(plotArea, ct);
+      if (hit) {
+        chartTypeEl = hit;
+        chartKind = ct.replace(/3DChart|Chart/g, "");
+        break;
+      }
+    }
+    if (!chartTypeEl) return "";
+
+    const series = children(chartTypeEl, "ser").slice(0, 6).map((ser, sIdx) => {
+      const tx = findFirst(ser, "tx");
+      const nameEl = tx ? (findFirst(tx, "v") || findFirst(tx, "t")) : null;
+      const name = (nameEl?.textContent || `Series ${sIdx + 1}`).trim();
+      const catEl = findFirst(ser, "cat") || findFirst(ser, "xVal");
+      const cats = catEl ? Array.from(catEl.getElementsByTagName("*")).filter(n => ln(n) === "v").map(n => (n.textContent || "").trim()) : [];
+      const valEl = findFirst(ser, "val") || findFirst(ser, "yVal");
+      const vals = valEl ? Array.from(valEl.getElementsByTagName("*")).filter(n => ln(n) === "v").map(n => Number(n.textContent) || 0) : [];
+      const spPr = child(ser, "spPr");
+      const col = resolveFillFromNode(spPr, ctx.theme, ctx.clrMap);
+      return { name, cats, vals, color: (col && col.startsWith("#")) ? col : "" };
+    });
+    if (!series.length) return "";
+
+    const palette = [
+      ctx.theme?.colors?.accent1 || "#156082",
+      ctx.theme?.colors?.accent2 || "#E97132",
+      ctx.theme?.colors?.accent3 || "#196B24",
+      ctx.theme?.colors?.accent4 || "#0F9ED5",
+      ctx.theme?.colors?.accent5 || "#A02B93",
+      ctx.theme?.colors?.accent6 || "#4EA72E"
+    ];
+    const w = Math.max(120, Math.round(r.w));
+    const h = Math.max(90, Math.round(r.h));
+    const padL = 34, padR = 16, padT = 32, padB = 34;
+    const plotW = Math.max(40, w - padL - padR);
+    const plotH = Math.max(30, h - padT - padB);
+    const cats = (series[0].cats.length ? series[0].cats : series[0].vals.map((_, i) => String(i + 1))).slice(0, 12);
+    const allVals = series.flatMap(s => s.vals.slice(0, 12));
+    const maxV = Math.max(1, ...allVals.map(v => Math.max(0, v)));
+
+    let svgBody = `<rect width="100%" height="100%" rx="8" fill="rgba(255,255,255,0.94)" stroke="#cbd5e1"/>`;
+    svgBody += `<text x="${(w / 2).toFixed(1)}" y="20" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a" font-family="Segoe UI,Arial,sans-serif">${esc(chartTitle)}</text>`;
+
+    if ((chartKind === "pie" || chartKind === "doughnut") && series[0].vals.length) {
+      const vals = series[0].vals.map(v => Math.max(0, v));
+      const tot = vals.reduce((a, b) => a + b, 0) || 1;
+      const cx = w * 0.36;
+      const cy = padT + plotH / 2;
+      const rad = Math.max(18, Math.min(cx - 12, plotH / 2 - 4));
+      let ang = -Math.PI / 2;
+      vals.slice(0, 8).forEach((v, idx) => {
+        const sweep = (v / tot) * Math.PI * 2;
+        const end = ang + sweep;
+        const x1 = cx + Math.cos(ang) * rad;
+        const y1 = cy + Math.sin(ang) * rad;
+        const x2 = cx + Math.cos(end) * rad;
+        const y2 = cy + Math.sin(end) * rad;
+        const large = sweep > Math.PI ? 1 : 0;
+        const c = palette[idx % palette.length];
+        if (sweep >= Math.PI * 1.999) {
+          svgBody += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${rad.toFixed(1)}" fill="${c}"/>`;
+        } else if (sweep > 0.001) {
+          svgBody += `<path d="M${cx.toFixed(1)} ${cy.toFixed(1)} L${x1.toFixed(1)} ${y1.toFixed(1)} A${rad.toFixed(1)} ${rad.toFixed(1)} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z" fill="${c}" stroke="#fff" stroke-width="1.5"/>`;
+        }
+        const ly = padT + 14 + idx * 15;
+        if (ly < h - 8) {
+          svgBody += `<rect x="${(cx + rad + 16).toFixed(1)}" y="${(ly - 8).toFixed(1)}" width="8" height="8" rx="2" fill="${c}"/>`;
+          svgBody += `<text x="${(cx + rad + 28).toFixed(1)}" y="${ly.toFixed(1)}" font-size="10" fill="#334155" font-family="Segoe UI,Arial,sans-serif">${esc((cats[idx] || `#${idx + 1}`).slice(0, 14))}</text>`;
+        }
+        ang = end;
+      });
+      if (chartKind === "doughnut") {
+        svgBody += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(rad * 0.48).toFixed(1)}" fill="#ffffff"/>`;
+      }
+    } else {
+      svgBody += `<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#94a3b8" stroke-width="1"/>`;
+      svgBody += `<line x1="${padL}" y1="${padT + plotH}" x2="${padL + plotW}" y2="${padT + plotH}" stroke="#94a3b8" stroke-width="1"/>`;
+      const nCats = Math.max(1, cats.length);
+      const groupW = plotW / nCats;
+      if (chartKind === "line" || chartKind === "area" || chartKind === "scatter" || chartKind === "radar") {
+        series.forEach((s, sIdx) => {
+          const col = s.color || palette[sIdx % palette.length];
+          const pts = s.vals.slice(0, nCats).map((v, i) => {
+            const x = nCats === 1 ? (padL + plotW / 2) : (padL + i * (plotW / (nCats - 1)));
+            const y = padT + plotH - (Math.max(0, v) / maxV) * plotH;
+            return `${x.toFixed(1)},${y.toFixed(1)}`;
+          });
+          if (pts.length) {
+            svgBody += `<polyline points="${pts.join(" ")}" fill="none" stroke="${col}" stroke-width="2.2"/>`;
+            pts.forEach(p => {
+              const [px, py] = p.split(",");
+              svgBody += `<circle cx="${px}" cy="${py}" r="3" fill="${col}"/>`;
+            });
+          }
+        });
+      } else {
+        const nSer = series.length;
+        const barW = Math.max(4, (groupW * 0.72) / nSer);
+        cats.forEach((cat, cIdx) => {
+          series.forEach((s, sIdx) => {
+            const v = Math.max(0, s.vals[cIdx] || 0);
+            const bh = (v / maxV) * plotH;
+            const bx = padL + cIdx * groupW + groupW * 0.14 + sIdx * barW;
+            const by = padT + plotH - bh;
+            const col = s.color || palette[sIdx % palette.length];
+            svgBody += `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${Math.max(2, barW - 1).toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="${col}"/>`;
+          });
+          const lx = padL + cIdx * groupW + groupW / 2;
+          svgBody += `<text x="${lx.toFixed(1)}" y="${(padT + plotH + 12).toFixed(1)}" text-anchor="middle" font-size="9" fill="#475569" font-family="Segoe UI,Arial,sans-serif">${esc(cat.slice(0, 8))}</text>`;
+        });
+      }
+      series.slice(0, 4).forEach((s, sIdx) => {
+        const lx = padL + sIdx * Math.min(110, plotW / Math.max(1, series.length));
+        const col = s.color || palette[sIdx % palette.length];
+        svgBody += `<rect x="${lx.toFixed(1)}" y="${(h - 14).toFixed(1)}" width="8" height="8" rx="2" fill="${col}"/>`;
+        svgBody += `<text x="${(lx + 11).toFixed(1)}" y="${(h - 7).toFixed(1)}" font-size="9" fill="#334155" font-family="Segoe UI,Arial,sans-serif">${esc(s.name.slice(0, 14))}</text>`;
+      });
+    }
+    return `<div class="kkt-el kkt-chart" style="left:${r.x.toFixed(2)}px;top:${r.y.toFixed(2)}px;width:${r.w.toFixed(2)}px;height:${r.h.toFixed(2)}px;overflow:hidden;"><svg viewBox="0 0 ${w} ${h}" style="width:100%;height:100%;display:block;">${svgBody}</svg></div>`;
+  }
+
+  // SmartArt / GraphicFrame / Chart
   async function renderGraphicFrame(frameEl, ctx, parentT) {
     const xfrm = child(frameEl, "xfrm");
     const off = child(xfrm, "off"), ext = child(xfrm, "ext");
@@ -939,6 +1317,16 @@
     const graphicData = child(child(frameEl, "graphic"), "graphicData");
     const tbl = child(graphicData, "tbl");
     if (tbl) return renderTable(tbl, r, ctx);
+
+    const chartEl = child(graphicData, "chart");
+    if (chartEl) {
+      const rId = getRelAttr(chartEl, "id");
+      const chartRel = rId ? ctx.rels[rId] : null;
+      if (chartRel && !chartRel.external && chartRel.target) {
+        const chartRoot = await readXml(ctx.zip, chartRel.target);
+        if (chartRoot) return renderChartSummary(chartRoot, r, ctx);
+      }
+    }
 
     const diagRel = Object.values(ctx.rels).find((rel) => !rel.external && rel.target && rel.type.endsWith("/diagramDrawing"));
     if (diagRel) {
@@ -973,8 +1361,9 @@
   }
 
   // Public API
-  async function importPptxFixed(arrayBufferOrFile, mountContainer) {
+  async function importPptxFixed(arrayBufferOrFile, mountContainer, options = {}) {
     const zip = await JSZip.loadAsync(arrayBufferOrFile);
+    const mediaScope = String((options && options.mediaScope) || "pptx-fix");
     const presEl = await readXml(zip, "ppt/presentation.xml");
     if (!presEl) {
       throw new Error("Invalid PPTX package: missing or malformed ppt/presentation.xml");
@@ -1022,6 +1411,9 @@
       const cSld = child(slideEl, "cSld");
       const spTree = child(cSld, "spTree");
       const ctx = await loadSlideContext(zip, slideRel.target, slideEl, i + 1, theme, tableStyles, blobCache, debugLog);
+      ctx.mediaScope = mediaScope;
+      ctx.layoutCtx.mediaScope = mediaScope;
+      ctx.masterCtx.mediaScope = mediaScope;
 
       const slideBgPr = child(child(cSld, "bg"), "bgPr");
       const bgFill =
@@ -1056,7 +1448,17 @@
       console.groupEnd();
     }
 
-    return { slideCount: sldIds.length, slideW, slideH, disconnect: () => ro.disconnect() };
+    const revokeMedia = () => {
+      const mediaApi = global.KaakithamCore && global.KaakithamCore.media;
+      Object.values(blobCache).forEach((url) => {
+        if (mediaApi && typeof mediaApi.revokeUrl === "function") mediaApi.revokeUrl(url);
+        else if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+          try { URL.revokeObjectURL(url); } catch (_) {}
+        }
+      });
+    };
+
+    return { slideCount: sldIds.length, slideW, slideH, disconnect: () => ro.disconnect(), revokeMedia };
   }
 
   global.KaakithamPptxFix = { importPptxFixed };

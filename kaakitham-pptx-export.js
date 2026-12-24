@@ -597,7 +597,7 @@
         const w = img.naturalWidth || 400;
         const h = img.naturalHeight || 300;
         let dataUrl = src;
-        if (/^data:image\/(svg\+xml|webp)/i.test(src)) {
+        if (/^(?:data:image\/(?:svg\+xml|webp)|blob:)/i.test(src)) {
           try {
             const c = document.createElement('canvas');
             c.width = w;
@@ -678,7 +678,22 @@
 
   async function resolveSlideBackground(page, height) {
     const background = page && page.bgStyle;
-    if (!background || typeof background !== 'object') return null;
+    if (!background || typeof background !== 'object') {
+      const rawBg = String((page && page.slideBg) || '').trim();
+      if (!rawBg) return null;
+      const hex = toHex6(rawBg, null);
+      if (hex) return { type: 'solid', color: hex };
+      const gradColors = rawBg.match(/#[0-9a-f]{3,6}|rgba?\([^)]+\)/gi);
+      if (/linear-gradient/i.test(rawBg) && gradColors && gradColors.length >= 2) {
+        const from = `#${toHex6(gradColors[0], '312E81')}`;
+        const to = `#${toHex6(gradColors[gradColors.length - 1], '4F46E5')}`;
+        const angMatch = rawBg.match(/(-?\d+(?:\.\d+)?)deg/i);
+        const angle = angMatch ? Number(angMatch[1]) : 135;
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="${Math.round(1920 * height / SLIDE_W)}"><defs><linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%" gradientTransform="rotate(${angle} .5 .5)"><stop offset="0%" stop-color="${from}"/><stop offset="100%" stop-color="${to}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/></svg>`;
+        return { type: 'image', data: await svgToPngData(svg, 1920, Math.round(1920 * height / SLIDE_W)) };
+      }
+      return null;
+    }
     if (background.type === 'solid') {
       return { type: 'solid', color: normalizedColor(background.color, 'FFFFFF') };
     }
@@ -1043,14 +1058,20 @@
       triggerBlobDownload(blob, fileName);
       return;
     }
-    const url = URL.createObjectURL(blob);
+    const mediaApi = window.KaakithamCore && window.KaakithamCore.media;
+    const url = (mediaApi && typeof mediaApi.createUrl === 'function')
+      ? mediaApi.createUrl(blob, 'pptx-export')
+      : URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
     link.download = fileName;
     document.body.appendChild(link);
     link.click();
     link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTimeout(() => {
+      if (mediaApi && typeof mediaApi.revokeUrl === 'function') mediaApi.revokeUrl(url);
+      else URL.revokeObjectURL(url);
+    }, 1000);
   }
 
   async function renderPageToSlides(pptx, page, slideIndex, exportedSlideSpecs) {

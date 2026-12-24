@@ -9,7 +9,11 @@
     '.pdf-tools-modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;}',
     '.pdf-tools-scroll{overflow:auto;min-height:0;flex:1;}',
     '.pdf-tools-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;padding:4px;}',
-    '.pdf-tools-organizer-card{min-width:0;padding:8px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-subtle);cursor:grab;overflow:hidden;}',
+    '.pdf-tools-organizer-card{position:relative;min-width:0;padding:8px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-subtle);cursor:grab;overflow:hidden;transition:border-color .12s,background .12s;}',
+    '.pdf-tools-organizer-card.selected{border-color:var(--brand);background:var(--brand-soft);outline:2px solid var(--brand);}',
+    '.pdf-tools-select-badge{position:absolute;top:12px;left:12px;z-index:3;width:20px;height:20px;border-radius:5px;border:1.5px solid #94a3b8;background:rgba(255,255,255,0.92);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;cursor:pointer;}',
+    '.pdf-tools-organizer-card.selected .pdf-tools-select-badge{background:var(--brand);border-color:var(--brand);}',
+    '.pdf-tools-bulk-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-subtle);font-size:.78rem;}',
     '.pdf-tools-organizer-card.dragging{opacity:.45;}',
     '.pdf-tools-organizer-card.drag-over{outline:2px solid var(--brand);}',
     '.pdf-tools-thumb{height:205px;overflow:hidden;display:flex;align-items:center;justify-content:center;padding:18px;background:#fff;color:#0f172a;border:1px solid #d5dbe5;box-shadow:0 2px 6px rgba(15,23,42,.08);text-align:left;white-space:pre-wrap;word-break:break-word;font:10px/1.35 Inter,system-ui,sans-serif;}',
@@ -70,7 +74,16 @@
   organizerModal.innerHTML = [
     '<div class="pdf-tools-modal-head"><strong>Visual Page Organizer</strong>',
     '<button class="tool-btn" type="button" data-close aria-label="Close">✕</button></div>',
-    '<div class="word-pro-dialog-note">Drag pages to reorder. Rotate, duplicate, or delete pages, then apply your changes.</div>',
+    '<div class="word-pro-dialog-note">Drag pages to reorder. Click or Shift+click pages for multi-select bulk actions, or rotate, duplicate, or delete individually.</div>',
+    '<div class="pdf-tools-bulk-bar" id="pdfToolsBulkBar">',
+    '<span id="pdfToolsSelectionCount">0 selected</span>',
+    '<div style="display:flex;flex-wrap:wrap;gap:6px;">',
+    '<button class="btn btn-sm" type="button" id="pdfToolsSelectAll">Select All</button>',
+    '<button class="btn btn-sm" type="button" id="pdfToolsClearSelection">Clear</button>',
+    '<button class="btn btn-sm" type="button" id="pdfToolsBulkRotate">Rotate Selected</button>',
+    '<button class="btn btn-sm" type="button" id="pdfToolsBulkDuplicate">Duplicate Selected</button>',
+    '<button class="btn btn-sm btn-danger" type="button" id="pdfToolsBulkDelete">Delete Selected</button>',
+    '</div></div>',
     '<div class="pdf-tools-scroll"><div class="pdf-tools-grid" id="pdfToolsOrganizerGrid"></div></div>',
     '<div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn" type="button" data-close>Cancel</button>',
     '<button class="btn btn-primary" type="button" id="pdfToolsOrganizerApply">Apply Changes</button></div>'
@@ -80,12 +93,97 @@
 
   let organizerPages = [];
   let organizerDragIndex = null;
+  let organizerSelected = new Set();
+  let organizerLastClicked = null;
+
+  function updateBulkSelectionUI() {
+    const count = organizerSelected.size;
+    const countEl = $('pdfToolsSelectionCount');
+    if (countEl) countEl.textContent = `${count} selected`;
+    const hasSel = count > 0;
+    ['pdfToolsClearSelection', 'pdfToolsBulkRotate', 'pdfToolsBulkDuplicate', 'pdfToolsBulkDelete'].forEach(id => {
+      const btn = $(id);
+      if (btn) btn.disabled = !hasSel;
+    });
+  }
+
+  function handleOrganizerSelect(index, event) {
+    if (event && event.shiftKey && organizerLastClicked !== null) {
+      const start = Math.min(organizerLastClicked, index);
+      const end = Math.max(organizerLastClicked, index);
+      if (!event.ctrlKey && !event.metaKey) organizerSelected.clear();
+      for (let i = start; i <= end; i++) organizerSelected.add(i);
+    } else if (event && (event.ctrlKey || event.metaKey)) {
+      if (organizerSelected.has(index)) organizerSelected.delete(index);
+      else organizerSelected.add(index);
+      organizerLastClicked = index;
+    } else {
+      if (organizerSelected.has(index) && organizerSelected.size === 1) {
+        organizerSelected.clear();
+      } else {
+        organizerSelected.clear();
+        organizerSelected.add(index);
+      }
+      organizerLastClicked = index;
+    }
+    renderOrganizerGrid();
+  }
+
+  $('pdfToolsSelectAll').addEventListener('click', () => {
+    organizerSelected = new Set(organizerPages.map((_, i) => i));
+    organizerLastClicked = organizerPages.length ? organizerPages.length - 1 : null;
+    renderOrganizerGrid();
+  });
+
+  $('pdfToolsClearSelection').addEventListener('click', () => {
+    organizerSelected.clear();
+    organizerLastClicked = null;
+    renderOrganizerGrid();
+  });
+
+  $('pdfToolsBulkRotate').addEventListener('click', () => {
+    if (!organizerSelected.size) return;
+    organizerSelected.forEach(idx => {
+      if (organizerPages[idx]) {
+        organizerPages[idx].rotation = ((Number(organizerPages[idx].rotation) || 0) + 90) % 360;
+      }
+    });
+    renderOrganizerGrid();
+  });
+
+  $('pdfToolsBulkDuplicate').addEventListener('click', () => {
+    if (!organizerSelected.size) return;
+    const indices = Array.from(organizerSelected).sort((a, b) => a - b);
+    const nextSelected = new Set();
+    let offset = 0;
+    indices.forEach(origIdx => {
+      const insertAt = origIdx + 1 + offset;
+      organizerPages.splice(insertAt, 0, clonePages([organizerPages[origIdx + offset]])[0]);
+      nextSelected.add(insertAt);
+      offset++;
+    });
+    organizerSelected = nextSelected;
+    renderOrganizerGrid();
+  });
+
+  $('pdfToolsBulkDelete').addEventListener('click', () => {
+    if (!organizerSelected.size) return;
+    if (organizerPages.length - organizerSelected.size < 1) {
+      return showToast('Keep at least one page in the document');
+    }
+    organizerPages = organizerPages.filter((_, idx) => !organizerSelected.has(idx));
+    organizerSelected.clear();
+    organizerLastClicked = null;
+    renderOrganizerGrid();
+  });
 
   function openOrganizer() {
     if (!Array.isArray(pages) || pages.length === 0) return showToast('Open a document before organizing pages');
     if (typeof syncAllEditablesToState === 'function') syncAllEditablesToState();
     if (viewMode !== 'editor') setViewMode('editor');
     organizerPages = clonePages(pages);
+    organizerSelected.clear();
+    organizerLastClicked = null;
     renderOrganizerGrid();
     organizerModal.classList.add('open');
   }
@@ -94,10 +192,31 @@
     const grid = $('pdfToolsOrganizerGrid');
     grid.replaceChildren();
     organizerPages.forEach((page, index) => {
+      const isSelected = organizerSelected.has(index);
       const card = document.createElement('div');
-      card.className = 'pdf-tools-organizer-card';
+      card.className = 'pdf-tools-organizer-card' + (isSelected ? ' selected' : '');
       card.draggable = true;
       card.dataset.index = String(index);
+
+      const selBadge = document.createElement('button');
+      selBadge.type = 'button';
+      selBadge.className = 'pdf-tools-select-badge';
+      selBadge.textContent = isSelected ? '✓' : '';
+      selBadge.title = 'Select page (Shift+click for range)';
+      selBadge.setAttribute('aria-label', `Select page ${index + 1}`);
+      selBadge.addEventListener('click', event => {
+        event.stopPropagation();
+        if (event.shiftKey || event.ctrlKey || event.metaKey) {
+          handleOrganizerSelect(index, event);
+        } else {
+          if (organizerSelected.has(index)) organizerSelected.delete(index);
+          else organizerSelected.add(index);
+          organizerLastClicked = index;
+          renderOrganizerGrid();
+        }
+      });
+      card.appendChild(selBadge);
+
       const thumb = document.createElement('div');
       thumb.className = 'pdf-tools-thumb';
       const rot = Number(page.rotation) || 0;
@@ -121,10 +240,17 @@
       const actionGroup = document.createElement('span');
       [
         ['Rotate', () => { page.rotation = ((Number(page.rotation) || 0) + 90) % 360; renderOrganizerGrid(); }],
-        ['Duplicate', () => { organizerPages.splice(index + 1, 0, clonePages([page])[0]); renderOrganizerGrid(); }],
+        ['Duplicate', () => {
+          organizerPages.splice(index + 1, 0, clonePages([page])[0]);
+          organizerSelected.clear();
+          organizerLastClicked = null;
+          renderOrganizerGrid();
+        }],
         ['Delete', () => {
           if (organizerPages.length <= 1) return showToast('Keep at least one page in the document');
           organizerPages.splice(index, 1);
+          organizerSelected.clear();
+          organizerLastClicked = null;
           renderOrganizerGrid();
         }]
       ].forEach(([text, action]) => {
@@ -132,11 +258,15 @@
         button.type = 'button';
         button.className = `btn${text === 'Delete' ? ' btn-danger' : ''}`;
         button.textContent = text;
-        button.addEventListener('click', action);
+        button.addEventListener('click', ev => {
+          ev.stopPropagation();
+          action();
+        });
         actionGroup.appendChild(button);
       });
       actions.append(label, actionGroup);
       card.appendChild(actions);
+      card.addEventListener('click', event => handleOrganizerSelect(index, event));
       card.addEventListener('dragstart', event => {
         organizerDragIndex = index;
         card.classList.add('dragging');
@@ -158,10 +288,13 @@
         if (organizerDragIndex === null || organizerDragIndex === index) return;
         const moved = organizerPages.splice(organizerDragIndex, 1)[0];
         organizerPages.splice(index, 0, moved);
+        organizerSelected.clear();
+        organizerLastClicked = null;
         renderOrganizerGrid();
       });
       grid.appendChild(card);
     });
+    updateBulkSelectionUI();
   }
 
   function applyOrganizer() {

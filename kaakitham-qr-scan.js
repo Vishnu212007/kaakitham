@@ -19,6 +19,8 @@
     : 'https://kaakitham.onrender.com';
   const shareUploadCache = new Map();
   let qrRenderSeq = 0;
+  let qrRenderTimer = null;
+  let activeQrUploadCtrl = null;
   let lastRemoteFileError = '';
 
   let modal = null;
@@ -263,6 +265,10 @@
   }
 
   async function uploadExactFileForQr(blobOrFile, fileName, cacheKey) {
+    if (activeQrUploadCtrl) {
+      try { activeQrUploadCtrl.abort(); } catch (_) {}
+      activeQrUploadCtrl = null;
+    }
     if (cacheKey && shareUploadCache.has(cacheKey)) {
       return shareUploadCache.get(cacheKey);
     }
@@ -270,7 +276,9 @@
       throw new Error('File exceeds 20 MB QR relay limit.');
     }
     const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), 45000) : null;
+    activeQrUploadCtrl = ctrl;
+    let timedOut = false;
+    const timer = ctrl ? setTimeout(() => { timedOut = true; ctrl.abort(); }, 45000) : null;
     try {
       const endpoint = `${DEFAULT_SHARE_RELAY}/api/qr-share?fileName=${encodeURIComponent(fileName)}`;
       const res = await fetch(endpoint, {
@@ -285,8 +293,12 @@
       }
       if (cacheKey) shareUploadCache.set(cacheKey, data);
       return data;
+    } catch (err) {
+      if (timedOut) throw new Error('Relay upload timed out after 45s.');
+      throw err;
     } finally {
       if (timer) clearTimeout(timer);
+      if (activeQrUploadCtrl === ctrl) activeQrUploadCtrl = null;
     }
   }
 
@@ -538,18 +550,24 @@
     }
     if (st) st.textContent = 'Starting camera... Point at any Kaakitham or document QR code.';
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
+      const nextStream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
         audio: false
       });
+      if (!modal || !modal.classList.contains('open')) {
+        nextStream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
+        return;
+      }
+      stream = nextStream;
       v.srcObject = stream;
       await v.play().catch(() => {});
       if (st) st.textContent = 'Scanning live... Hold QR steady inside the frame.';
       scanTimer = setInterval(async () => {
-        if (scanningBusy || !v.videoWidth || !v.videoHeight) return;
+        if (scanningBusy || !stream || !modal || !modal.classList.contains('open') || !v.videoWidth || !v.videoHeight) return;
         scanningBusy = true;
         try {
           const val = await decodeQrFromSource(v, v.videoWidth, v.videoHeight);
+          if (!stream || !modal || !modal.classList.contains('open')) return;
           if (val) {
             await handleDecodedText(val);
           }
@@ -796,7 +814,7 @@
             built.pendingUpload.fileName,
             built.pendingUpload.cacheKey
           );
-          if (mySeq !== qrRenderSeq) return;
+          if (mySeq !== qrRenderSeq || !modal || !modal.classList.contains('open')) return;
           const nextBuilt = buildCurrentShareQrData();
           drawQrToCanvas(qrcodeFn, canvas, nextBuilt.url, 200);
           canvas.dataset.qrReady = '1';
@@ -806,7 +824,7 @@
             notify(`Exact QR link ready (${uploaded.ttlMinutes || 60} min)`);
           }
         } catch (upErr) {
-          if (mySeq !== qrRenderSeq) return;
+          if (mySeq !== qrRenderSeq || !modal || !modal.classList.contains('open') || (upErr && upErr.name === 'AbortError')) return;
           canvas.dataset.qrReady = '1';
           canvas.style.opacity = '1';
           const msg = upErr && upErr.message ? upErr.message : 'Relay unreachable';
@@ -1106,9 +1124,22 @@
       createStarterDocFromQr(typeVal === 'zip' ? 'word' : typeVal, titleVal, msgVal);
     });
 
+    const scheduleRenderGeneratedQr = (delayMs = 280) => {
+      clearTimeout(qrRenderTimer);
+      qrRenderTimer = setTimeout(() => {
+        qrRenderTimer = null;
+        renderGeneratedQr();
+      }, delayMs);
+    };
+
     ['ktQrGenType', 'ktQrGenTitle', 'ktQrGenMsg', 'ktQrGenFileUrl', 'ktQrGenUseCurrent'].forEach(id => {
       const el = $(id);
-      if (el) el.addEventListener(el.tagName === 'INPUT' && el.type !== 'checkbox' ? 'input' : 'change', renderGeneratedQr);
+      if (!el) return;
+      const isTextInput = el.tagName === 'INPUT' && el.type !== 'checkbox';
+      el.addEventListener(
+        isTextInput ? 'input' : 'change',
+        isTextInput ? () => scheduleRenderGeneratedQr(300) : renderGeneratedQr
+      );
     });
     $('ktQrInsertDocBtn').addEventListener('click', insertQrIntoCurrentPage);
     $('ktQrDownloadPosterBtn').addEventListener('click', downloadQrPosterPng);
@@ -1117,6 +1148,12 @@
   }
 
   function closeQrModal() {
+    clearTimeout(qrRenderTimer);
+    qrRenderTimer = null;
+    if (activeQrUploadCtrl) {
+      try { activeQrUploadCtrl.abort(); } catch (_) {}
+      activeQrUploadCtrl = null;
+    }
     stopCamera();
     if (modal) modal.classList.remove('open');
   }

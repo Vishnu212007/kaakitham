@@ -261,10 +261,16 @@
     const hasApis = typeof VideoDecoder === 'function' &&
       typeof VideoEncoder === 'function' &&
       typeof VideoFrame === 'function';
-    const hasMuxer = !!(window.WebMMuxer || window.Mp4Muxer);
+    const hasWebM = !!window.WebMMuxer;
+    const hasMp4 = !!window.Mp4Muxer;
+    const hasMuxer = hasWebM || hasMp4;
     let supportedCodec = null;
     if (hasApis && typeof VideoEncoder.isConfigSupported === 'function') {
-      for (const codec of ['vp09.00.10.08', 'vp8', 'avc1.42001E']) {
+      const codecOrder = hasWebM
+        ? ['vp09.00.10.08', 'vp8', 'avc1.42001E']
+        : ['avc1.42001E', 'vp09.00.10.08'];
+      for (const codec of codecOrder) {
+        if (!hasWebM && codec === 'vp8') continue;
         try {
           const res = await VideoEncoder.isConfigSupported({
             codec,
@@ -332,14 +338,19 @@
 
       const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
       const { videoBps, dims } = computeTargetBitrates(video.videoWidth, video.videoHeight, duration, item.file.size, opts);
-      const MuxerPkg = window.WebMMuxer || window.Mp4Muxer;
+      const MuxerPkg = cap.supportedCodec.startsWith('avc1') && window.Mp4Muxer
+        ? window.Mp4Muxer
+        : (window.WebMMuxer || window.Mp4Muxer);
       if (!MuxerPkg || !MuxerPkg.Muxer || !MuxerPkg.ArrayBufferTarget) return null;
+      const isMp4 = !!(window.Mp4Muxer && MuxerPkg === window.Mp4Muxer);
 
       const target = new MuxerPkg.ArrayBufferTarget();
       const muxer = new MuxerPkg.Muxer({
         target,
         video: {
-          codec: cap.supportedCodec.startsWith('avc1') ? 'avc' : (cap.supportedCodec.startsWith('vp09') ? 'V_VP9' : 'V_VP8'),
+          codec: isMp4
+            ? (cap.supportedCodec.startsWith('avc1') ? 'avc' : 'vp9')
+            : (cap.supportedCodec.startsWith('vp09') ? 'V_VP9' : 'V_VP8'),
           width: dims.width,
           height: dims.height
         }

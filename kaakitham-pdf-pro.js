@@ -421,6 +421,300 @@
     return out;
   }
 
+  function parseHexRgb01(hex, fallback) {
+    const m = String(hex || '').trim().match(/^#?([0-9a-f]{6})$/i);
+    if (!m) return fallback || { r: 0.39, g: 0.45, b: 0.55 };
+    const n = parseInt(m[1], 16);
+    return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 };
+  }
+
+  function dataUrlToUint8Array(dataUrl) {
+    const idx = String(dataUrl || '').indexOf(',');
+    if (idx < 0) return null;
+    const bin = atob(dataUrl.slice(idx + 1));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function applyOverlaysToPdfLibPage(pdfLibPage, idx, totalPages, regFont, boldFont, pdfLib) {
+    if (!pdfLibPage || !pdfLib || !regFont) return;
+    const { rgb, degrees } = pdfLib;
+    const size = pdfLibPage.getSize();
+    const pageNum = idx + 1;
+    const marginX = 48;
+
+    const headerText = hfState.headerEnabled ? formatTokens(hfState.headerText, pageNum, totalPages).trim() : '';
+    const footerText = hfState.footerEnabled ? formatTokens(hfState.footerText, pageNum, totalPages).trim() : '';
+    const pageNumText = hfState.pageNumEnabled ? `Page ${pageNum} of ${totalPages}` : '';
+
+    const drawAligned = (text, align, y) => {
+      if (!text) return;
+      const fontSize = 8.5;
+      const w = regFont.widthOfTextAtSize(text, fontSize);
+      let x = marginX;
+      if (align === 'center') x = Math.max(marginX, (size.width - w) / 2);
+      else if (align === 'right') x = Math.max(marginX, size.width - marginX - w);
+      pdfLibPage.drawText(text, { x, y, size: fontSize, font: regFont, color: rgb(0.2, 0.25, 0.33), opacity: 0.72 });
+    };
+
+    if (headerText) drawAligned(headerText, normalizeAlign(hfState.headerAlign, 'center'), size.height - 22);
+    if (footerText) drawAligned(footerText, normalizeAlign(hfState.footerAlign, 'left'), 16);
+    if (pageNumText) drawAligned(pageNumText, normalizeAlign(hfState.pageNumAlign, 'right'), 16);
+
+    if (wmState.enabled && String(wmState.text || '').trim()) {
+      const wmText = String(wmState.text).trim();
+      const fontSize = Math.round(clamp(wmState.fontSize, 24, 96, DEFAULT_WM.fontSize) * 0.75);
+      const col = parseHexRgb01(wmState.color || DEFAULT_WM.color);
+      const op = clamp(wmState.opacity, 0.05, 0.60, DEFAULT_WM.opacity);
+      const font = boldFont || regFont;
+      const tw = font.widthOfTextAtSize(wmText, fontSize);
+      const angle = 35 * (Math.PI / 180);
+      const cx = size.width / 2;
+      const cy = size.height / 2;
+      pdfLibPage.drawText(wmText, {
+        x: cx - (tw / 2) * Math.cos(angle),
+        y: cy - (tw / 2) * Math.sin(angle),
+        size: fontSize,
+        font,
+        color: rgb(col.r, col.g, col.b),
+        opacity: op,
+        rotate: degrees(35)
+      });
+    }
+  }
+
+  async function exportWithPdfLib(subsetIndices = null, customFilename = null) {
+    if (!window.PDFLib || typeof window.PDFLib.PDFDocument?.create !== 'function') return false;
+    if (!Array.isArray(pages) || pages.length === 0) return false;
+    const pdfLib = window.PDFLib;
+    const { PDFDocument, StandardFonts, degrees } = pdfLib;
+
+    clearFindMarks();
+    if (viewMode !== 'editor') {
+      setViewMode('editor');
+      renderPages();
+    }
+    showToast('Exporting vector / flattened PDF...');
+
+    const targetIndices = Array.isArray(subsetIndices) ? subsetIndices : pages.map((_, i) => i);
+    const outPdf = await PDFDocument.create();
+    const regFont = await outPdf.embedFont(StandardFonts.Helvetica);
+    const boldFont = await outPdf.embedFont(StandardFonts.HelveticaBold);
+
+    const loadedSources = new Map();
+    const getSourceDoc = async docId => {
+      if (!docId || typeof window.__ktGetPdfSource !== 'function') return null;
+      if (loadedSources.has(docId)) return loadedSources.get(docId);
+      const bytes = window.__ktGetPdfSource(docId);
+      if (!bytes) { loadedSources.set(docId, null); return null; }
+      try {
+        const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+        // Write filled AcroForm values into source doc and flatten appearances before copyPages
+        if (typeof window.applyKaakithamFormsToPdfLib === 'function' && typeof doc.getForm === 'function') {
+          try {
+            const srcForm = doc.getForm();
+            const hasFields = srcForm.getFields().length > 0;
+            if (hasFields) {
+              const sFont = await doc.embedFont(StandardFonts.Helvetica);
+              const sBold = await doc.embedFont(StandardFonts.HelveticaBold);
+              pages.forEach(p => {
+                if (p && p.sourceDocId === docId) {
+                  window.applyKaakithamFormsToPdfLib(doc, null, p, getPageDims(p), sFont, sBold, pdfLib, true);
+                }
+              });
+              srcForm.flatten();
+              doc._ktFormFlattened = true;
+            }
+          } catch (_) {
+            doc._ktFormFlattened = false;
+          }
+        }
+        loadedSources.set(docId, doc);
+        return doc;
+      } catch (_) {
+        loadedSources.set(docId, null);
+        return null;
+      }
+    };
+
+    const viewport = $('pagesViewport');
+    const wrap = $('pagesWrapper');
+    if (wrap) { wrap.style.transform = 'scale(1)'; wrap.style.width = ''; }
+    if (viewport) { viewport.style.width = ''; viewport.style.height = ''; }
+
+    const domPages = Array.from(document.querySelectorAll('#pagesWrapper .doc-page'));
+    const activeMarked = document.querySelector('#pagesWrapper .doc-page.active-page');
+    if (activeMarked) activeMarked.classList.remove('active-page');
+    const hadCapturing = document.body.classList.contains('kaakitham-capturing');
+    const hadFormsCapturing = document.body.classList.contains('kaakitham-forms-capturing');
+    document.body.classList.add('kaakitham-capturing', 'kaakitham-forms-capturing');
+
+    domPages.forEach((card, idx) => {
+      clearCardRotationLayout(card);
+      const pageObj = pages[idx];
+      const dims = getPageDims(pageObj);
+      card.style.width = dims.width + 'px';
+      card.style.height = dims.height + 'px';
+      card.style.minHeight = dims.height + 'px';
+    });
+    await raf2();
+
+    try {
+      const hideAnnot = document.body.classList.contains('kaakitham-hide-annotations');
+      for (let k = 0; k < targetIndices.length; k++) {
+        const i = targetIndices[k];
+        const pageObj = pages[i];
+        const el = domPages[i];
+        if (!pageObj) continue;
+
+        const dims = getPageDims(pageObj);
+        const rot = normalizeRotation(pageObj.rotation);
+        const hasRedact = typeof window.hasKaakithamRedactions === 'function'
+          ? window.hasKaakithamRedactions(pageObj)
+          : (Array.isArray(pageObj.stamps) && pageObj.stamps.some(s => s && (s.kind === 'redact' || s.kind === 'whiteout')));
+
+        // Pages with redactions/whiteout MUST be raster-flattened so underlying PDF text/objects cannot be recovered.
+        if (hasRedact && el && typeof window.html2canvas === 'function') {
+          const rawCanvas = await window.html2canvas(el, {
+            scale: 2,
+            useCORS: true,
+            logging: false,
+            scrollX: 0,
+            scrollY: 0,
+            backgroundColor: pageObj.isSlide ? null : '#ffffff'
+          });
+          if (rawCanvas && rawCanvas.width > 0 && rawCanvas.height > 0) {
+            const finalCanvas = rot ? rotateCanvas(rawCanvas, rot) : rawCanvas;
+            const pngBytes = dataUrlToUint8Array(finalCanvas.toDataURL('image/png'));
+            if (finalCanvas !== rawCanvas) { finalCanvas.width = 0; finalCanvas.height = 0; }
+            rawCanvas.width = 0;
+            rawCanvas.height = 0;
+            if (pngBytes) {
+              const pngImg = await outPdf.embedPng(pngBytes);
+              const swap = rot === 90 || rot === 270;
+              const ptW = (swap ? dims.height : dims.width) * 0.75;
+              const ptH = (swap ? dims.width : dims.height) * 0.75;
+              const p = outPdf.addPage([ptW, ptH]);
+              p.drawImage(pngImg, { x: 0, y: 0, width: ptW, height: ptH });
+              continue;
+            }
+          }
+        }
+
+        const srcDoc = await getSourceDoc(pageObj.sourceDocId);
+        let pdfLibPage = null;
+        if (srcDoc && Number.isInteger(pageObj.sourcePageIndex) && pageObj.sourcePageIndex >= 0 && pageObj.sourcePageIndex < srcDoc.getPageCount()) {
+          const srcOrigPage = srcDoc.getPage(pageObj.sourcePageIndex);
+          const origAngle = typeof srcOrigPage.getRotation === 'function' ? normalizeRotation(srcOrigPage.getRotation().angle) : 0;
+          if (origAngle === 0) {
+            const [copied] = await outPdf.copyPages(srcDoc, [pageObj.sourcePageIndex]);
+            pdfLibPage = outPdf.addPage(copied);
+            if (!hideAnnot) {
+              if (typeof window.drawKaakithamStampsOnPdfLibPage === 'function') {
+                window.drawKaakithamStampsOnPdfLibPage(pdfLibPage, pageObj, dims, boldFont, pdfLib);
+              }
+              if (typeof window.drawKaakithamAnnotationsOnPdfLibPage === 'function') {
+                window.drawKaakithamAnnotationsOnPdfLibPage(pdfLibPage, pageObj, dims, boldFont, pdfLib);
+              }
+            }
+            if (typeof window.applyKaakithamFormsToPdfLib === 'function') {
+              window.applyKaakithamFormsToPdfLib(outPdf, pdfLibPage, pageObj, dims, regFont, boldFont, pdfLib, !srcDoc._ktFormFlattened, !!srcDoc._ktFormFlattened);
+            }
+            applyOverlaysToPdfLibPage(pdfLibPage, i, pages.length, regFont, boldFont, pdfLib);
+            if (rot) {
+              pdfLibPage.setRotation(degrees(rot));
+            }
+            continue;
+          }
+        }
+
+        if (pageObj.pdfBg && !pageObj.html) {
+          const ptW = dims.width * 0.75;
+          const ptH = dims.height * 0.75;
+          pdfLibPage = outPdf.addPage([ptW, ptH]);
+          const bgBytes = dataUrlToUint8Array(pageObj.pdfBg);
+          if (bgBytes) {
+            const isPng = String(pageObj.pdfBg).startsWith('data:image/png');
+            const img = isPng ? await outPdf.embedPng(bgBytes) : await outPdf.embedJpg(bgBytes);
+            pdfLibPage.drawImage(img, { x: 0, y: 0, width: ptW, height: ptH });
+          }
+          if (!hideAnnot) {
+            if (typeof window.drawKaakithamStampsOnPdfLibPage === 'function') {
+              window.drawKaakithamStampsOnPdfLibPage(pdfLibPage, pageObj, dims, boldFont, pdfLib);
+            }
+            if (typeof window.drawKaakithamAnnotationsOnPdfLibPage === 'function') {
+              window.drawKaakithamAnnotationsOnPdfLibPage(pdfLibPage, pageObj, dims, boldFont, pdfLib);
+            }
+          }
+          if (typeof window.applyKaakithamFormsToPdfLib === 'function') {
+            window.applyKaakithamFormsToPdfLib(outPdf, pdfLibPage, pageObj, dims, regFont, boldFont, pdfLib, false, false);
+          }
+          applyOverlaysToPdfLibPage(pdfLibPage, i, pages.length, regFont, boldFont, pdfLib);
+          if (rot) {
+            pdfLibPage.setRotation(degrees(rot));
+          }
+          continue;
+        }
+
+        if (el && typeof window.html2canvas === 'function') {
+          const rawCanvas = await window.html2canvas(el, {
+            scale: 1.5,
+            useCORS: true,
+            logging: false,
+            scrollX: 0,
+            scrollY: 0,
+            backgroundColor: pageObj.isSlide ? null : '#ffffff'
+          });
+          if (rawCanvas && rawCanvas.width > 0 && rawCanvas.height > 0) {
+            const finalCanvas = rot ? rotateCanvas(rawCanvas, rot) : rawCanvas;
+            const pngBytes = dataUrlToUint8Array(finalCanvas.toDataURL('image/png'));
+            if (finalCanvas !== rawCanvas) { finalCanvas.width = 0; finalCanvas.height = 0; }
+            rawCanvas.width = 0;
+            rawCanvas.height = 0;
+            if (pngBytes) {
+              const pngImg = await outPdf.embedPng(pngBytes);
+              const swap = rot === 90 || rot === 270;
+              const ptW = (swap ? dims.height : dims.width) * 0.75;
+              const ptH = (swap ? dims.width : dims.height) * 0.75;
+              const p = outPdf.addPage([ptW, ptH]);
+              p.drawImage(pngImg, { x: 0, y: 0, width: ptW, height: ptH });
+            }
+          }
+        }
+      }
+
+      if (outPdf.getPageCount() === 0) return false;
+      const outBytes = await outPdf.save();
+      const blob = new Blob([outBytes], { type: 'application/pdf' });
+      const baseName = customFilename || ($('docTitle') && $('docTitle').value) || 'Kaakitham';
+      if (typeof triggerBlobDownload === 'function') {
+        triggerBlobDownload(blob, `${baseName}.pdf`);
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${baseName}.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      showToast('Exported vector / flattened PDF');
+      return true;
+    } finally {
+      if (!hadCapturing) document.body.classList.remove('kaakitham-capturing');
+      if (!hadFormsCapturing) document.body.classList.remove('kaakitham-forms-capturing');
+      domPages.forEach((card, idx) => {
+        if (pages[idx]) applyCardRotationLayout(card, pages[idx]);
+      });
+      applyZoomLayout();
+      if (activeMarked) activeMarked.classList.add('active-page');
+    }
+  }
+
+  window.exportToVectorPDF = exportWithPdfLib;
+
   if (typeof window.exportToPDF === 'function') {
     const origExportToPDF = window.exportToPDF;
     window.exportToPDF = async function (subsetIndices = null, customFilename = null) {
@@ -429,6 +723,17 @@
       }
 
       const targetIndices = Array.isArray(subsetIndices) ? subsetIndices : pages.map((_, i) => i);
+      const isGrayscale = document.body.classList.contains('kaakitham-grayscale');
+      const isPdfBacked = targetIndices.some(i => pages[i] && (pages[i].sourceDocId || pages[i].pdfBg));
+      if (!isGrayscale && isPdfBacked && window.PDFLib && typeof window.PDFLib.PDFDocument?.create === 'function') {
+        try {
+          const ok = await exportWithPdfLib(subsetIndices, customFilename);
+          if (ok) return;
+        } catch (err) {
+          console.warn('[Kaakitham PDF Pro] PDFLib export failed, falling back:', err);
+        }
+      }
+
       const hasRotated = targetIndices.some(i => pages[i] && normalizeRotation(pages[i].rotation) !== 0);
       if (!hasRotated) {
         return origExportToPDF.apply(this, arguments);

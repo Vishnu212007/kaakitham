@@ -988,7 +988,8 @@
 
   function restoreFullDocSnapshot(snap) {
     if (!snap) return false;
-    if (snap.pages && typeof pages !== 'undefined' && Array.isArray(pages)) {
+    const inWorkspace = !!(snap.ed && snap.ed.closest && snap.ed.closest('#kkt-ws-root, #kkt-ppt-root'));
+    if (!inWorkspace && snap.pages && typeof pages !== 'undefined' && Array.isArray(pages)) {
       pages = typeof clonePages === 'function' ? clonePages(snap.pages) : JSON.parse(JSON.stringify(snap.pages));
       if (typeof activePageIndex !== 'undefined') activePageIndex = snap.activePageIndex || 0;
       if (typeof renderPages === 'function') renderPages();

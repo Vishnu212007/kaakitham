@@ -131,8 +131,9 @@
     '.batch-dropzone{border:1.5px dashed var(--border-strong);border-radius:var(--radius-md);padding:18px 14px;text-align:center;cursor:pointer;background:var(--bg-subtle);transition:border-color .15s,background .15s;}',
     '.batch-dropzone:hover,.batch-dropzone.dragover{border-color:var(--brand);background:var(--brand-soft);}',
     '.batch-queue{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto;}',
-    '.batch-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-surface);font-size:0.78rem;}',
+    '.batch-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-surface);font-size:0.78rem;flex-wrap:wrap;}',
     '.batch-item-meta{display:flex;align-items:center;gap:8px;min-width:0;flex:1;}',
+    '.batch-range-input{width:96px;font-size:0.7rem;padding:3px 6px;height:24px;}',
     '.batch-item-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--text-main);}',
     '.batch-status{font-size:0.7rem;font-weight:700;padding:2px 7px;border-radius:999px;white-space:nowrap;flex-shrink:0;}',
     '.batch-status-pending{background:var(--bg-subtle);color:var(--text-muted);}',
@@ -505,10 +506,40 @@
     }
   }
 
-  async function renderFileToCanvases(file) {
+  function parsePageRangeFilter(raw, totalPages) {
+    const cleaned = String(raw || '').trim();
+    if (!cleaned) {
+      return Array.from({ length: totalPages }, (_, i) => i + 1);
+    }
+    const chosen = new Set();
+    const parts = cleaned.split(',').map(s => s.trim()).filter(Boolean);
+    for (const part of parts) {
+      const rangeMatch = part.match(/^(\d+)\s*-\s*(\d+)$/);
+      if (rangeMatch) {
+        const a = parseInt(rangeMatch[1], 10);
+        const b = parseInt(rangeMatch[2], 10);
+        const start = Math.max(1, Math.min(a, b));
+        const end = Math.min(totalPages, Math.max(a, b));
+        for (let p = start; p <= end; p++) chosen.add(p);
+      } else if (/^\d+$/.test(part)) {
+        const num = parseInt(part, 10);
+        if (num >= 1 && num <= totalPages) chosen.add(num);
+      } else {
+        throw new Error(`Invalid page range "${cleaned}"`);
+      }
+    }
+    const sorted = Array.from(chosen).sort((a, b) => a - b);
+    if (!sorted.length) {
+      throw new Error(`Page range "${cleaned}" out of bounds (1-${totalPages})`);
+    }
+    return sorted;
+  }
+
+  async function renderFileToCanvases(file, pageRangeStr = '') {
     const lower = file.name.toLowerCase();
 
     if (file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(lower)) {
+      parsePageRangeFilter(pageRangeStr, 1);
       const img = await loadImageFromFile(file);
       let c = document.createElement('canvas');
       c.width = img.naturalWidth || 800;
@@ -527,7 +558,8 @@
       const pdfDoc = await pdfjsLib.getDocument({ data: buf }).promise;
       const pagesOut = [];
       try {
-        for (let pNum = 1; pNum <= pdfDoc.numPages; pNum++) {
+        const selectedNums = parsePageRangeFilter(pageRangeStr, pdfDoc.numPages);
+        for (const pNum of selectedNums) {
           const page = await pdfDoc.getPage(pNum);
           const vp = page.getViewport({ scale: currentImageScale });
           let c = document.createElement('canvas');
@@ -559,7 +591,14 @@
       if (typeof mammoth === 'undefined') throw new Error('Mammoth (.docx) parser unavailable');
       const buf = await file.arrayBuffer();
       const res = await mammoth.convertToHtml({ arrayBuffer: buf });
-      return renderHtmlOffscreenToCanvases(res.value || `<p>${escapeStr(file.name)}</p>`, false, 'clean');
+      const allSlices = await renderHtmlOffscreenToCanvases(res.value || `<p>${escapeStr(file.name)}</p>`, false, 'clean');
+      if (!String(pageRangeStr || '').trim()) return allSlices;
+      const keep = new Set(parsePageRangeFilter(pageRangeStr, allSlices.length));
+      return allSlices.filter((slice, idx) => {
+        if (keep.has(idx + 1)) return true;
+        if (slice && slice.canvas) { slice.canvas.width = 0; slice.canvas.height = 0; }
+        return false;
+      });
     }
 
     if (lower.endsWith('.pptx')) {
@@ -569,9 +608,11 @@
       } else {
         throw new Error('PPTX parser unavailable');
       }
+      const selectedNums = parsePageRangeFilter(pageRangeStr, slides.length);
       const out = [];
-      for (let i = 0; i < slides.length; i++) {
-        const s = slides[i];
+      for (const sNum of selectedNums) {
+        const s = slides[sNum - 1];
+        if (!s) continue;
         const rendered = await renderHtmlOffscreenToCanvases(s.html, true, s.theme || 'clean');
         out.push(...rendered);
       }
@@ -581,12 +622,12 @@
     throw new Error('Unsupported format');
   }
 
-  function buildPdfBlobFromRenderedPages(renderedPages) {
+  function appendRenderedPagesToJsPdf(existingPdf, renderedPages) {
     if (!window.jspdf || typeof window.jspdf.jsPDF !== 'function') {
       throw new Error('jsPDF library unavailable');
     }
     const { jsPDF } = window.jspdf;
-    let pdf = null;
+    let pdf = existingPdf || null;
 
     renderedPages.forEach(item => {
       const c = item.canvas;
@@ -615,7 +656,11 @@
       c.width = 0;
       c.height = 0;
     });
+    return pdf;
+  }
 
+  function buildPdfBlobFromRenderedPages(renderedPages) {
+    const pdf = appendRenderedPagesToJsPdf(null, renderedPages);
     if (!pdf) throw new Error('No pages rendered');
     return pdf.output('blob');
   }
@@ -695,6 +740,7 @@
 
       const row = document.createElement('div');
       row.className = 'batch-item';
+      const isMultiPage = /\.(pdf|docx|pptx)$/i.test(item.file.name);
       row.innerHTML = `
         <div class="batch-item-meta">
           <span class="file-pill ${pillCls}">${escapeStr(ext || 'file')}</span>
@@ -702,10 +748,17 @@
           <span class="mono" style="font-size:0.68rem;color:var(--text-muted);">${escapeStr(fmtSize(item.file.size))}</span>
         </div>
         <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+          ${isMultiPage ? `<input type="text" class="input-sm batch-range-input" data-range-id="${item.id}" value="${escapeStr(item.pageRange || '')}" placeholder="Pages: all" title="Optional page filter (e.g. 1-3,5)" aria-label="Page range filter for ${escapeStr(item.file.name)}" ${batchRunning ? 'disabled' : ''} />` : ''}
           <span class="${statusCls}">${escapeStr(statusLabel)}</span>
           <button type="button" class="tool-btn" data-remove-id="${item.id}" style="height:24px;color:var(--danger);" ${batchRunning ? 'disabled' : ''} aria-label="Remove">✕</button>
         </div>
       `;
+      const rangeInp = row.querySelector('[data-range-id]');
+      if (rangeInp) {
+        rangeInp.addEventListener('input', () => {
+          item.pageRange = rangeInp.value;
+        });
+      }
       const rmBtn = row.querySelector('[data-remove-id]');
       if (rmBtn) {
         rmBtn.addEventListener('click', () => {
@@ -726,6 +779,7 @@
         batchQueue.push({
           id: ++batchItemSeq,
           file: f,
+          pageRange: '',
           status: 'pending',
           detail: ''
         });
@@ -740,12 +794,12 @@
 
   async function runBatchConversion() {
     if (batchRunning || batchQueue.length === 0) return;
-    if (typeof window.JSZip !== 'function') {
+    const target = ($('batchTargetSelect') && $('batchTargetSelect').value) || 'pdf';
+    if (target !== 'merged-pdf' && typeof window.JSZip !== 'function') {
       notify('JSZip unavailable');
       return;
     }
 
-    const target = ($('batchTargetSelect') && $('batchTargetSelect').value) || 'pdf';
     batchRunning = true;
     batchCancelRequested = false;
 
@@ -754,7 +808,10 @@
     const progressText = $('batchProgressText');
     if (progressWrap) progressWrap.hidden = false;
 
-    const zip = new window.JSZip();
+    const zip = target !== 'merged-pdf' ? new window.JSZip() : null;
+    let mergedJsPdf = null;
+    let mergedPdfLibDoc = null;
+    const canUsePdfLibMerge = target === 'merged-pdf' && !grayscaleEnabled && window.PDFLib && typeof window.PDFLib.PDFDocument?.create === 'function';
     const usedNames = new Set();
     let successCount = 0;
     let errorCount = 0;
@@ -782,15 +839,58 @@
       try {
         const baseName = item.file.name.replace(/\.[^/.]+$/, '').replace(/[\\/:*?"<>|]/g, '_') || `file_${i + 1}`;
         const lower = item.file.name.toLowerCase();
+        const rangeStr = String(item.pageRange || '').trim();
 
-        if (target === 'pdf' && lower.endsWith('.pdf') && !grayscaleEnabled) {
+        if (target === 'merged-pdf') {
+          if (canUsePdfLibMerge && lower.endsWith('.pdf')) {
+            if (!mergedPdfLibDoc) mergedPdfLibDoc = await window.PDFLib.PDFDocument.create();
+            const srcBuf = await item.file.arrayBuffer();
+            const srcDoc = await window.PDFLib.PDFDocument.load(srcBuf, { ignoreEncryption: true });
+            const indices = parsePageRangeFilter(rangeStr, srcDoc.getPageCount()).map(n => n - 1);
+            const copied = await mergedPdfLibDoc.copyPages(srcDoc, indices);
+            copied.forEach(p => mergedPdfLibDoc.addPage(p));
+            item.status = 'done';
+            item.detail = `${indices.length}p merged`;
+            successCount++;
+          } else {
+            const rendered = await renderFileToCanvases(item.file, rangeStr);
+            if (canUsePdfLibMerge) {
+              if (!mergedPdfLibDoc) mergedPdfLibDoc = await window.PDFLib.PDFDocument.create();
+              for (const rItem of rendered) {
+                const c = rItem.canvas;
+                if (!c || c.width <= 0 || c.height <= 0) continue;
+                const jpgDataUrl = c.toDataURL('image/jpeg', 0.92);
+                const bin = atob(jpgDataUrl.slice(jpgDataUrl.indexOf(',') + 1));
+                const jpgBytes = new Uint8Array(bin.length);
+                for (let b = 0; b < bin.length; b++) jpgBytes[b] = bin.charCodeAt(b);
+                const jpgImg = await mergedPdfLibDoc.embedJpg(jpgBytes);
+                const ptW = rItem.customPt ? rItem.customPt[0] * 0.75 : (rItem.isSlide ? 960 : 595.28);
+                const ptH = rItem.customPt ? rItem.customPt[1] * 0.75 : (rItem.isSlide ? 540 : 841.89);
+                const page = mergedPdfLibDoc.addPage([ptW, ptH]);
+                const ratio = Math.min(ptW / c.width, ptH / c.height);
+                const dw = Math.max(1, c.width * ratio);
+                const dh = Math.max(1, c.height * ratio);
+                const dx = Math.max(0, (ptW - dw) / 2);
+                const dy = Math.max(0, (ptH - dh) / 2);
+                page.drawImage(jpgImg, { x: dx, y: dy, width: dw, height: dh });
+                c.width = 0;
+                c.height = 0;
+              }
+            } else {
+              mergedJsPdf = appendRenderedPagesToJsPdf(mergedJsPdf, rendered);
+            }
+            item.status = 'done';
+            item.detail = `${rendered.length}p merged`;
+            successCount++;
+          }
+        } else if (target === 'pdf' && lower.endsWith('.pdf') && !grayscaleEnabled && !rangeStr) {
           const rawBuf = await item.file.arrayBuffer();
           zip.file(uniqueZipEntryName(usedNames, `${baseName}.pdf`), rawBuf);
           item.status = 'done';
           item.detail = 'PDF ready';
           successCount++;
         } else {
-          const rendered = await renderFileToCanvases(item.file);
+          const rendered = await renderFileToCanvases(item.file, rangeStr);
           if (target === 'pdf') {
             const pdfBlob = buildPdfBlobFromRenderedPages(rendered);
             zip.file(uniqueZipEntryName(usedNames, `${baseName}.pdf`), pdfBlob);
@@ -830,22 +930,44 @@
     if (batchCancelRequested) {
       if (progressText) progressText.textContent = 'Cancelled.';
     } else if (successCount > 0) {
-      if (progressText) progressText.textContent = 'Packaging ZIP archive…';
-      try {
-        const zipBlob = await zip.generateAsync({
-          type: 'blob',
-          compression: 'DEFLATE',
-          compressionOptions: { level: 6 }
-        });
-        const zipName = target === 'pdf' ? 'Kaakitham_Batch_PDFs.zip' : 'Kaakitham_Batch_Images.zip';
-        downloadBlob(zipBlob, zipName);
-        if (progressText) {
-          progressText.textContent = `Done: ${successCount} converted${errorCount ? `, ${errorCount} failed` : ''}`;
+      if (target === 'merged-pdf') {
+        if (progressText) progressText.textContent = 'Finalizing merged PDF…';
+        try {
+          let mergedBlob = null;
+          if (mergedPdfLibDoc && mergedPdfLibDoc.getPageCount() > 0) {
+            const bytes = await mergedPdfLibDoc.save();
+            mergedBlob = new Blob([bytes], { type: 'application/pdf' });
+          } else if (mergedJsPdf) {
+            mergedBlob = mergedJsPdf.output('blob');
+          }
+          if (!mergedBlob) throw new Error('No pages merged');
+          downloadBlob(mergedBlob, 'Kaakitham_Batch_Merged.pdf');
+          if (progressText) {
+            progressText.textContent = `Done: merged ${successCount} file(s)${errorCount ? `, ${errorCount} failed` : ''}`;
+          }
+          notify(`Merged ${successCount} file(s) into single PDF`);
+        } catch (mergeErr) {
+          console.error(mergeErr);
+          notify('Failed to build merged PDF');
         }
-        notify(`Batch converted ${successCount} file(s)`);
-      } catch (zipErr) {
-        console.error(zipErr);
-        notify('Failed to build batch ZIP');
+      } else {
+        if (progressText) progressText.textContent = 'Packaging ZIP archive…';
+        try {
+          const zipBlob = await zip.generateAsync({
+            type: 'blob',
+            compression: 'DEFLATE',
+            compressionOptions: { level: 6 }
+          });
+          const zipName = target === 'pdf' ? 'Kaakitham_Batch_PDFs.zip' : 'Kaakitham_Batch_Images.zip';
+          downloadBlob(zipBlob, zipName);
+          if (progressText) {
+            progressText.textContent = `Done: ${successCount} converted${errorCount ? `, ${errorCount} failed` : ''}`;
+          }
+          notify(`Batch converted ${successCount} file(s)`);
+        } catch (zipErr) {
+          console.error(zipErr);
+          notify('Failed to build batch ZIP');
+        }
       }
     } else if (successCount === 0 && !batchCancelRequested) {
       if (progressText) progressText.textContent = 'No files succeeded.';
@@ -879,6 +1001,7 @@
       '<label for="batchTargetSelect">Target Output</label>' +
       '<select class="input-sm" id="batchTargetSelect" style="min-width:210px;">' +
       '<option value="pdf">Convert all to PDF (ZIP)</option>' +
+      '<option value="merged-pdf">Merge all into single PDF</option>' +
       '<option value="png">Convert all to PNG (ZIP)</option>' +
       '</select>' +
       '</div>' +
@@ -891,7 +1014,7 @@
       '<button type="button" class="btn" id="batchClearBtn">Clear Queue</button>' +
       '<div style="display:flex;gap:8px;">' +
       '<button type="button" class="btn" id="batchCancelBtn">Close</button>' +
-      '<button type="button" class="btn btn-primary" id="batchStartBtn">Convert &amp; Download ZIP</button>' +
+      '<button type="button" class="btn btn-primary" id="batchStartBtn">Convert &amp; Download</button>' +
       '</div>' +
       '</div>' +
       '</div>';

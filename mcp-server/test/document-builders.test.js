@@ -18,14 +18,19 @@ import {
 } from '../src/document-builders.js';
 import { getDefaultDownloadTtlMinutes, resolveDownloadTtl } from '../src/download-config.js';
 import { buildPresentationPdf, buildWordPdf } from '../src/pdf-exporter.js';
-import { resolveSlideImage, resolveTheme } from '../src/presentation-themes.js';
+import { resolveSlideImage, resolveTheme, sanitizeHyperlinkUrl } from '../src/presentation-themes.js';
 import { applyPowerPointSlideOperation, applyWordSectionOperations } from '../src/revision-operations.js';
 import {
   decodeBase64SharePayload,
   isTrustedCorsOrigin,
   resolveQrShareMetadata
 } from '../src/qr-share-handler.js';
-import { assertSafePublicUrl, isPrivateIp } from '../src/web-browser.js';
+import {
+  assertSafePublicUrl,
+  createPinnedLookup,
+  isPrivateIp,
+  resolveSafePublicTarget
+} from '../src/web-browser.js';
 
 test('builds a DOCX containing Unicode text', async () => {
   const result = await buildWordDocument({
@@ -884,6 +889,293 @@ test('optional KAAKITHAM_REQUIRE_SHARE_TOKEN gates /api/qr-share while export_wo
     const pdfBuf = fs.readFileSync(path.join(storeDir, `${match[1]}.bin`));
     assert.equal(pdfBuf.subarray(0, 5).toString('utf8'), '%PDF-');
     assert.equal(pdfBuf.includes(Buffer.from('Page 1 of 1')), false, 'export_word_pdf should default includePageNumbers to false');
+  } finally {
+    child.kill('SIGTERM');
+    await new Promise((r) => child.once('exit', r));
+    fs.rmSync(storeDir, { recursive: true, force: true });
+  }
+});
+
+test('package.json explicitly declares jszip matching installed version', () => {
+  const pkgPath = path.resolve(import.meta.dirname, '..', 'package.json');
+  const lockPath = path.resolve(import.meta.dirname, '..', 'package-lock.json');
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+  const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+  assert.equal(pkg.dependencies.jszip, '^3.10.2');
+  assert.equal(lock.packages[''].dependencies.jszip, '^3.10.2');
+});
+
+test('DNS-rebinding-proof pinned lookup binds socket to validated IP and blocks mixed private DNS answers', async () => {
+  const pinnedLookup = createPinnedLookup('127.0.0.1', 4);
+  await new Promise((resolve, reject) => {
+    pinnedLookup('evil-rebind.example', { all: true }, (err, records) => {
+      try {
+        assert.equal(err, null);
+        assert.deepEqual(records, [{ address: '127.0.0.1', family: 4 }]);
+        resolve();
+      } catch (e) {
+        reject(e);
+      }
+    });
+  });
+
+  await assert.rejects(
+    resolveSafePublicTarget('https://rebind.example/data', async () => [
+      { address: '93.184.216.34', family: 4 },
+      { address: '127.0.0.1', family: 4 }
+    ]),
+    /Blocked private or unresolvable host/
+  );
+
+  const safeTarget = await resolveSafePublicTarget('https://public.example/page', async () => [
+    { address: '93.184.216.34', family: 4 }
+  ]);
+  assert.equal(safeTarget.address, '93.184.216.34');
+  assert.equal(safeTarget.family, 4);
+
+  // Verify http.request with createPinnedLookup connects directly to pinned IP without DNS lookup
+  const srv = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.end(`host:${req.headers.host}`);
+  });
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  try {
+    const port = srv.address().port;
+    const body = await new Promise((resolve, reject) => {
+      const req = http.request({
+        hostname: 'nonexistent-rebind-domain.invalid',
+        port,
+        path: '/probe',
+        method: 'GET',
+        lookup: createPinnedLookup('127.0.0.1', 4)
+      }, (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(body, `host:nonexistent-rebind-domain.invalid:${port}`);
+  } finally {
+    await new Promise((resolve) => srv.close(resolve));
+  }
+});
+
+test('parsePptxBuffer extracts <a:tbl> tables, keeps non-table chart frames, and filters footer/slideNumber chrome', async () => {
+  const { buffer } = await buildPowerPointDetailed({
+    title: 'Roundtrip Deck',
+    footerText: 'Internal Strategy Footer',
+    showSlideNumbers: true,
+    slides: [
+      {
+        title: 'Metrics Table',
+        layout: 'table',
+        table: {
+          headers: ['Quarter', 'Revenue'],
+          rows: [['Q1', '$10M'], ['Q2', '$14M']]
+        }
+      },
+      {
+        title: 'Chart Then Table',
+        layout: 'chart',
+        chart: { type: 'bar', categories: ['A', 'B'], series: [{ name: 'S1', values: [3, 7] }] }
+      }
+    ]
+  });
+  const parsed = await parsePptxBuffer(buffer);
+  assert.equal(parsed.slides[0].title, 'Metrics Table');
+  assert.deepEqual(parsed.slides[0].bullets, []);
+  assert.deepEqual(parsed.slides[0].table, {
+    headers: ['Quarter', 'Revenue'],
+    rows: [['Q1', '$10M'], ['Q2', '$14M']]
+  });
+  assert.equal(parsed.slides[1].bullets.includes('Internal Strategy Footer'), false);
+
+  // Synthetic slide with a chart <p:graphicFrame> followed by a table <p:graphicFrame>: chart text must NOT be eaten
+  const zip = new JSZip();
+  zip.file(
+    'ppt/slides/slide1.xml',
+    '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+    '<p:cSld><p:spTree>' +
+    '<p:sp><p:txBody><a:p><a:r><a:t>Combo Slide</a:t></a:r></a:p></p:txBody></p:sp>' +
+    '<p:graphicFrame><a:t>Chart Frame Title</a:t><a:p><a:r><a:t>Chart Note</a:t></a:r></a:p></p:graphicFrame>' +
+    '<p:graphicFrame><a:tbl><a:tr><a:tc><a:p><a:r><a:t>H1</a:t></a:r></a:p></a:tc></a:tr><a:tr><a:tc><a:p><a:r><a:t>C1</a:t></a:r></a:p></a:tc></a:tr></a:tbl></p:graphicFrame>' +
+    '</p:spTree></p:cSld></p:sld>'
+  );
+  const comboBuf = await zip.generateAsync({ type: 'nodebuffer' });
+  const comboParsed = await parsePptxBuffer(comboBuf);
+  assert.equal(comboParsed.slides[0].title, 'Combo Slide');
+  assert.deepEqual(comboParsed.slides[0].bullets, ['Chart Note']);
+  assert.deepEqual(comboParsed.slides[0].table, { headers: ['H1'], rows: [['C1']] });
+});
+
+test('DOCX and PDF render clickable http/https/mailto hyperlinks and block javascript:/data: schemes without leaking link annotations', async () => {
+  assert.equal(sanitizeHyperlinkUrl('https://kaakitham.onrender.com/docs'), 'https://kaakitham.onrender.com/docs');
+  assert.equal(sanitizeHyperlinkUrl('mailto:team@example.com'), 'mailto:team@example.com');
+  assert.equal(sanitizeHyperlinkUrl('javascript:alert(1)'), null);
+  assert.equal(sanitizeHyperlinkUrl('data:text/html,<script>alert(1)</script>'), null);
+  assert.equal(sanitizeHyperlinkUrl('mailto:team@example.com\r\nBcc:bad@evil.com'), null);
+
+  const md = [
+    '# Links Report',
+    '',
+    'Visit [Kaakitham](https://kaakitham.onrender.com) or [Email](mailto:team@example.com) and safe [XSS](javascript:alert(1)) end.',
+    '',
+    '| Name | Link |',
+    '| --- | --- |',
+    '| Docs | [Open](https://example.com/guide) |'
+  ].join('\n');
+  const blocks = parseWordMarkdown(md);
+
+  const { buffer: docxBuf } = await buildWordDocumentDetailed({ title: 'Hyperlinks Doc', blocks });
+  const zip = await JSZip.loadAsync(docxBuf);
+  const docXml = await zip.file('word/document.xml').async('string');
+  const relsXml = await zip.file('word/_rels/document.xml.rels').async('string');
+  assert.match(docXml, /<w:hyperlink\b/);
+  assert.match(relsXml, /https:\/\/kaakitham\.onrender\.com/);
+  assert.match(relsXml, /mailto:team@example\.com/);
+  assert.match(relsXml, /https:\/\/example\.com\/guide/);
+  assert.equal(relsXml.includes('javascript:'), false);
+  assert.equal(docXml.includes('javascript:'), false);
+
+  const { buffer: pdfBuf } = await buildWordPdf({ title: 'Hyperlinks PDF', blocks });
+  const pdfLatin1 = pdfBuf.toString('latin1');
+  assert.equal(pdfBuf.subarray(0, 5).toString('utf8'), '%PDF-');
+  assert.ok(pdfLatin1.includes('https://kaakitham.onrender.com'));
+  assert.ok(pdfLatin1.includes('mailto:team@example.com'));
+  assert.ok(pdfLatin1.includes('https://example.com/guide'));
+  assert.equal(pdfLatin1.includes('javascript:'), false);
+  // Exactly 3 valid links (Kaakitham, Email, Open) - trailing " end." must NOT inherit a Link annotation
+  const linkAnnotCount = (pdfLatin1.match(/\/Subtype \/Link/g) || []).length;
+  assert.equal(linkAnnotCount, 3);
+});
+
+test('MCP server persists decks/documents across restarts and performs LRU eviction under KAAKITHAM_MAX_STORED_BYTES', async () => {
+  const getFreePort = () => new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      srv.close(() => resolve(addr.port));
+    });
+    srv.on('error', reject);
+  });
+
+  const port = await getFreePort();
+  const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kaakitham-lru-persist-'));
+  const serverPath = path.resolve(import.meta.dirname, '..', 'src', 'server.js');
+  const startServer = () => spawn(process.execPath, [serverPath], {
+    env: {
+      ...process.env,
+      PORT: String(port),
+      KAAKITHAM_STORE_DIR: storeDir,
+      KAAKITHAM_MAX_STORED_BYTES: '200000'
+    },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+
+  const waitHealth = async () => {
+    for (let i = 0; i < 40; i++) {
+      try {
+        const res = await fetch(`http://localhost:${port}/health`);
+        if (res.ok) return await res.json();
+      } catch {}
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    throw new Error('MCP server failed to start in time');
+  };
+
+  const callMcp = async (id, name, args) => {
+    const res = await fetch(`http://localhost:${port}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream'
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } })
+    });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+
+  let child = startServer();
+  let deckId;
+  let documentId;
+  try {
+    await waitHealth();
+
+    const createdDeck = await callMcp(1, 'create_or_revise_powerpoint', {
+      title: 'Restart Deck',
+      slides: [{ title: 'Slide One', bullets: ['Initial'] }]
+    });
+    assert.equal(Boolean(createdDeck.result.isError), false, createdDeck.result.content[0].text);
+    deckId = createdDeck.result.content[0].text.match(/deckId:\s*(\S+)/)[1];
+
+    const createdDoc = await callMcp(2, 'create_or_revise_word_document', {
+      title: 'Restart Doc',
+      content: '## Overview\n\nInitial paragraph.'
+    });
+    assert.equal(Boolean(createdDoc.result.isError), false, createdDoc.result.content[0].text);
+    documentId = createdDoc.result.content[0].text.match(/documentId:\s*(\S+)/)[1];
+  } finally {
+    child.kill('SIGTERM');
+    await new Promise((r) => child.once('exit', r));
+  }
+
+  // Restart server pointing at the same KAAKITHAM_STORE_DIR
+  child = startServer();
+  try {
+    await waitHealth();
+
+    const readDeck = await callMcp(3, 'read_presentation', { deckId });
+    assert.equal(Boolean(readDeck.result.isError), false);
+    const deckJson = JSON.parse(readDeck.result.content[0].text);
+    assert.equal(deckJson.title, 'Restart Deck');
+
+    const revisedDeck = await callMcp(4, 'edit_presentation_slide', {
+      deckId,
+      action: 'update',
+      slideNumber: 1,
+      slideTitle: 'Post-Restart Slide'
+    });
+    assert.equal(Boolean(revisedDeck.result.isError), false);
+
+    const revisedDoc = await callMcp(5, 'create_or_revise_word_document', {
+      documentId,
+      sectionOperations: [{ heading: 'Overview', action: 'update', content: 'Updated after restart.' }]
+    });
+    assert.equal(Boolean(revisedDoc.result.isError), false);
+
+    const readDoc = await callMcp(6, 'read_word_document', { documentId });
+    const docJson = JSON.parse(readDoc.result.content[0].text);
+    assert.equal(docJson.blocks.some((b) => b.text === 'Updated after restart.'), true);
+
+    // LRU eviction under KAAKITHAM_MAX_STORED_BYTES=200000
+    const uploadChunk = async (name, bytes = 80000) => {
+      const res = await fetch(`http://localhost:${port}/api/qr-share`, {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain', 'x-file-name': name },
+        body: 'x'.repeat(bytes)
+      });
+      assert.equal(res.status, 201);
+      return res.json();
+    };
+
+    const f1 = await uploadChunk('f1.txt');
+    const f2 = await uploadChunk('f2.txt');
+    // Touch f1 to promote it to MRU before f3 triggers eviction
+    const touch1 = await fetch(`http://localhost:${port}/download/${f1.fileId}`);
+    assert.equal(touch1.status, 200);
+    await touch1.text();
+
+    const f3 = await uploadChunk('f3.txt');
+    // f1 (80KB) + f2 (80KB) + f3 (80KB) = 240KB > 200KB -> oldest untouched (f2) evicted, f1 & f3 survive
+    const checkF1 = await fetch(`http://localhost:${port}/download/${f1.fileId}`);
+    const checkF2 = await fetch(`http://localhost:${port}/download/${f2.fileId}`);
+    const checkF3 = await fetch(`http://localhost:${port}/download/${f3.fileId}`);
+    assert.equal(checkF1.status, 200);
+    assert.equal(checkF2.status, 404);
+    assert.equal(checkF3.status, 200);
   } finally {
     child.kill('SIGTERM');
     await new Promise((r) => child.once('exit', r));

@@ -117,6 +117,7 @@
         el.remove();
         pushHistorySnapshot();
         scheduleAutosave();
+        if (typeof window.refreshKaakithamAnnotationReview === 'function') window.refreshKaakithamAnnotationReview();
       }
     });
 
@@ -274,6 +275,7 @@
     }
     pushHistorySnapshot();
     scheduleAutosave();
+    if (typeof window.refreshKaakithamAnnotationReview === 'function') window.refreshKaakithamAnnotationReview();
     if (typeof showToast === 'function') showToast(`Added "${cleanLabel}" stamp`);
   }
 
@@ -303,6 +305,7 @@
     }
     pushHistorySnapshot();
     scheduleAutosave();
+    if (typeof window.refreshKaakithamAnnotationReview === 'function') window.refreshKaakithamAnnotationReview();
     if (typeof showToast === 'function') {
       showToast(isWhiteout ? 'Added Whiteout eraser box — drag & resize over text' : 'Added redaction box — drag & resize over text');
     }

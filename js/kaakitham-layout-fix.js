@@ -255,6 +255,10 @@
   };
 
   window.addEventListener('resize', () => scheduleApply(120));
+  window.addEventListener('keyup', (e) => {
+    if (e.key === 'Escape' || e.key === 'F5') scheduleApply(80);
+  });
+  document.addEventListener('fullscreenchange', () => scheduleApply(80));
   document.addEventListener('kaakitham:tabchange', () => scheduleApply(160));
   document.addEventListener('click', e => {
     const t = e.target instanceof Element ? e.target : null;

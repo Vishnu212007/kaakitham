@@ -109,6 +109,23 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const IMAGE_FETCH_TIMEOUT_MS = 5000;
 const ALLOWED_IMAGE_MIME = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif']);
 
+export function sanitizeHyperlinkUrl(rawUrl) {
+  const raw = String(rawUrl ?? '').trim();
+  if (!raw || /[\u0000-\u001f\u007f]/.test(raw)) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    if (parsed.protocol === 'mailto:') {
+      return parsed.pathname && !/\s/.test(raw) ? parsed.toString() : null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function normalizeHex(raw) {
   if (typeof raw !== 'string') return null;
   const cleaned = raw.trim().replace(/^#/, '');

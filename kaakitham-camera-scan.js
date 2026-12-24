@@ -36,6 +36,9 @@
   let activeDrag = null;
   let batchPages = []; // [{ dataUrl, width, height, preset }]
   let tesseractLoadPromise = null;
+  let steadyTimer = null;
+  let prevSteadyFrame = null;
+  let steadyCount = 0;
 
   function notify(msg) {
     if (typeof showToast === 'function') showToast(msg);
@@ -74,8 +77,83 @@
   document.head.appendChild(style);
 
   /* =================== STREAM LIFECYCLE =================== */
+  function stopSteadyMonitor() {
+    if (steadyTimer) {
+      clearInterval(steadyTimer);
+      steadyTimer = null;
+    }
+    prevSteadyFrame = null;
+    steadyCount = 0;
+  }
+
+  function startSteadyMonitor() {
+    stopSteadyMonitor();
+    const chk = $('ktCamAutoSteady');
+    const vid = $('ktCamVideo');
+    if (!chk || !chk.checked || !vid || !stream) return;
+
+    const W = 64, H = 48;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+
+    steadyTimer = setInterval(() => {
+      if (!modal || !modal.classList.contains('open') || !stream || !chk.checked) {
+        stopSteadyMonitor();
+        return;
+      }
+      if (!vid.videoWidth || !vid.videoHeight || vid.style.display === 'none') return;
+      ctx.drawImage(vid, 0, 0, W, H);
+      const data = ctx.getImageData(0, 0, W, H).data;
+      const cur = new Uint8Array(W * H);
+      for (let i = 0; i < W * H; i++) {
+        const p = i * 4;
+        cur[i] = (data[p] * 77 + data[p + 1] * 150 + data[p + 2] * 29) >> 8;
+      }
+      if (prevSteadyFrame) {
+        let diff = 0;
+        for (let i = 0; i < cur.length; i++) diff += Math.abs(cur[i] - prevSteadyFrame[i]);
+        const avgDiff = diff / cur.length;
+        const stEl = $('ktCamStatus');
+        if (avgDiff < 5.5) {
+          steadyCount++;
+          if (stEl) stEl.textContent = `Hold steady... auto-capturing (${steadyCount}/4)`;
+          if (steadyCount >= 4) {
+            stopSteadyMonitor();
+            captureVideoFrameToCrop(true);
+            return;
+          }
+        } else {
+          steadyCount = 0;
+          if (stEl) stEl.textContent = 'Auto-capture active — hold camera steady over document.';
+        }
+      }
+      prevSteadyFrame = cur;
+    }, 260);
+  }
+
+  function captureVideoFrameToCrop(isAuto) {
+    const vid = $('ktCamVideo');
+    if (!vid || !vid.videoWidth || !vid.videoHeight) {
+      if (!isAuto) notify('Camera stream not active — click Choose Photo');
+      return;
+    }
+    const c = document.createElement('canvas');
+    c.width = vid.videoWidth;
+    c.height = vid.videoHeight;
+    c.getContext('2d').drawImage(vid, 0, 0, c.width, c.height);
+    const img = new Image();
+    img.onload = () => {
+      enterCropStage(img);
+      if (isAuto) notify('Auto-captured steady document');
+    };
+    img.src = c.toDataURL('image/png');
+  }
+
   function stopCameraStream() {
     cameraSessionId++;
+    stopSteadyMonitor();
     torchOn = false;
     if (stream) {
       stream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
@@ -135,6 +213,7 @@
         } catch (_) { tb.hidden = true; }
       }
       if (status) status.textContent = 'Point camera at document — tap Shutter to capture & auto-detect corners.';
+      startSteadyMonitor();
     } catch (_) {
       if (mySession === cameraSessionId && status) {
         status.textContent = 'Camera blocked or unavailable. Use "Take / Choose Photo" instead.';
@@ -247,17 +326,51 @@
     const right = findPeak(colEnergy, Math.floor(S * 0.6), S - 5, true);
 
     if (top > 0 && bot > top + 30 && left > 0 && right > left + 30) {
-      const x0 = Math.max(0.02, left / S);
-      const y0 = Math.max(0.02, top / S);
-      const x1 = Math.min(0.98, right / S);
-      const y1 = Math.min(0.98, bot / S);
+      // Refine skewed 4-corner edges by scanning outer/inner halves independently
+      const scanBandY = (xStart, xEnd, yMin, yMax) => {
+        let bestY = -1, bestVal = 0;
+        for (let y = yMin; y <= yMax; y++) {
+          let sum = 0;
+          for (let x = xStart; x < xEnd; x++) {
+            const gy = Math.abs(lum[(y + 1) * S + x] - lum[(y - 1) * S + x]);
+            if (gy > 24) sum += gy;
+          }
+          if (sum > bestVal) { bestVal = sum; bestY = y; }
+        }
+        return bestVal > 90 ? bestY : -1;
+      };
+      const scanBandX = (yStart, yEnd, xMin, xMax) => {
+        let bestX = -1, bestVal = 0;
+        for (let x = xMin; x <= xMax; x++) {
+          let sum = 0;
+          for (let y = yStart; y < yEnd; y++) {
+            const gx = Math.abs(lum[y * S + x + 1] - lum[y * S + x - 1]);
+            if (gx > 24) sum += gx;
+          }
+          if (sum > bestVal) { bestVal = sum; bestX = x; }
+        }
+        return bestVal > 90 ? bestX : -1;
+      };
+      const midX = Math.floor((left + right) / 2);
+      const midY = Math.floor((top + bot) / 2);
+      const clampN = v => Math.max(0.02, Math.min(0.98, v / S));
+
+      const topL = scanBandY(left, midX, Math.max(4, top - 16), Math.min(midY - 8, top + 16));
+      const topR = scanBandY(midX, right, Math.max(4, top - 16), Math.min(midY - 8, top + 16));
+      const botL = scanBandY(left, midX, Math.max(midY + 8, bot - 16), Math.min(S - 5, bot + 16));
+      const botR = scanBandY(midX, right, Math.max(midY + 8, bot - 16), Math.min(S - 5, bot + 16));
+      const leftT = scanBandX(top, midY, Math.max(4, left - 16), Math.min(midX - 8, left + 16));
+      const leftB = scanBandX(midY, bot, Math.max(4, left - 16), Math.min(midX - 8, left + 16));
+      const rightT = scanBandX(top, midY, Math.max(midX + 8, right - 16), Math.min(S - 5, right + 16));
+      const rightB = scanBandX(midY, bot, Math.max(midX + 8, right - 16), Math.min(S - 5, right + 16));
+
       quad = [
-        { x: x0, y: y0 },
-        { x: x1, y: y0 },
-        { x: x1, y: y1 },
-        { x: x0, y: y1 }
+        { x: clampN(leftT > 0 ? leftT : left), y: clampN(topL > 0 ? topL : top) },
+        { x: clampN(rightT > 0 ? rightT : right), y: clampN(topR > 0 ? topR : top) },
+        { x: clampN(rightB > 0 ? rightB : right), y: clampN(botR > 0 ? botR : bot) },
+        { x: clampN(leftB > 0 ? leftB : left), y: clampN(botL > 0 ? botL : bot) }
       ];
-      notify('Auto-detected document edges');
+      notify('Auto-detected document corners');
     } else {
       fitQuadToPreset();
     }
@@ -822,6 +935,7 @@
       '      <button type="button" class="btn btn-sm" id="ktCamFlipBtn">Flip Camera</button>',
       '      <button type="button" class="btn btn-sm" id="ktCamTorchBtn" hidden>Flash</button>',
       '      <button type="button" class="btn btn-sm" id="ktCamPickBtn">Choose Photo</button>',
+      '      <label style="display:inline-flex;align-items:center;gap:5px;font-size:0.74rem;font-weight:600;color:var(--text-secondary);cursor:pointer;"><input type="checkbox" id="ktCamAutoSteady" /> Auto-Capture (Steady)</label>',
       '    </div>',
       '    <div class="kt-cam-btn-row" id="ktCamCropTools" style="display:none;">',
       '      <button type="button" class="btn btn-sm" id="ktCamRetakeBtn">Retake</button>',
@@ -860,18 +974,10 @@
       if (el) el.addEventListener('input', () => { if (previewEnhanced) renderCropPreview(); });
     });
 
-    $('ktCamSnapBtn').addEventListener('click', () => {
-      const vid = $('ktCamVideo');
-      if (!vid || !vid.videoWidth || !vid.videoHeight) {
-        return notify('Camera stream not active — click Choose Photo');
-      }
-      const c = document.createElement('canvas');
-      c.width = vid.videoWidth;
-      c.height = vid.videoHeight;
-      c.getContext('2d').drawImage(vid, 0, 0, c.width, c.height);
-      const img = new Image();
-      img.onload = () => enterCropStage(img);
-      img.src = c.toDataURL('image/png');
+    $('ktCamSnapBtn').addEventListener('click', () => captureVideoFrameToCrop(false));
+    $('ktCamAutoSteady').addEventListener('change', () => {
+      if ($('ktCamAutoSteady').checked) startSteadyMonitor();
+      else stopSteadyMonitor();
     });
 
     $('ktCamFlipBtn').addEventListener('click', () => {

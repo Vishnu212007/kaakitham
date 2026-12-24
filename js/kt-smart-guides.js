@@ -238,6 +238,11 @@
     const cs = getComputedStyle(el);
     if (cs.position === 'static') return;
 
+    const hitEditable = ev.target && ev.target.closest && ev.target.closest('[contenteditable="true"]:not([contenteditable="false"])');
+    if (!hitEditable && document.activeElement && document.activeElement.isContentEditable && !el.contains(document.activeElement)) {
+      try { document.activeElement.blur(); } catch (_) {}
+    }
+
     selectedEl = el;
     activeEl = el;
     moved = false;

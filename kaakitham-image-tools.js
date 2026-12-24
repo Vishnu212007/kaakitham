@@ -18,6 +18,9 @@
   let overlayBox = null;
   let toolbarEl = null;
   let replaceInput = null;
+  let cropModal = null;
+  const origImageSrcMap = new WeakMap();
+  const origFloatSrcMap = new Map();
 
   function notify(msg) {
     if (typeof showToast === 'function') showToast(msg);
@@ -105,6 +108,10 @@
     '.kaakitham-img-tb-btn.danger:hover{background:var(--danger-soft);border-color:rgba(220,38,38,0.3);}',
     '.kaakitham-img-tb-label{font-size:0.68rem;font-weight:700;color:var(--text-muted);white-space:nowrap;}',
     '.kaakitham-img-tb-range{width:68px;accent-color:var(--brand);cursor:pointer;}',
+    '.kt-crop-stage{position:relative;display:inline-block;margin:0 auto;max-width:100%;max-height:54vh;background:#0f172a;border-radius:var(--radius-sm);overflow:hidden;touch-action:none;user-select:none;}',
+    '.kt-crop-stage canvas{display:block;max-width:100%;max-height:54vh;}',
+    '.kt-crop-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;}',
+    '.kt-crop-ratios{display:inline-flex;gap:4px;flex-wrap:wrap;}',
     'body.kaakitham-capturing .kaakitham-export-hide{display:none!important;}',
     '@media print{.kaakitham-export-hide{display:none!important;}}'
   ].join('');
@@ -177,6 +184,7 @@
         '<input type="range" class="kaakitham-img-tb-range" id="imgTbOpacity" min="0.2" max="1" step="0.05" value="1" />' +
         '<span class="mono" id="imgTbOpacityVal" style="font-size:0.68rem;color:var(--text-muted);min-width:30px;">100%</span>' +
         '<button type="button" class="kaakitham-img-tb-btn" id="imgTbRounded" title="Toggle Rounded / Border">Rounded</button>' +
+        '<button type="button" class="kaakitham-img-tb-btn" id="imgTbCrop" title="Crop & Compress Image">Crop / Quality</button>' +
         '<button type="button" class="kaakitham-img-tb-btn" id="imgTbReplace" title="Replace Image">Replace</button>' +
         '<button type="button" class="kaakitham-img-tb-btn danger" id="imgTbDelete" title="Delete Image (Del)">×</button>' +
         '</div>';
@@ -199,6 +207,7 @@
         setSelectedOpacity(Number($('imgTbOpacity').value), true);
       });
       $('imgTbRounded').addEventListener('click', toggleRoundedBorder);
+      $('imgTbCrop').addEventListener('click', openCropModal);
       $('imgTbReplace').addEventListener('click', triggerReplaceSelectedImage);
       $('imgTbDelete').addEventListener('click', deleteSelectedImage);
     }
@@ -716,6 +725,375 @@
     }
   }
 
+  /* =================== INTERACTIVE CROP & QUALITY COMPRESSION =================== */
+  let cropState = null;
+
+  function getOriginalSrcForSelected(img, floatItem) {
+    if (floatItem) {
+      if (!origFloatSrcMap.has(floatItem.id)) origFloatSrcMap.set(floatItem.id, floatItem.src);
+      return origFloatSrcMap.get(floatItem.id);
+    }
+    if (!origImageSrcMap.has(img)) origImageSrcMap.set(img, img.src);
+    return origImageSrcMap.get(img);
+  }
+
+  function ensureCropModal() {
+    if (cropModal) return cropModal;
+    cropModal = document.createElement('div');
+    cropModal.id = 'imgCropModal';
+    cropModal.className = 'modal-backdrop';
+    cropModal.setAttribute('role', 'dialog');
+    cropModal.setAttribute('aria-modal', 'true');
+    cropModal.setAttribute('aria-label', 'Crop and Compress Image');
+    cropModal.innerHTML =
+      '<div class="modal-card" style="width:min(720px,96vw);max-height:92vh;overflow-y:auto;display:flex;flex-direction:column;gap:10px;">' +
+      '  <div style="display:flex;justify-content:space-between;align-items:center;">' +
+      '    <strong>Crop &amp; Compress Image</strong>' +
+      '    <button type="button" class="tool-btn" id="imgCropClose" aria-label="Close">✕</button>' +
+      '  </div>' +
+      '  <div class="kt-crop-controls">' +
+      '    <div class="kt-crop-ratios" role="group" aria-label="Aspect Ratio">' +
+      '      <button type="button" class="btn btn-sm active" data-crop-ratio="free">Free</button>' +
+      '      <button type="button" class="btn btn-sm" data-crop-ratio="1">1:1</button>' +
+      '      <button type="button" class="btn btn-sm" data-crop-ratio="1.3333">4:3</button>' +
+      '      <button type="button" class="btn btn-sm" data-crop-ratio="1.7778">16:9</button>' +
+      '    </div>' +
+      '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.75rem;font-weight:600;">' +
+      '      <label>Format <select class="input-sm" id="imgCropFormat"><option value="image/jpeg">JPEG</option><option value="image/webp">WebP</option><option value="image/png">PNG</option></select></label>' +
+      '      <label>Quality <input type="range" id="imgCropQuality" min="25" max="100" step="5" value="85" style="width:78px;" /> <span class="mono" id="imgCropQualityVal">85%</span></label>' +
+      '    </div>' +
+      '  </div>' +
+      '  <div style="display:flex;justify-content:center;background:#0f172a;border-radius:var(--radius-md);padding:8px;">' +
+      '    <div class="kt-crop-stage"><canvas id="imgCropCanvas"></canvas></div>' +
+      '  </div>' +
+      '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+      '    <span class="mono" id="imgCropStats" style="font-size:0.74rem;color:var(--text-muted);">Select crop area</span>' +
+      '    <div style="display:flex;gap:6px;">' +
+      '      <button type="button" class="btn btn-sm" id="imgCropResetBtn">Reset Original</button>' +
+      '      <button type="button" class="btn btn-sm" id="imgCropCancelBtn">Cancel</button>' +
+      '      <button type="button" class="btn btn-sm btn-primary" id="imgCropApplyBtn">Apply Crop &amp; Compress</button>' +
+      '    </div>' +
+      '  </div>' +
+      '</div>';
+    document.body.appendChild(cropModal);
+
+    const close = () => {
+      cropModal.classList.remove('open');
+      cropState = null;
+    };
+    $('imgCropClose').addEventListener('click', close);
+    $('imgCropCancelBtn').addEventListener('click', close);
+    cropModal.addEventListener('click', e => { if (e.target === cropModal) close(); });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && cropModal.classList.contains('open')) close();
+    });
+
+    cropModal.querySelectorAll('[data-crop-ratio]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        cropModal.querySelectorAll('[data-crop-ratio]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        if (!cropState) return;
+        const val = btn.dataset.cropRatio;
+        cropState.aspect = val === 'free' ? null : Number(val);
+        enforceCropAspect();
+        renderCropCanvas();
+      });
+    });
+
+    $('imgCropQuality').addEventListener('input', () => {
+      $('imgCropQualityVal').textContent = `${$('imgCropQuality').value}%`;
+      updateCropStats();
+    });
+    $('imgCropFormat').addEventListener('change', () => {
+      const isPng = $('imgCropFormat').value === 'image/png';
+      $('imgCropQuality').disabled = isPng;
+      updateCropStats();
+    });
+    $('imgCropResetBtn').addEventListener('click', () => {
+      if (!cropState) return;
+      cropState.rect = { x: 0, y: 0, w: 1, h: 1 };
+      cropState.aspect = null;
+      cropModal.querySelectorAll('[data-crop-ratio]').forEach(b => b.classList.toggle('active', b.dataset.cropRatio === 'free'));
+      renderCropCanvas();
+      updateCropStats();
+    });
+    $('imgCropApplyBtn').addEventListener('click', applyCropAndCompress);
+
+    const canvas = $('imgCropCanvas');
+    const rel = e => {
+      const r = canvas.getBoundingClientRect();
+      return {
+        x: Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width))),
+        y: Math.max(0, Math.min(1, (e.clientY - r.top) / Math.max(1, r.height)))
+      };
+    };
+    const hitHandle = pt => {
+      if (!cropState) return null;
+      const rc = cropState.rect;
+      const corners = [
+        ['nw', rc.x, rc.y],
+        ['ne', rc.x + rc.w, rc.y],
+        ['sw', rc.x, rc.y + rc.h],
+        ['se', rc.x + rc.w, rc.y + rc.h]
+      ];
+      for (const [name, cx, cy] of corners) {
+        if (Math.hypot(pt.x - cx, pt.y - cy) < 0.06) return name;
+      }
+      if (pt.x >= rc.x && pt.x <= rc.x + rc.w && pt.y >= rc.y && pt.y <= rc.y + rc.h) return 'move';
+      return null;
+    };
+
+    canvas.addEventListener('pointerdown', e => {
+      if (!cropState) return;
+      const pt = rel(e);
+      const mode = hitHandle(pt);
+      if (!mode) return;
+      e.preventDefault();
+      canvas.setPointerCapture(e.pointerId);
+      cropState.drag = { mode, startPt: pt, orig: { ...cropState.rect } };
+    });
+
+    canvas.addEventListener('pointermove', e => {
+      if (!cropState) return;
+      const pt = rel(e);
+      if (!cropState.drag) {
+        const h = hitHandle(pt);
+        canvas.style.cursor = h === 'move' ? 'move' : (h ? 'crosshair' : 'default');
+        return;
+      }
+      const { mode, startPt, orig } = cropState.drag;
+      const dx = pt.x - startPt.x;
+      const dy = pt.y - startPt.y;
+      const rc = cropState.rect;
+      const minN = 0.08;
+
+      if (mode === 'move') {
+        rc.x = Math.max(0, Math.min(1 - orig.w, orig.x + dx));
+        rc.y = Math.max(0, Math.min(1 - orig.h, orig.y + dy));
+      } else {
+        let x0 = orig.x, y0 = orig.y, x1 = orig.x + orig.w, y1 = orig.y + orig.h;
+        if (mode.includes('w')) x0 = Math.max(0, Math.min(x1 - minN, orig.x + dx));
+        if (mode.includes('e')) x1 = Math.min(1, Math.max(x0 + minN, orig.x + orig.w + dx));
+        if (mode.includes('n')) y0 = Math.max(0, Math.min(y1 - minN, orig.y + dy));
+        if (mode.includes('s')) y1 = Math.min(1, Math.max(y0 + minN, orig.y + orig.h + dy));
+        rc.x = x0; rc.y = y0; rc.w = x1 - x0; rc.h = y1 - y0;
+        enforceCropAspect(mode);
+      }
+      renderCropCanvas();
+      scheduleCropStats();
+    });
+
+    const stopDrag = () => {
+      if (cropState && cropState.drag) {
+        cropState.drag = null;
+        scheduleCropStats();
+      }
+    };
+    canvas.addEventListener('pointerup', stopDrag);
+    canvas.addEventListener('pointercancel', stopDrag);
+    return cropModal;
+  }
+
+  function enforceCropAspect(anchorMode) {
+    if (!cropState || !cropState.aspect || !cropState.img) return;
+    const sw = cropState.img.naturalWidth || cropState.img.width;
+    const sh = cropState.img.naturalHeight || cropState.img.height;
+    const imgAspect = sw / Math.max(1, sh);
+    const normRatio = cropState.aspect / imgAspect;
+    const rc = cropState.rect;
+    let nw = rc.w;
+    let nh = nw / normRatio;
+    if (rc.y + nh > 1) {
+      nh = 1 - rc.y;
+      nw = nh * normRatio;
+    }
+    if (rc.x + nw > 1) {
+      nw = 1 - rc.x;
+      nh = nw / normRatio;
+    }
+    if (anchorMode && anchorMode.includes('w')) rc.x = Math.max(0, rc.x + (rc.w - nw));
+    if (anchorMode && anchorMode.includes('n')) rc.y = Math.max(0, rc.y + (rc.h - nh));
+    rc.w = Math.max(0.05, Math.min(1 - rc.x, nw));
+    rc.h = Math.max(0.05, Math.min(1 - rc.y, nh));
+  }
+
+  function renderCropCanvas() {
+    if (!cropState || !cropState.img) return;
+    const canvas = $('imgCropCanvas');
+    if (!canvas) return;
+    const img = cropState.img;
+    const sw = img.naturalWidth || img.width;
+    const sh = img.naturalHeight || img.height;
+    const scale = Math.min(1, 640 / Math.max(1, sw), 380 / Math.max(1, sh));
+    canvas.width = Math.max(120, Math.round(sw * scale));
+    canvas.height = Math.max(120, Math.round(sh * scale));
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+    const rc = cropState.rect;
+    const rx = rc.x * canvas.width;
+    const ry = rc.y * canvas.height;
+    const rw = rc.w * canvas.width;
+    const rh = rc.h * canvas.height;
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.58)';
+    ctx.beginPath();
+    ctx.rect(0, 0, canvas.width, canvas.height);
+    ctx.rect(rx, ry, rw, rh);
+    ctx.fill('evenodd');
+
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(rx, ry, rw, rh);
+
+    [[rx, ry], [rx + rw, ry], [rx, ry + rh], [rx + rw, ry + rh]].forEach(([cx, cy]) => {
+      ctx.beginPath();
+      ctx.arc(cx, cy, 7, 0, Math.PI * 2);
+      ctx.fillStyle = '#0284c7';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+    });
+  }
+
+  let cropStatsTimer = null;
+
+  function scheduleCropStats() {
+    if (!cropState || !cropState.img) return;
+    const sw = cropState.img.naturalWidth || cropState.img.width;
+    const sh = cropState.img.naturalHeight || cropState.img.height;
+    const cw = Math.max(1, Math.round(cropState.rect.w * sw));
+    const ch = Math.max(1, Math.round(cropState.rect.h * sh));
+    const statsEl = $('imgCropStats');
+    if (statsEl) statsEl.textContent = `${cw} × ${ch} px · estimating...`;
+    clearTimeout(cropStatsTimer);
+    cropStatsTimer = setTimeout(updateCropStats, 120);
+  }
+
+  function updateCropStats() {
+    if (!cropState || !cropState.img) return;
+    const sw = cropState.img.naturalWidth || cropState.img.width;
+    const sh = cropState.img.naturalHeight || cropState.img.height;
+    const cw = Math.max(1, Math.round(cropState.rect.w * sw));
+    const ch = Math.max(1, Math.round(cropState.rect.h * sh));
+    const fmt = $('imgCropFormat') ? $('imgCropFormat').value : 'image/jpeg';
+    const q = ($('imgCropQuality') ? Number($('imgCropQuality').value) : 85) / 100;
+    const out = document.createElement('canvas');
+    out.width = cw;
+    out.height = ch;
+    const octx = out.getContext('2d');
+    if (fmt === 'image/jpeg') {
+      octx.fillStyle = '#ffffff';
+      octx.fillRect(0, 0, cw, ch);
+    }
+    octx.drawImage(
+      cropState.img,
+      Math.round(cropState.rect.x * sw),
+      Math.round(cropState.rect.y * sh),
+      cw,
+      ch,
+      0,
+      0,
+      cw,
+      ch
+    );
+    try {
+      const dataUrl = fmt === 'image/png' ? out.toDataURL('image/png') : out.toDataURL(fmt, q);
+      const kb = Math.max(1, Math.round((dataUrl.length * 0.75) / 1024));
+      $('imgCropStats').textContent = `${cw} × ${ch} px · ~${kb} KB (${fmt.split('/')[1].toUpperCase()})`;
+    } catch (_) {
+      $('imgCropStats').textContent = `${cw} × ${ch} px (cross-origin preview restricted)`;
+    } finally {
+      out.width = 0;
+      out.height = 0;
+    }
+  }
+
+  function openCropModal() {
+    if (!selectedImg || !selectedImg.isConnected) return;
+    ensureCropModal();
+    const targetImg = selectedImg;
+    const targetFloat = selectedFloatItem;
+    const origSrc = getOriginalSrcForSelected(targetImg, targetFloat);
+
+    const loader = new Image();
+    if (!origSrc.startsWith('data:') && !origSrc.startsWith('blob:')) {
+      loader.crossOrigin = 'anonymous';
+    }
+    loader.onload = () => {
+      cropState = {
+        targetImg,
+        targetFloat,
+        img: loader,
+        aspect: null,
+        rect: { x: 0.05, y: 0.05, w: 0.9, h: 0.9 },
+        drag: null
+      };
+      cropModal.querySelectorAll('[data-crop-ratio]').forEach(b => b.classList.toggle('active', b.dataset.cropRatio === 'free'));
+      $('imgCropFormat').value = 'image/jpeg';
+      $('imgCropQuality').value = '85';
+      $('imgCropQuality').disabled = false;
+      $('imgCropQualityVal').textContent = '85%';
+      cropModal.classList.add('open');
+      renderCropCanvas();
+      updateCropStats();
+    };
+    loader.onerror = () => notify('Could not load image for cropping (cross-origin restriction)');
+    loader.src = origSrc;
+  }
+
+  function applyCropAndCompress() {
+    if (!cropState || !cropState.img || !cropState.targetImg || !cropState.targetImg.isConnected) return;
+    const { targetImg, targetFloat, img, rect } = cropState;
+    const sw = img.naturalWidth || img.width;
+    const sh = img.naturalHeight || img.height;
+    const sx = Math.max(0, Math.round(rect.x * sw));
+    const sy = Math.max(0, Math.round(rect.y * sh));
+    const cw = Math.max(2, Math.min(sw - sx, Math.round(rect.w * sw)));
+    const ch = Math.max(2, Math.min(sh - sy, Math.round(rect.h * sh)));
+
+    const fmt = $('imgCropFormat') ? $('imgCropFormat').value : 'image/jpeg';
+    const q = Math.max(0.25, Math.min(1, (($('imgCropQuality') ? Number($('imgCropQuality').value) : 85) / 100)));
+
+    const out = document.createElement('canvas');
+    out.width = cw;
+    out.height = ch;
+    const octx = out.getContext('2d');
+    if (fmt === 'image/jpeg') {
+      octx.fillStyle = '#ffffff';
+      octx.fillRect(0, 0, cw, ch);
+    }
+    octx.drawImage(img, sx, sy, cw, ch, 0, 0, cw, ch);
+
+    try {
+      const dataUrl = fmt === 'image/png' ? out.toDataURL('image/png') : out.toDataURL(fmt, q);
+      isMutatingInternally = true;
+      try {
+        targetImg.src = dataUrl;
+        if (targetFloat) {
+          targetFloat.src = dataUrl;
+          const newH = Math.max(24, Math.round(targetFloat.width * (ch / cw)));
+          targetFloat.height = newH;
+          const wrap = targetImg.closest('.kaakitham-float-img-item');
+          if (wrap) wrap.style.height = newH + 'px';
+        } else {
+          targetImg.style.height = 'auto';
+        }
+        commitChanges();
+      } finally {
+        isMutatingInternally = false;
+      }
+      cropModal.classList.remove('open');
+      cropState = null;
+      requestAnimationFrame(positionOverlayAndToolbar);
+      notify(`Cropped & compressed to ${cw}×${ch}px`);
+    } catch (_) {
+      notify('Cannot export cropped cross-origin image');
+    }
+  }
+
   function triggerReplaceSelectedImage() {
     if (!selectedImg || !selectedImg.isConnected) return;
     ensureUI();
@@ -736,8 +1114,12 @@
         if (targetFloat) {
           targetFloat.src = dataUrl;
           targetFloat.alt = file.name;
-        } else if (targetImg.style.height && targetImg.style.height !== 'auto') {
-          targetImg.style.height = 'auto';
+          origFloatSrcMap.set(targetFloat.id, dataUrl);
+        } else {
+          origImageSrcMap.set(targetImg, dataUrl);
+          if (targetImg.style.height && targetImg.style.height !== 'auto') {
+            targetImg.style.height = 'auto';
+          }
         }
         commitChanges();
       } finally {
@@ -757,6 +1139,7 @@
     isMutatingInternally = true;
     try {
       if (selectedFloatItem && p && Array.isArray(p.images)) {
+        origFloatSrcMap.delete(selectedFloatItem.id);
         p.images = p.images.filter(im => im.id !== selectedFloatItem.id);
         const wrap = selectedImg.closest('.kaakitham-float-img-item');
         if (wrap) wrap.remove();

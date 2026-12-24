@@ -1093,7 +1093,7 @@
         }
       });
     }
-    const fieldsRoot = doc.querySelector('fields') || doc.documentElement;
+    const fieldsRoot = doc.getElementsByTagName('fields')[0] || doc.documentElement;
     if (fieldsRoot) walk(fieldsRoot, '');
     return out;
   }
@@ -1285,10 +1285,10 @@
     });
   };
 
-  function applyFormsToPdfLib(pdfDoc, pdfLibPage, pageObj, dims, regFont, boldFont, pdfLib, writeAcroForm) {
-    if (!pdfLibPage || !pageObj || !Array.isArray(pageObj.forms) || !pdfLib) return;
+  function applyFormsToPdfLib(pdfDoc, pdfLibPage, pageObj, dims, regFont, boldFont, pdfLib, writeAcroForm, skipFlattenedPdfFields) {
+    if (!pageObj || !Array.isArray(pageObj.forms) || !pdfLib) return;
     const { rgb } = pdfLib;
-    const size = typeof pdfLibPage.getSize === 'function' ? pdfLibPage.getSize() : { width: 595.28, height: 841.89 };
+    const size = pdfLibPage && typeof pdfLibPage.getSize === 'function' ? pdfLibPage.getSize() : { width: 595.28, height: 841.89 };
     const baseW = (dims && dims.width) || 794;
     const baseH = (dims && dims.height) || 1123;
     const sx = size.width / Math.max(1, baseW);
@@ -1321,7 +1321,7 @@
           wroteAcro = false;
         }
       }
-      if (wroteAcro) return;
+      if (wroteAcro || !pdfLibPage || (skipFlattenedPdfFields && f.fromPdf)) return;
 
       const left = Math.max(0, Number(f.left) || 0) * sx;
       const top = Math.max(0, Number(f.top) || 0) * sy;

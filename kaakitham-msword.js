@@ -625,19 +625,29 @@
     const splitRange = selection.getRangeAt(0).cloneRange();
     splitRange.setEndAfter(editor.lastChild || editor);
     const remainder = splitRange.extractContents();
+    const clonedSetup = page.pageSetup ? {
+      ...page.pageSetup,
+      pageMarginsPx: page.pageSetup.pageMarginsPx ? { ...page.pageSetup.pageMarginsPx } : undefined
+    } : undefined;
     const inserted = {
       ...page,
+      pageSetup: clonedSetup,
       html: remainder.childNodes.length ? (() => {
         const wrap = document.createElement('div');
         wrap.appendChild(remainder);
         return wrap.innerHTML || '<p></p>';
       })() : '<p></p>',
       isSlide: false,
+      pdfBg: null,
+      sourceDocId: null,
+      sourcePageIndex: null,
+      rotation: 0,
       drawing: null,
       boxes: [],
       stamps: [],
       forms: [],
       notes: [],
+      stickyNotes: [],
       shapes: [],
       images: []
     };
@@ -671,7 +681,10 @@
       theme: 'clean',
       drawing: null,
       boxes: [],
-      pageSetup: currentPage() && currentPage().pageSetup ? { ...currentPage().pageSetup } : undefined
+      pageSetup: currentPage() && currentPage().pageSetup ? {
+        ...currentPage().pageSetup,
+        pageMarginsPx: currentPage().pageSetup.pageMarginsPx ? { ...currentPage().pageSetup.pageMarginsPx } : undefined
+      } : undefined
     });
     activePageIndex = 0;
     if (typeof renderPages === 'function') renderPages();
@@ -3454,7 +3467,25 @@
   function wrapPdfExport() {
     if (typeof window.exportToPDF !== 'function') return;
     const exportToPDF = window.exportToPDF;
-    window.exportToPDF = async function () {
+    window.exportToPDF = async function (subsetIndices = null) {
+      const activeBridge = window.KaakithamCore && window.KaakithamCore.bridges && typeof window.KaakithamCore.bridges.getActiveWorkspace === 'function'
+        ? window.KaakithamCore.bridges.getActiveWorkspace()
+        : null;
+      const overlay = activeBridge || (typeof window.isWorkspaceOverlayActive === 'function' ? window.isWorkspaceOverlayActive() : null);
+      if (!subsetIndices && overlay) {
+        if (window.KaakithamCore && window.KaakithamCore.bridges && typeof window.KaakithamCore.bridges.exportActive === 'function') {
+          const res = await window.KaakithamCore.bridges.exportActive('pdf');
+          if (res && res.handled) return;
+        }
+        if (window.KaakithamWordWorkspace && typeof window.KaakithamWordWorkspace.isActive === 'function' && window.KaakithamWordWorkspace.isActive()) {
+          window.KaakithamWordWorkspace.printExact();
+          return;
+        }
+        if (window.KaakithamPptWorkspace && typeof window.KaakithamPptWorkspace.isActive === 'function' && window.KaakithamPptWorkspace.isActive()) {
+          window.KaakithamPptWorkspace.printExact();
+          return;
+        }
+      }
       hideChangePopover();
       const editors = Array.from(document.querySelectorAll('#pagesWrapper .page-editable'));
       const originalHtml = editors.map(editor => editor.innerHTML);
@@ -3579,6 +3610,7 @@
   window.openKaakithamWordCount = openWordCount;
   window.insertKaakithamPageBreak = insertPageBreak;
   window.insertKaakithamCoverPage = insertCoverPage;
+  window.syncKaakithamFormattingControls = syncFormattingControlsToSelection;
 
   init();
 })();

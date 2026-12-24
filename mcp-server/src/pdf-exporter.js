@@ -20,7 +20,8 @@ import {
   detectTextScripts,
   normalizeHex,
   resolveSlideImage,
-  resolveTheme
+  resolveTheme,
+  sanitizeHyperlinkUrl
 } from './presentation-themes.js';
 
 const PAGE_W = 960;
@@ -887,12 +888,78 @@ const WORD_STYLE_PRESETS = {
   'executive-memo': { accent: '#0F766E', heading: '#0F172A', text: '#1E293B', muted: '#475569', surface: '#F0FDFA', border: '#99F6E4', calloutBg: '#F0FDFA' }
 };
 
-function stripInlineMd(str) {
+function stripInlineFormattingOnly(str) {
   return String(str ?? '')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/__([^_]+)__/g, '$1')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)');
+    .replace(/`([^`]+)`/g, '$1');
+}
+
+function parseWordInlineSegments(rawText) {
+  const str = String(rawText ?? '');
+  const linkRe = /\[([^\]\n]+)\]\(([^)\n]+)\)/g;
+  const segments = [];
+  let lastIdx = 0;
+  let match;
+  while ((match = linkRe.exec(str)) !== null) {
+    if (match.index > lastIdx) {
+      const plain = stripInlineFormattingOnly(str.slice(lastIdx, match.index));
+      if (plain) segments.push({ text: plain, link: null });
+    }
+    const label = stripInlineFormattingOnly(match[1]);
+    const safeUrl = sanitizeHyperlinkUrl(match[2]);
+    if (label) {
+      segments.push({ text: label, link: safeUrl });
+    }
+    lastIdx = linkRe.lastIndex;
+  }
+  if (lastIdx < str.length) {
+    const plain = stripInlineFormattingOnly(str.slice(lastIdx));
+    if (plain) segments.push({ text: plain, link: null });
+  }
+  return segments;
+}
+
+function stripInlineMd(str) {
+  return parseWordInlineSegments(str).map((s) => s.text).join('');
+}
+
+function drawWordRichText(doc, rawText, x, y, textOpts, { fontSize, color, bold = false }, fontState, warnings) {
+  const segments = parseWordInlineSegments(rawText);
+  const hasLink = segments.some((s) => Boolean(s.link));
+  if (!hasLink) {
+    const plain = segments.map((s) => s.text).join('');
+    const fontName = pickFont(doc, plain, bold, fontState, warnings);
+    doc.font(fontName).fontSize(fontSize).fillColor(color).text(plain, x, y, textOpts);
+    return;
+  }
+
+  const latinFont = bold ? 'Helvetica-Bold' : 'Helvetica';
+  const runs = [];
+  for (const seg of segments) {
+    const { hasTamil, hasHindi } = detectTextScripts(seg.text);
+    if (!hasTamil && !hasHindi) {
+      runs.push({ font: latinFont, text: seg.text, link: seg.link });
+    } else {
+      for (const sr of splitScriptRuns(seg.text, fontState, latinFont, bold)) {
+        runs.push({ font: sr.font, text: sr.text, link: seg.link });
+      }
+    }
+  }
+  if (!runs.length) return;
+
+  for (let i = 0; i < runs.length; i++) {
+    const r = runs[i];
+    const runOpts = i === 0
+      ? { ...textOpts, link: r.link || null, underline: Boolean(r.link), continued: i < runs.length - 1 }
+      : { link: r.link || null, underline: Boolean(r.link), continued: i < runs.length - 1 };
+    doc.font(r.font).fontSize(fontSize).fillColor(r.link ? '#1D4ED8' : color);
+    if (i === 0) {
+      doc.text(r.text, x, y, runOpts);
+    } else {
+      doc.text(r.text, runOpts);
+    }
+  }
 }
 
 function setupWordFontsAndMixedText(doc, warnings) {
@@ -1049,7 +1116,8 @@ export async function buildWordPdf({
     }
 
     if (block.type === 'heading') {
-      const txt = stripInlineMd(block.text || '').trim();
+      const rawTxt = String(block.text || '').trim();
+      const txt = stripInlineMd(rawTxt).trim();
       if (!txt) continue;
       if (!skippedDupTitle && idx === 0 && (Number(block.level) || 1) === 1 && txt.toLowerCase() === cleanTitle.toLowerCase()) {
         skippedDupTitle = true;
@@ -1063,28 +1131,27 @@ export async function buildWordPdf({
       const estH = doc.heightOfString(txt, { width: contentW, lineGap: 2 });
       ensureSpace(estH + 34);
       doc.y += lvl === 1 ? 10 : 7;
-      doc.font(hf).fontSize(hSize).fillColor(hColor).text(txt, margin, doc.y, { width: contentW, lineGap: 2 });
+      drawWordRichText(doc, rawTxt, margin, doc.y, { width: contentW, lineGap: 2 }, { fontSize: hSize, color: hColor, bold: true }, fontState, warnings);
       doc.y += 4;
       continue;
     }
 
     if (block.type === 'paragraph') {
-      const txt = stripInlineMd(block.text || '').trim();
+      const rawTxt = String(block.text || '').trim();
+      const txt = stripInlineMd(rawTxt).trim();
       if (!txt) continue;
       const pf = pickFont(doc, txt, false, fontState, warnings);
       doc.font(pf).fontSize(bodySize);
       const estH = doc.heightOfString(txt, { width: contentW, lineGap });
       if (estH < pageBottomY() - topMargin) ensureSpace(Math.min(estH, 48));
-      doc.font(pf).fontSize(bodySize).fillColor(palette.text).text(txt, margin, doc.y, {
-        width: contentW,
-        lineGap
-      });
+      drawWordRichText(doc, rawTxt, margin, doc.y, { width: contentW, lineGap }, { fontSize: bodySize, color: palette.text }, fontState, warnings);
       doc.y += 6;
       continue;
     }
 
     if (block.type === 'bullet' || block.type === 'numbered' || block.type === 'ordered') {
-      const txt = stripInlineMd(block.text || '').trim();
+      const rawTxt = String(block.text || '').trim();
+      const txt = stripInlineMd(rawTxt).trim();
       if (!txt) continue;
       const bf = pickFont(doc, txt, false, fontState, warnings);
       doc.font(bf).fontSize(bodySize);
@@ -1094,10 +1161,7 @@ export async function buildWordPdf({
       doc.save();
       doc.circle(margin + 6, curY + bodySize * 0.52, 2.2).fill(palette.accent);
       doc.restore();
-      doc.font(bf).fontSize(bodySize).fillColor(palette.text).text(txt, margin + 16, curY, {
-        width: contentW - 16,
-        lineGap
-      });
+      drawWordRichText(doc, rawTxt, margin + 16, curY, { width: contentW - 16, lineGap }, { fontSize: bodySize, color: palette.text }, fontState, warnings);
       doc.y += 3;
       continue;
     }
@@ -1109,7 +1173,8 @@ export async function buildWordPdf({
         : Array.isArray(block.items)
           ? block.items
           : [block.text || block.body || block.content || ''];
-      const bodyTxt = rawLines.map((l) => stripInlineMd(l).trim()).filter(Boolean).join('\n');
+      const rawBodyTxt = rawLines.map((l) => String(l ?? '').trim()).filter(Boolean).join('\n');
+      const bodyTxt = stripInlineMd(rawBodyTxt).trim();
       const innerW = contentW - 26;
       const tf = pickFont(doc, calloutTitle, true, fontState, warnings);
       doc.font(tf).fontSize(bodySize);
@@ -1131,8 +1196,7 @@ export async function buildWordPdf({
         ty = doc.y + 3;
       }
       if (bodyTxt) {
-        const bf2 = pickFont(doc, bodyTxt, false, fontState, warnings);
-        doc.font(bf2).fontSize(bodySize - 0.5).fillColor(palette.text).text(bodyTxt, margin + 14, ty, { width: innerW, lineGap });
+        drawWordRichText(doc, rawBodyTxt, margin + 14, ty, { width: innerW, lineGap }, { fontSize: bodySize - 0.5, color: palette.text }, fontState, warnings);
       }
       doc.y = boxY + boxH + 10;
       continue;
@@ -1150,7 +1214,8 @@ export async function buildWordPdf({
       const tableFontSize = Math.max(8.5, bodySize - 1.5);
 
       const renderRow = (rowCells, isHeader, rowIndex) => {
-        const cells = Array.from({ length: colCount }, (_, c) => stripInlineMd(rowCells?.[c] ?? '').trim());
+        const rawCells = Array.from({ length: colCount }, (_, c) => String(rowCells?.[c] ?? '').trim());
+        const cells = rawCells.map((rc) => stripInlineMd(rc).trim());
         let rowH = tableFontSize + cellPadY * 2 + 4;
         for (const cText of cells) {
           const cf = pickFont(doc, cText, isHeader, fontState, warnings);
@@ -1169,14 +1234,16 @@ export async function buildWordPdf({
           doc.save();
           doc.rect(x0, y0, colW, rowH).fillAndStroke(bg, palette.border);
           doc.restore();
-          const cf = pickFont(doc, cells[c], isHeader, fontState, warnings);
-          doc.font(cf)
-            .fontSize(tableFontSize)
-            .fillColor(isHeader ? '#FFFFFF' : palette.text)
-            .text(cells[c], x0 + cellPadX, y0 + cellPadY, {
-              width: Math.max(16, colW - cellPadX * 2),
-              lineGap: 1.5
-            });
+          drawWordRichText(
+            doc,
+            rawCells[c],
+            x0 + cellPadX,
+            y0 + cellPadY,
+            { width: Math.max(16, colW - cellPadX * 2), lineGap: 1.5 },
+            { fontSize: tableFontSize, color: isHeader ? '#FFFFFF' : palette.text, bold: isHeader },
+            fontState,
+            warnings
+          );
         }
         doc.y = y0 + rowH;
       };

@@ -3064,7 +3064,8 @@
       const sel = window.getSelection();
       if (sel && sel.rangeCount > 0 && isInsideEditor(sel.anchorNode)) {
         const anchorEl = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
-        const block = anchorEl && anchorEl.closest('p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,div.kt-callout,td,th');
+        const rawBlock = anchorEl && anchorEl.closest('p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,div,td,th');
+        const block = rawBlock && isInsideEditor(rawBlock) ? rawBlock : null;
         if (block) {
           blockAlign = ((block.style && block.style.textAlign) || block.getAttribute('align') || getComputedStyle(block).textAlign || '').toLowerCase();
         }
@@ -3181,7 +3182,7 @@
             const part = parts[i];
             if (!part.node.parentNode) continue;
             if (part.end < part.node.nodeValue.length) part.node.splitText(part.end);
-            const selected = part.node.splitText(part.start);
+            const selected = part.start > 0 ? part.node.splitText(part.start) : part.node;
             const span = document.createElement('span');
             span.style.fontFamily = cssStack;
             selected.parentNode.replaceChild(span, selected);
@@ -3427,20 +3428,41 @@
       if (el) el.textContent = (text || '').trim().slice(0, 120) || 'Blank page';
     }
 
+    const pageStatsCache = new WeakMap();
+    const statsProbeEl = document.createElement('div');
+
+    function countPageWordsAndChars(pageObj) {
+      const html = pageObj && typeof pageObj.html === 'string' ? pageObj.html : '';
+      const cached = pageObj && pageStatsCache.get(pageObj);
+      if (cached && cached.html === html) return cached;
+
+      let words = 0;
+      let chars = 0;
+      if (html) {
+        statsProbeEl.innerHTML = html.replace(/<(\/?(?:p|div|li|h[1-6]|blockquote|pre|tr|td|th|br)\b[^>]*)>/gi, ' <$1>');
+        statsProbeEl.querySelectorAll('style, script').forEach(el => el.remove());
+        const text = (statsProbeEl.textContent || '').trim();
+        statsProbeEl.textContent = '';
+        if (text) {
+          words = text.split(/\s+/).filter(Boolean).length;
+          chars = text.replace(/\s+/g, '').length;
+        }
+      }
+      const entry = { html, words, chars };
+      if (pageObj) pageStatsCache.set(pageObj, entry);
+      return entry;
+    }
+
     function updateStats() {
       document.getElementById('statPages').textContent = pages.length;
       document.getElementById('navCountBadge').textContent = pages.length;
       let totalWords = 0;
       let totalChars = 0;
-      pages.forEach(p => {
-        const tmp = document.createElement('div');
-        tmp.innerHTML = p.html || '';
-        const text = (tmp.innerText || '').trim();
-        if (text) {
-          totalWords += text.split(/\s+/).filter(Boolean).length;
-          totalChars += text.replace(/\s+/g, '').length;
-        }
-      });
+      for (let i = 0; i < pages.length; i++) {
+        const entry = countPageWordsAndChars(pages[i]);
+        totalWords += entry.words;
+        totalChars += entry.chars;
+      }
       document.getElementById('statWords').textContent = totalWords.toLocaleString();
       document.getElementById('statChars').textContent = totalChars.toLocaleString();
       const mins = totalWords === 0 ? 0 : Math.max(1, Math.ceil(totalWords / 200));
@@ -5007,7 +5029,37 @@
       if (!document.getElementById('exportDropdownWrap').contains(e.target)) closeExportMenu();
     });
 
+    async function delegateWorkspaceExport(format = 'pdf') {
+      const overlay = isWorkspaceOverlayActive();
+      if (!overlay) return false;
+      if (window.KaakithamCore?.bridges?.exportActive) {
+        const res = await window.KaakithamCore.bridges.exportActive(format);
+        if (res && res.handled) return true;
+      }
+      if (format === 'pdf') {
+        if (overlay === 'word' && window.KaakithamWordWorkspace?.printExact) {
+          window.KaakithamWordWorkspace.printExact();
+          return true;
+        }
+        if (overlay === 'ppt' && window.KaakithamPptWorkspace?.printExact) {
+          window.KaakithamPptWorkspace.printExact();
+          return true;
+        }
+      } else if (format === 'docx') {
+        if (overlay === 'word' && window.KaakithamWordWorkspace?.saveDocx) {
+          await window.KaakithamWordWorkspace.saveDocx();
+          return true;
+        }
+        if (overlay === 'ppt') {
+          showToast('Word export is not available while PPT Workspace is active');
+          return true;
+        }
+      }
+      return false;
+    }
+
     async function exportToPDF(subsetIndices = null, customFilename = null) {
+      if (!subsetIndices && await delegateWorkspaceExport('pdf')) return;
       if (pages.length === 0) return showToast('Create or open a document first');
       clearFindMarks();
       if (viewMode !== 'editor') {
@@ -5089,6 +5141,7 @@
     }
 
     function exportToDOCX() {
+      if (isWorkspaceOverlayActive()) return delegateWorkspaceExport('docx');
       if (pages.length === 0) return showToast('Create or open a document first');
       clearFindMarks();
       const bodyHtml = pages.map(p => getCleanExportHtml(p.html)).join('<br style="page-break-after:always;"/>');
@@ -5703,5 +5756,8 @@
 <!-- KT-SMART-GUIDES-START -->
 <script defer src="./js/kt-smart-guides.js"></script>
 <!-- KT-SMART-GUIDES-END -->
+    <script src="kaakitham-shape-masks.js"></script>
+   
+
 </body>
 </html>

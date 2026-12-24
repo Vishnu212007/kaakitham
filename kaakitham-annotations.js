@@ -173,7 +173,24 @@
     '.kaakitham-reader-slot .doc-page{transform-origin:top left;pointer-events:auto;box-shadow:0 16px 42px rgba(0,0,0,0.22);}',
     '.kaakitham-reader-slot .doc-page.active-page{box-shadow:0 16px 42px rgba(0,0,0,0.22);}',
     '.kaakitham-reader-slot .kaakitham-export-hide,.kaakitham-reader-slot .floating-box-handle,.kaakitham-reader-slot .floating-box-del{display:none!important;}',
-    '.kaakitham-reader-pill{font-size:0.75rem;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--bg-subtle);border:1px solid var(--border);color:var(--text-secondary);}'
+    '.kaakitham-reader-pill{font-size:0.75rem;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--bg-subtle);border:1px solid var(--border);color:var(--text-secondary);}',
+
+    /* Annotation Review Drawer */
+    '.kaakitham-review-drawer{position:fixed;top:56px;right:12px;bottom:12px;width:min(340px,92vw);z-index:135;background:var(--bg-surface);color:var(--text-main);border:1px solid var(--border-strong);border-radius:var(--radius-lg);box-shadow:0 20px 60px rgba(0,0,0,0.28);display:none;flex-direction:column;overflow:hidden;}',
+    '.kaakitham-review-drawer.open{display:flex;}',
+    '.kaakitham-review-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border);background:var(--bg-subtle);}',
+    '.kaakitham-review-filters{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;border-bottom:1px solid var(--border);background:var(--bg-surface);}',
+    '.kaakitham-review-list{flex:1;overflow:auto;padding:8px 10px;display:flex;flex-direction:column;gap:7px;}',
+    '.kaakitham-review-item{border:1px solid var(--border);border-radius:var(--radius-md);padding:8px 9px;background:var(--bg-subtle);display:flex;flex-direction:column;gap:5px;cursor:pointer;transition:border-color 0.12s;}',
+    '.kaakitham-review-item:hover{border-color:var(--brand);}',
+    '.kaakitham-review-item.is-resolved{opacity:0.65;}',
+    '.kaakitham-review-item-top{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:0.72rem;}',
+    '.kaakitham-review-tag{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;font-weight:700;font-size:0.66rem;background:var(--brand-soft);color:var(--brand);}',
+    '.kaakitham-review-tag.redact{background:rgba(15,23,42,0.14);color:var(--text-main);}',
+    '.kaakitham-review-tag.stamp{background:rgba(5,150,105,0.14);color:#059669;}',
+    '.kaakitham-review-tag.note{background:rgba(245,158,11,0.16);color:#b45309;}',
+    '.kaakitham-review-body{font-size:0.76rem;color:var(--text-main);line-height:1.35;word-break:break-word;}',
+    '.kaakitham-review-foot{display:flex;align-items:center;justify-content:flex-end;gap:6px;padding:8px 10px;border-top:1px solid var(--border);background:var(--bg-subtle);}'
   ].join('');
   document.head.appendChild(style);
 
@@ -630,6 +647,7 @@
       getStickyNotes(p, false).forEach(n => card.appendChild(createNoteElement(idx, n, true)));
     });
     updateCommentsBadge();
+    renderReviewDrawer();
   }
 
   /* =================== INSERT / EDIT LINK MODAL =================== */
@@ -1270,14 +1288,291 @@
         '<div class="sidebar-heading">Reader &amp; Review</div>' +
         '<div class="inspector-box">' +
         '  <button type="button" class="btn btn-sm" style="justify-content:center;" id="annotReaderModeBtn">Reader Mode (Single / Spread)</button>' +
+        '  <button type="button" class="btn btn-sm" style="justify-content:center;" id="annotReviewDrawerBtn">Annotation Review Panel…</button>' +
         '</div>';
       const zoomSection = Array.from(side.querySelectorAll('.right-section'))
         .find(el => el.querySelector('#zoomLabel')) || side.lastElementChild;
       side.insertBefore(sec, zoomSection);
       $('annotReaderModeBtn').addEventListener('click', openReaderMode);
+      $('annotReviewDrawerBtn').addEventListener('click', toggleReviewDrawer);
     }
 
     updateCommentsBadge();
+    renderReviewDrawer();
+  }
+
+  /* =================== ANNOTATION REVIEW SIDEBAR =================== */
+  let reviewTypeFilter = 'all';
+  let reviewStatusFilter = 'all';
+
+  function cssEscapeId(val) {
+    const str = String(val || '');
+    if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(str);
+    return str.replace(/["\\]/g, '\\$&');
+  }
+
+  function collectReviewEntries() {
+    const entries = [];
+    const list = getPagesList();
+    list.forEach((p, pageIdx) => {
+      if (!p) return;
+      getStickyNotes(p, false).forEach((n, idx) => {
+        if (!n) return;
+        entries.push({
+          type: 'note',
+          typeLabel: `Note #${idx + 1}`,
+          pageIdx,
+          id: n.id,
+          item: n,
+          text: (n.text || '').trim() || '(Empty comment)',
+          resolved: !!n.resolved,
+          selector: `.kaakitham-note-item[data-note-id="${cssEscapeId(n.id)}"]`
+        });
+      });
+      if (Array.isArray(p.stamps)) {
+        p.stamps.forEach(s => {
+          if (!s) return;
+          const isRedact = s.kind === 'redact' || s.kind === 'whiteout';
+          entries.push({
+            type: isRedact ? 'redact' : 'stamp',
+            typeLabel: s.kind === 'whiteout' ? 'Whiteout' : (s.kind === 'redact' ? 'Redaction' : 'Stamp'),
+            pageIdx,
+            id: s.id,
+            item: s,
+            text: isRedact ? `${s.kind === 'whiteout' ? 'Whiteout' : 'Redact'} (${Math.round(Number(s.width) || 0)}×${Math.round(Number(s.height) || 0)})` : (s.label || 'STAMP'),
+            resolved: !!s.resolved,
+            selector: `.kaakitham-stamp-item[data-stamp-id="${cssEscapeId(s.id)}"]`
+          });
+        });
+      }
+      if (Array.isArray(p.shapes)) {
+        p.shapes.forEach(sh => {
+          if (!sh) return;
+          const kindNames = { rect: 'Rectangle', circle: 'Circle', arrow: 'Arrow', line: 'Line' };
+          entries.push({
+            type: 'shape',
+            typeLabel: 'Shape',
+            pageIdx,
+            id: sh.id,
+            item: sh,
+            text: `${kindNames[sh.kind] || 'Shape'} (${Math.round(Number(sh.width) || 0)}×${Math.round(Number(sh.height) || 0)})`,
+            resolved: !!sh.resolved,
+            selector: `.kaakitham-shape-item[data-shape-id="${cssEscapeId(sh.id)}"]`
+          });
+        });
+      }
+    });
+    return entries;
+  }
+
+  function jumpToReviewEntry(entry) {
+    if (!entry) return;
+    if (!needDoc()) return;
+    const list = getPagesList();
+    if (entry.pageIdx < 0 || entry.pageIdx >= list.length) return;
+    if (typeof activePageIndex !== 'undefined') activePageIndex = entry.pageIdx;
+    window.activePageIndex = entry.pageIdx;
+    if (typeof highlightActivePage === 'function') highlightActivePage();
+    if (typeof updateModeUI === 'function') updateModeUI();
+
+    if (entry.type !== 'redact' && document.body.classList.contains('kaakitham-hide-annotations')) {
+      document.body.classList.remove('kaakitham-hide-annotations');
+      syncToggleAnnotationsUI();
+    }
+
+    const cards = document.querySelectorAll('#pagesWrapper .doc-page');
+    const card = cards[entry.pageIdx];
+    const target = card && entry.selector ? card.querySelector(entry.selector) : null;
+    if (target && target.offsetParent !== null) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (entry.type === 'note') {
+        entry.item.open = true;
+        target.classList.add('is-open');
+      } else if (typeof target.focus === 'function') {
+        target.focus();
+      }
+    } else if (card) {
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+
+  function renderReviewDrawer() {
+    const drawer = $('annotReviewDrawer');
+    if (!drawer || !drawer.classList.contains('open')) return;
+    const listEl = $('annotReviewList');
+    const countEl = $('annotReviewCountPill');
+    if (!listEl) return;
+
+    const all = collectReviewEntries();
+    const filtered = all.filter(e => {
+      if (reviewTypeFilter !== 'all' && e.type !== reviewTypeFilter) return false;
+      if (reviewStatusFilter === 'open' && e.resolved) return false;
+      if (reviewStatusFilter === 'resolved' && !e.resolved) return false;
+      return true;
+    });
+
+    if (countEl) {
+      const openCount = all.filter(e => !e.resolved).length;
+      countEl.textContent = `${openCount} open / ${all.length}`;
+    }
+
+    listEl.replaceChildren();
+    if (!filtered.length) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'font-size:0.78rem;color:var(--text-muted);text-align:center;padding:24px 10px;';
+      empty.textContent = all.length ? 'No annotations match current filters.' : 'No sticky notes, stamps, redactions, or shapes yet.';
+      listEl.appendChild(empty);
+      return;
+    }
+
+    filtered.forEach(entry => {
+      const card = document.createElement('div');
+      card.className = 'kaakitham-review-item' + (entry.resolved ? ' is-resolved' : '');
+
+      const top = document.createElement('div');
+      top.className = 'kaakitham-review-item-top';
+
+      const leftMeta = document.createElement('span');
+      leftMeta.style.cssText = 'display:flex;align-items:center;gap:6px;';
+      const tag = document.createElement('span');
+      tag.className = `kaakitham-review-tag ${entry.type}`;
+      tag.textContent = entry.typeLabel;
+      const pg = document.createElement('span');
+      pg.style.cssText = 'font-weight:700;color:var(--text-secondary);';
+      pg.textContent = `Page ${entry.pageIdx + 1}`;
+      leftMeta.append(tag, pg);
+
+      const resBtn = document.createElement('button');
+      resBtn.type = 'button';
+      resBtn.className = 'btn btn-sm';
+      resBtn.style.cssText = 'padding:2px 7px;font-size:0.68rem;';
+      resBtn.textContent = entry.resolved ? '✓ Resolved' : '○ Open';
+      resBtn.title = entry.resolved ? 'Mark as open' : 'Mark as resolved';
+      resBtn.addEventListener('click', ev => {
+        ev.stopPropagation();
+        entry.item.resolved = !entry.item.resolved;
+        commitHistoryAndSave();
+        renderReviewDrawer();
+      });
+
+      top.append(leftMeta, resBtn);
+
+      const body = document.createElement('div');
+      body.className = 'kaakitham-review-body';
+      body.textContent = entry.text;
+
+      card.append(top, body);
+      card.addEventListener('click', () => jumpToReviewEntry(entry));
+      listEl.appendChild(card);
+    });
+  }
+
+  function exportAnnotationsMarkdown() {
+    const entries = collectReviewEntries();
+    if (!entries.length) {
+      notify('No annotations to export');
+      return;
+    }
+    const rawTitle = ($('docTitle') && $('docTitle').value ? $('docTitle').value : '').trim() || 'Kaakitham';
+    const safeTitle = rawTitle.replace(/[\\/:*?"<>|]/g, '_');
+    const openCount = entries.filter(e => !e.resolved).length;
+    const resolvedCount = entries.length - openCount;
+
+    const lines = [
+      `# Annotation Review: ${rawTitle}`,
+      ``,
+      `- **Exported:** ${new Date().toISOString()}`,
+      `- **Total Annotations:** ${entries.length} (${openCount} open, ${resolvedCount} resolved)`,
+      ``
+    ];
+
+    const byPage = new Map();
+    entries.forEach(e => {
+      if (!byPage.has(e.pageIdx)) byPage.set(e.pageIdx, []);
+      byPage.get(e.pageIdx).push(e);
+    });
+
+    Array.from(byPage.keys()).sort((a, b) => a - b).forEach(pageIdx => {
+      lines.push(`## Page ${pageIdx + 1}`);
+      byPage.get(pageIdx).forEach(e => {
+        const box = e.resolved ? '[x]' : '[ ]';
+        const cleanText = String(e.text || '').replace(/\r?\n/g, ' ');
+        lines.push(`- ${box} **${e.typeLabel}**: ${cleanText}`);
+      });
+      lines.push('');
+    });
+
+    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+    const filename = `${safeTitle}_annotations_review.md`;
+    if (typeof triggerBlobDownload === 'function') {
+      triggerBlobDownload(blob, filename);
+    } else {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    notify(`Exported ${entries.length} annotation(s) (.md)`);
+  }
+
+  function ensureReviewDrawer() {
+    if ($('annotReviewDrawer')) return $('annotReviewDrawer');
+    const drawer = document.createElement('aside');
+    drawer.className = 'kaakitham-review-drawer';
+    drawer.id = 'annotReviewDrawer';
+    drawer.setAttribute('role', 'region');
+    drawer.setAttribute('aria-label', 'Annotation Review Panel');
+    drawer.innerHTML =
+      '<div class="kaakitham-review-head">' +
+      '  <div style="display:flex;align-items:center;gap:8px;">' +
+      '    <strong style="font-size:0.86rem;">Annotation Review</strong>' +
+      '    <span class="kaakitham-reader-pill mono" id="annotReviewCountPill">0 open / 0</span>' +
+      '  </div>' +
+      '  <button type="button" class="tool-btn" id="annotReviewCloseBtn" aria-label="Close Review Panel">✕</button>' +
+      '</div>' +
+      '<div class="kaakitham-review-filters">' +
+      '  <select class="input-sm" id="annotReviewTypeFilter" aria-label="Filter by annotation type" style="flex:1;min-width:110px;">' +
+      '    <option value="all">All Types</option>' +
+      '    <option value="note">Sticky Notes</option>' +
+      '    <option value="stamp">Stamps</option>' +
+      '    <option value="redact">Redactions</option>' +
+      '    <option value="shape">Shapes</option>' +
+      '  </select>' +
+      '  <select class="input-sm" id="annotReviewStatusFilter" aria-label="Filter by status" style="flex:1;min-width:100px;">' +
+      '    <option value="all">All Status</option>' +
+      '    <option value="open">Open Only</option>' +
+      '    <option value="resolved">Resolved Only</option>' +
+      '  </select>' +
+      '</div>' +
+      '<div class="kaakitham-review-list" id="annotReviewList"></div>' +
+      '<div class="kaakitham-review-foot">' +
+      '  <button type="button" class="btn btn-sm" id="annotReviewExportMdBtn">Export Summary (.md)</button>' +
+      '</div>';
+
+    document.body.appendChild(drawer);
+    $('annotReviewCloseBtn').addEventListener('click', () => drawer.classList.remove('open'));
+    $('annotReviewTypeFilter').addEventListener('change', e => {
+      reviewTypeFilter = e.target.value || 'all';
+      renderReviewDrawer();
+    });
+    $('annotReviewStatusFilter').addEventListener('change', e => {
+      reviewStatusFilter = e.target.value || 'all';
+      renderReviewDrawer();
+    });
+    $('annotReviewExportMdBtn').addEventListener('click', exportAnnotationsMarkdown);
+    return drawer;
+  }
+
+  function toggleReviewDrawer() {
+    if (typeof closeAllDrawers === 'function') closeAllDrawers();
+    const drawer = ensureReviewDrawer();
+    const opening = !drawer.classList.contains('open');
+    drawer.classList.toggle('open', opening);
+    if (opening) renderReviewDrawer();
   }
 
   /* =================== GLOBAL EVENTS & SHORTCUTS =================== */
@@ -1309,6 +1604,13 @@
         e.stopPropagation();
         linkModal.classList.remove('open');
         linkTargetAnchor = null;
+        return;
+      }
+      const reviewDrawer = $('annotReviewDrawer');
+      if (reviewDrawer && reviewDrawer.classList.contains('open')) {
+        e.preventDefault();
+        e.stopPropagation();
+        reviewDrawer.classList.remove('open');
         return;
       }
       const palette = $('paletteModal');
@@ -1348,6 +1650,7 @@
     window.renderPages = function () {
       origRenderPages.apply(this, arguments);
       renderAnnotationsOnEditorPages();
+      renderReviewDrawer();
     };
   }
 
@@ -1410,6 +1713,8 @@
         { label: 'Add Shape: Line', kbd: '', run: () => addShapeToActivePage('line') },
         { label: 'Insert / Edit Link', kbd: 'Ctrl+Shift+K', run: openLinkModal },
         { label: 'Show / Hide Annotations', kbd: '', run: toggleAnnotationsVisibility },
+        { label: 'Annotation Review Panel…', kbd: '', run: toggleReviewDrawer },
+        { label: 'Export Annotations Summary (.md)', kbd: '', run: exportAnnotationsMarkdown },
         { label: 'Open Reader Mode (Single / Two-Page Spread)', kbd: '', run: openReaderMode }
       ];
       commands.forEach(cmd => {
@@ -1420,9 +1725,116 @@
     }
   };
 
+  function parseHexRgb01(hex, fallback) {
+    const m = String(hex || '').trim().match(/^#?([0-9a-f]{6})$/i);
+    if (!m) return fallback || { r: 0.31, g: 0.27, b: 0.9 };
+    const n = parseInt(m[1], 16);
+    return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 };
+  }
+
+  function drawAnnotationsOnPdfLibPage(pdfLibPage, pageObj, dims, boldFont, pdfLib) {
+    if (!pdfLibPage || !pageObj || !pdfLib) return;
+    const { rgb } = pdfLib;
+    const size = typeof pdfLibPage.getSize === 'function' ? pdfLibPage.getSize() : { width: 595.28, height: 841.89 };
+    const baseW = (dims && dims.width) || 794;
+    const baseH = (dims && dims.height) || 1123;
+    const sx = size.width / Math.max(1, baseW);
+    const sy = size.height / Math.max(1, baseH);
+
+    if (Array.isArray(pageObj.shapes)) {
+      pageObj.shapes.forEach(sh => {
+        if (!sh) return;
+        const kind = sh.kind || 'rect';
+        const isLinear = kind === 'line' || kind === 'arrow';
+        const left = Math.max(0, Number(sh.left) || 0) * sx;
+        const top = Math.max(0, Number(sh.top) || 0) * sy;
+        const w = Math.max(24, Number(sh.width) || (isLinear ? 180 : 160)) * sx;
+        const h = Math.max(isLinear ? 16 : 22, Number(sh.height) || (isLinear ? 28 : 100)) * sy;
+        const y = size.height - top - h;
+        const stroke = parseHexRgb01(sh.stroke || '#4f46e5');
+        const col = rgb(stroke.r, stroke.g, stroke.b);
+        const sw = Math.max(1.2, (Number(sh.strokeWidth) || 3) * Math.min(sx, sy));
+        const hasFill = !isLinear && sh.fill && sh.fill !== 'transparent';
+
+        if (kind === 'circle') {
+          pdfLibPage.drawEllipse({
+            x: left + w / 2,
+            y: y + h / 2,
+            xScale: Math.max(4, w / 2 - sw),
+            yScale: Math.max(4, h / 2 - sw),
+            borderColor: col,
+            borderWidth: sw,
+            color: hasFill ? col : undefined,
+            opacity: hasFill ? 0.14 : undefined
+          });
+        } else if (kind === 'line' || kind === 'arrow') {
+          const midY = y + h / 2;
+          const pad = Math.min(8, sw * 2);
+          const x1 = left + pad;
+          const x2 = Math.max(x1 + 6, left + w - pad);
+          const headLen = kind === 'arrow' ? Math.min(14, Math.max(7, sw * 3.5)) : 0;
+          pdfLibPage.drawLine({
+            start: { x: x1, y: midY },
+            end: { x: Math.max(x1 + 2, x2 - headLen * 0.7), y: midY },
+            thickness: sw,
+            color: col
+          });
+          if (kind === 'arrow') {
+            const hh = Math.max(3.5, headLen * 0.55);
+            pdfLibPage.drawLine({ start: { x: x2 - headLen, y: midY + hh }, end: { x: x2, y: midY }, thickness: sw, color: col });
+            pdfLibPage.drawLine({ start: { x: x2 - headLen, y: midY - hh }, end: { x: x2, y: midY }, thickness: sw, color: col });
+          }
+        } else {
+          pdfLibPage.drawRectangle({
+            x: left + sw,
+            y: y + sw,
+            width: Math.max(4, w - sw * 2),
+            height: Math.max(4, h - sw * 2),
+            borderColor: col,
+            borderWidth: sw,
+            color: hasFill ? col : undefined,
+            opacity: hasFill ? 0.14 : undefined
+          });
+        }
+      });
+    }
+
+    const notes = getStickyNotes(pageObj, false);
+    notes.forEach((n, idx) => {
+      if (!n) return;
+      const pinSize = 18;
+      const left = Math.max(0, Number(n.left) || 0) * sx;
+      const top = Math.max(0, Number(n.top) || 0) * sy;
+      const y = size.height - top - pinSize;
+      const nc = parseHexRgb01(n.color || '#f59e0b', { r: 0.96, g: 0.62, b: 0.04 });
+      pdfLibPage.drawRectangle({
+        x: left,
+        y,
+        width: pinSize,
+        height: pinSize,
+        color: rgb(nc.r, nc.g, nc.b),
+        borderColor: rgb(1, 1, 1),
+        borderWidth: 1.5
+      });
+      if (boldFont) {
+        pdfLibPage.drawText(String(idx + 1), {
+          x: left + 5.5,
+          y: y + 5,
+          size: 9,
+          font: boldFont,
+          color: rgb(1, 1, 1)
+        });
+      }
+    });
+  }
+
   window.openReaderMode = openReaderMode;
   window.openLinkModal = openLinkModal;
   window.toggleAnnotationsVisibility = toggleAnnotationsVisibility;
+  window.toggleKaakithamAnnotationReview = toggleReviewDrawer;
+  window.refreshKaakithamAnnotationReview = renderReviewDrawer;
+  window.exportKaakithamAnnotationsMarkdown = exportAnnotationsMarkdown;
+  window.drawKaakithamAnnotationsOnPdfLibPage = drawAnnotationsOnPdfLibPage;
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => {

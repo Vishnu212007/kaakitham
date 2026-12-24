@@ -86,6 +86,7 @@
       sidebarBadge: null,
       sidebarBadgeOrig: ""
     },
+    extraObservers: [],
     cleanupFns: []
   };
 
@@ -985,6 +986,7 @@
   function applyObjRotation(el, deg) {
     const clean = normalizeAngle(deg);
     el.dataset.kktRot = String(clean);
+    el.dataset.kktRotate = String(clean);
     const prev = (el.style.transform || "").replace(/rotate\([^)]*\)/g, "").trim();
     el.style.transform = clean === 0 ? prev : (prev ? `${prev} rotate(${clean}deg)` : `rotate(${clean}deg)`);
     el.style.transformOrigin = "center center";
@@ -2567,6 +2569,9 @@
     if (state.resizeRaf) { cancelAnimationFrame(state.resizeRaf); state.resizeRaf = 0; }
     if (state.hostObserver) { state.hostObserver.disconnect(); state.hostObserver = null; }
     if (state.resizeObserver) { state.resizeObserver.disconnect(); state.resizeObserver = null; }
+    while (state.extraObservers.length) {
+      try { state.extraObservers.pop().disconnect(); } catch (_) {}
+    }
     while (state.cleanupFns.length) state.cleanupFns.pop()();
     restoreHostControls();
     for (const n of state.hiddenNodes) n.classList.remove("kkt-ppt-hidden-orig");
@@ -2635,6 +2640,7 @@
 
     buildChrome();
     attachToHost();
+    attachWorkspaceObservers();
     emitWorkspaceSyncEvents(true);
 
     try {
@@ -2775,7 +2781,10 @@
     ctx.globalAlpha = op;
     const svg = el.querySelector("svg");
     if (svg) {
-      const xml = new XMLSerializer().serializeToString(svg);
+      const svgClone = svg.cloneNode(true);
+      svgClone.style.transform = "";
+      svgClone.style.transformOrigin = "";
+      const xml = new XMLSerializer().serializeToString(svgClone);
       const blob = new Blob([xml], { type: "image/svg+xml;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       try {
@@ -2872,8 +2881,9 @@
         const y = Math.max(0, Math.round(((parseFloat(el.style.top) || 0) / natH) * emuH));
         const cx = Math.max(91440, Math.round(((parseFloat(el.style.width) || el.offsetWidth || 160) / natW) * emuW));
         const cy = Math.max(91440, Math.round(((parseFloat(el.style.height) || el.offsetHeight || 120) / natH) * emuH));
-        // PNG is already rasterized with visual transform baked in; keep OOXML rot=0 unless raw vector export is added
-        const rotAttr = "";
+        const rawRot = parseFloat(el.dataset.kktRot || "") || getObjRotation(el) || 0;
+        const normDeg = ((rawRot % 360) + 360) % 360;
+        const rotAttr = normDeg ? ` rot="${Math.round(normDeg * 60000)}"` : "";
 
         const picXml =
           `<p:pic>` +
@@ -2958,21 +2968,59 @@
     el.appendChild(rz);
   }
 
+  function attachWorkspaceObservers() {
+    if (!state.active || !state.root) return;
+    while (state.extraObservers.length) {
+      try { state.extraObservers.pop().disconnect(); } catch (_) {}
+    }
+
+    let _decTm = null;
+    const decMo = new MutationObserver(() => {
+      if (!state.active || !state.root) return;
+      clearTimeout(_decTm);
+      _decTm = setTimeout(() => {
+        if (state.root) state.root.querySelectorAll(".kkt-ppt-obj:not([data-kkt-decorated='1'])").forEach(decorateShapeObj);
+      }, 120);
+    });
+    decMo.observe(state.root, { childList: true, subtree: true });
+    state.extraObservers.push({ disconnect() { clearTimeout(_decTm); decMo.disconnect(); } });
+
+    let _fbRaf = 0;
+    const fbMo = new MutationObserver(() => {
+      if (!state.active || _fbRaf) return;
+      _fbRaf = requestAnimationFrame(() => {
+        _fbRaf = 0;
+        if (state.active) positionFloatBar();
+      });
+    });
+    fbMo.observe(state.root, {
+      attributes: true,
+      attributeFilter: ["class", "style"],
+      childList: true,
+      subtree: true
+    });
+    state.extraObservers.push({ disconnect() { if (_fbRaf) { cancelAnimationFrame(_fbRaf); _fbRaf = 0; } fbMo.disconnect(); } });
+
+    const sweep = () => {
+      if (!state.active || !state.root) return;
+      state.root.querySelectorAll(".kkt-ppt-obj").forEach(attachCleanResizeHandles);
+      makeExistingImagesEditableClean();
+      wireCleanImageButtons();
+    };
+    let _swpTm = null;
+    const imgMo = new MutationObserver(() => {
+      if (!state.active) return;
+      clearTimeout(_swpTm);
+      _swpTm = setTimeout(() => requestAnimationFrame(sweep), 180);
+    });
+    imgMo.observe(state.root, { childList: true, subtree: true });
+    state.extraObservers.push({ disconnect() { clearTimeout(_swpTm); imgMo.disconnect(); } });
+    requestAnimationFrame(sweep);
+  }
+
   function installEasySelectEngine() {
     if (global.__kktEasySelectInstalled) return;
     global.__kktEasySelectInstalled = true;
-
-    // Auto-decorate every shape added to any slide
-    let _decTm = null;
-      const mo = new MutationObserver(() => {
-        const root = document.getElementById("kkt-ppt-root");
-        if (!root) return;
-        clearTimeout(_decTm);
-        _decTm = setTimeout(() => {
-          root.querySelectorAll(".kkt-ppt-obj:not([data-kkt-decorated='1'])").forEach(decorateShapeObj);
-        }, 120);
-      });
-      mo.observe(document.body || document.documentElement, { childList: true, subtree: true });
 
     // Capture-phase Ctrl/Cmd+Click multi-select support
     document.addEventListener("mousedown", (ev) => {
@@ -3084,6 +3132,7 @@
     if (typeof rotate === "number") {
       const deg = Math.round(rotate);
       el.dataset.kktRotate = String(deg);
+      el.dataset.kktRot = String(deg);
       const media = el.querySelector("svg, img");
       if (media) {
         media.style.transformOrigin = "50% 50%";
@@ -3232,24 +3281,9 @@
   function installFloatBarSync() {
     if (global.__kktFloatBarSyncInstalled) return;
     global.__kktFloatBarSyncInstalled = true;
-    let _fbRaf = 0;
-      const scheduleFloatBar = () => {
-        if (_fbRaf) return;
-        _fbRaf = requestAnimationFrame(() => {
-          _fbRaf = 0;
-          positionFloatBar();
-        });
-      };
-      const mo = new MutationObserver(scheduleFloatBar);
-      mo.observe(document.body || document.documentElement, {
-        attributes: true,
-        attributeFilter: ["class", "style"],
-        childList: true,
-        subtree: true
-      });
-    window.addEventListener("mouseup", () => setTimeout(positionFloatBar, 10));
-    window.addEventListener("scroll", () => requestAnimationFrame(positionFloatBar), true);
-    window.addEventListener("resize", () => requestAnimationFrame(positionFloatBar));
+    window.addEventListener("mouseup", () => { if (state.active) setTimeout(positionFloatBar, 10); });
+    window.addEventListener("scroll", () => { if (state.active) requestAnimationFrame(positionFloatBar); }, true);
+    window.addEventListener("resize", () => { if (state.active) requestAnimationFrame(positionFloatBar); });
   }
   setTimeout(installFloatBarSync, 250);
   // === v102: Clean Editable Images & 8-Point Resize (unscaled coordinates) ===
@@ -3475,20 +3509,6 @@
   function installV102CleanImageSuite() {
     if (global.__kktV102CleanInstalled) return;
     global.__kktV102CleanInstalled = true;
-    const sweep = () => {
-      if (!state.active) return;
-      const root = document.getElementById("kkt-ppt-root");
-      if (root) root.querySelectorAll(".kkt-ppt-obj").forEach(attachCleanResizeHandles);
-      makeExistingImagesEditableClean();
-      wireCleanImageButtons();
-    };
-    let _swpTm = null;
-      const mo = new MutationObserver(() => {
-        clearTimeout(_swpTm);
-        _swpTm = setTimeout(() => requestAnimationFrame(sweep), 180);
-      });
-      mo.observe(document.body || document.documentElement, { childList: true, subtree: true });
-    setTimeout(sweep, 200);
   }
   setTimeout(installV102CleanImageSuite, 250);
   // === v103: Route Ribbon "Picture" button directly to PPT Workspace image picker ===
@@ -3635,8 +3655,9 @@
     };
     markImages();
 
-    // 2. Capture-phase dragstart blocker for all images & PPT objects
+    // 2. Capture-phase dragstart blocker for all images & PPT objects (PPT Workspace only)
     document.addEventListener("dragstart", (ev) => {
+      if (!state.active) return;
       const t = ev.target;
       if (t && (t.tagName === "IMG" || (t.closest && (t.closest("#kkt-ppt-root") || t.closest(".kkt-ppt-obj"))))) {
         ev.preventDefault();
@@ -3645,9 +3666,10 @@
       }
     }, true);
 
-    // 3. Only allow the global "Drop file anywhere" overlay for REAL OS file drags
+    // 3. Only allow the global "Drop file anywhere" overlay for REAL OS file drags while PPT Workspace is active
     ["dragenter", "dragover"].forEach((evtName) => {
       document.addEventListener(evtName, (ev) => {
+        if (!state.active) return;
         const dt = ev.dataTransfer;
         const hasFiles = dt && dt.types && Array.from(dt.types).includes("Files");
         if (!hasFiles || global.__kktDragging) {
@@ -3809,11 +3831,10 @@
       selectedEl = null;
     }
 
-    // Mark blue shapes / SVG shapes / absolute slide boxes as draggable
+    // Mark blue shapes / SVG shapes / absolute slide boxes inside PPT Workspace as draggable
     const markShapes = () => {
-      if (document.hidden) return;
-      if (!document.getElementById("kkt-ppt-root") && !document.querySelector(".doc-page.ppt-slide")) return;
-      document.querySelectorAll(
+      if (!state.active || !state.root || document.hidden) return;
+      state.root.querySelectorAll(
         "svg, .kkt-ppt-obj, [data-shape], .kkt-slide-shape, .kkt-shape-box"
       ).forEach((el) => {
         if (el.closest("header, nav, .kkt-ppt-float-bar, .kkt-ppt-thumb, button")) return;
@@ -3824,13 +3845,17 @@
     };
     markShapes();
     let _msTm = null;
-      const scheduleMarkShapes = () => { clearTimeout(_msTm); _msTm = setTimeout(markShapes, 200); };
+      const scheduleMarkShapes = () => {
+        if (!state.active) return;
+        clearTimeout(_msTm);
+        _msTm = setTimeout(markShapes, 200);
+      };
       document.addEventListener("kaakitham:tabchange", scheduleMarkShapes);
       document.addEventListener("pointerup", scheduleMarkShapes, true);
 
     // Click to select + smooth GPU drag for blue shapes & images
     document.addEventListener("pointerdown", (ev) => {
-      if (ev.button !== 0) return;
+      if (!state.active || ev.button !== 0) return;
       if (ev.target.closest("header, nav, button, input, select, textarea, .kkt-ppt-float-bar, .kkt-ppt-rz-handle")) return;
 
       const target = ev.target.closest(".kkt-v108-draggable, img.kkt-main-img-draggable");
@@ -3892,6 +3917,7 @@
 
     // Keyboard shortcuts: Ctrl+Z (Undo), Ctrl+Y / Ctrl+Shift+Z (Redo), Escape (Cancel/Deselect)
     document.addEventListener("keydown", (ev) => {
+      if (!state.active) return;
       if (ev.target && /INPUT|TEXTAREA/.test(ev.target.tagName)) return;
       const key = (ev.key || "").toLowerCase();
       if ((ev.ctrlKey || ev.metaKey) && key === "z" && !ev.shiftKey) {
@@ -3905,6 +3931,7 @@
 
     // Wire the two top-header Undo / Redo curved arrow buttons
     document.addEventListener("click", (ev) => {
+      if (!state.active) return;
       const btn = ev.target && ev.target.closest && ev.target.closest("button");
       if (!btn) return;
       const meta = `${btn.title || ""} ${btn.getAttribute("aria-label") || ""} ${btn.textContent || ""}`.toLowerCase();
@@ -4216,6 +4243,7 @@
     global.__kktV111ParityInstalled = true;
 
     document.addEventListener("keydown", (ev) => {
+      if (!state.active) return;
       if (!ev.target || /INPUT|TEXTAREA/.test(ev.target.tagName) || ev.target.isContentEditable) return;
       const sel = document.querySelector(".kkt-v108-selected, #kkt-ppt-root .kkt-ppt-obj.kkt-ppt-obj-sel");
       if (!sel) return;
@@ -4254,6 +4282,7 @@
     global.__kktV112Installed = true;
 
     document.addEventListener("keydown", (ev) => {
+      if (!state.active) return;
       if (!ev.target || /INPUT|TEXTAREA/.test(ev.target.tagName) || ev.target.isContentEditable) return;
       if (!(ev.ctrlKey || ev.metaKey)) return;
 
@@ -4318,4 +4347,7 @@
     runToolAudit,
     isActive: () => state.active
   };
+  if (global.KaakithamCore && global.KaakithamCore.bridges && typeof global.KaakithamCore.bridges.registerWorkspace === "function") {
+    global.KaakithamCore.bridges.registerWorkspace("ppt-workspace", global.KaakithamPptWorkspace);
+  }
 })(window);

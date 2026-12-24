@@ -167,6 +167,7 @@
       sidebarBadge: null,
       sidebarBadgeOrig: ""
     },
+    blobUrls: [],
     cleanupFns: []
   };
 
@@ -225,6 +226,7 @@
     const ext = target.split(".").pop().toLowerCase();
     const url = URL.createObjectURL(new Blob([bytes], { type: MIME_BY_EXT[ext] || "application/octet-stream" }));
     blobCache[target] = url;
+    state.blobUrls.push(url);
     return url;
   }
 
@@ -3238,6 +3240,9 @@
     if (state.hostObserver) { state.hostObserver.disconnect(); state.hostObserver = null; }
     if (state.resizeObserver) { state.resizeObserver.disconnect(); state.resizeObserver = null; }
     while (state.cleanupFns.length) state.cleanupFns.pop()();
+    while (state.blobUrls.length) {
+      try { URL.revokeObjectURL(state.blobUrls.pop()); } catch (_) {}
+    }
     restoreHostControls();
     for (const n of state.hiddenNodes) n.classList.remove("kkt-ws-hidden-orig");
     state.hiddenNodes = [];
@@ -3445,4 +3450,7 @@
     toggleAnnotations,
     isActive: () => state.active
   };
+  if (global.KaakithamCore && global.KaakithamCore.bridges && typeof global.KaakithamCore.bridges.registerWorkspace === "function") {
+    global.KaakithamCore.bridges.registerWorkspace("word-workspace", global.KaakithamWordWorkspace);
+  }
 })(window);

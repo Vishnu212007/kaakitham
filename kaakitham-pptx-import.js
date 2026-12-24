@@ -439,16 +439,20 @@
     return out;
   }
 
+  let importMediaSeq = 0;
+  let lastImportMediaScope = '';
+
   async function extractPptxSlidesWithFidelity(arrayBuffer, fileName) {
     if (typeof JSZip === 'undefined' || !arrayBuffer) return null;
     if (window.KaakithamPptxFix && typeof window.KaakithamPptxFix.importPptxFixed === 'function') {
       try {
+        const nextMediaScope = `pptx-import-${++importMediaSeq}`;
         const tmpHost = document.createElement('div');
         tmpHost.style.cssText = 'position:fixed;left:-99999px;top:0;width:960px;visibility:hidden;pointer-events:none;';
         document.body.appendChild(tmpHost);
         let res;
         try {
-          res = await window.KaakithamPptxFix.importPptxFixed(arrayBuffer, tmpHost);
+          res = await window.KaakithamPptxFix.importPptxFixed(arrayBuffer, tmpHost, { mediaScope: nextMediaScope });
         } finally {
           if (res && typeof res.disconnect === 'function') {
             try { res.disconnect(); } catch (_) {}
@@ -457,6 +461,10 @@
         }
         const stages = res ? Array.from(tmpHost.querySelectorAll('.kkt-slide-stage')) : [];
         if (stages.length) {
+          if (lastImportMediaScope && window.KaakithamCore && window.KaakithamCore.media && typeof window.KaakithamCore.media.revokeScope === 'function') {
+            window.KaakithamCore.media.revokeScope(lastImportMediaScope);
+          }
+          lastImportMediaScope = nextMediaScope;
           const zip = await JSZip.loadAsync(arrayBuffer);
           const presFile = zip.file('ppt/presentation.xml');
           let notesList = [];

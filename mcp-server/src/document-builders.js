@@ -2,6 +2,7 @@ import {
   AlignmentType,
   BorderStyle,
   Document,
+  ExternalHyperlink,
   Footer,
   Header,
   HeadingLevel,
@@ -15,6 +16,7 @@ import {
   TableCell,
   TableRow,
   TextRun,
+  UnderlineType,
   WidthType
 } from 'docx';
 import JSZip from 'jszip';
@@ -28,7 +30,8 @@ import {
   normalizeHex,
   resolveFontForText,
   resolveSlideImage,
-  resolveTheme
+  resolveTheme,
+  sanitizeHyperlinkUrl
 } from './presentation-themes.js';
 
 export { PRESENTATION_THEMES, SLIDE_ANIMATIONS, SLIDE_LAYOUTS, SLIDE_TRANSITIONS };
@@ -249,14 +252,13 @@ function parseInlineMarkdownRuns(rawText, tracker, opts = {}) {
   const charSpacing = Number.isFinite(opts.characterSpacingTwips) && opts.characterSpacingTwips !== 0
     ? opts.characterSpacingTwips
     : undefined;
-  const tokenRe = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g;
+  const tokenRe = /(\[[^\]\n]+\]\([^)\n]+\)|\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g;
 
   const runs = [];
   let lastIndex = 0;
   let match;
 
-  const pushSegment = (segText, style = {}) => {
-    if (!segText) return;
+  const buildRunOpts = (segText, style = {}) => {
     trackScripts(segText, tracker);
     const fontInfo = resolveFontForText(segText, style.code ? 'Courier New' : defaultFont);
     const runOpts = {
@@ -270,10 +272,21 @@ function parseInlineMarkdownRuns(rawText, tracker, opts = {}) {
     if (style.code) {
       runOpts.shading = { type: ShadingType.CLEAR, color: 'auto', fill: 'F1F5F9' };
     }
-    if (baseColor) runOpts.color = baseColor;
+    if (style.link) {
+      runOpts.style = 'Hyperlink';
+      runOpts.color = '2563EB';
+      runOpts.underline = { type: UnderlineType.SINGLE };
+    } else if (baseColor) {
+      runOpts.color = baseColor;
+    }
     if (baseSize) runOpts.size = baseSize;
     if (charSpacing !== undefined && !style.code) runOpts.characterSpacing = charSpacing;
-    runs.push(new TextRun(runOpts));
+    return runOpts;
+  };
+
+  const pushSegment = (segText, style = {}) => {
+    if (!segText) return;
+    runs.push(new TextRun(buildRunOpts(segText, style)));
   };
 
   while ((match = tokenRe.exec(text)) !== null) {
@@ -281,7 +294,19 @@ function parseInlineMarkdownRuns(rawText, tracker, opts = {}) {
       pushSegment(text.slice(lastIndex, match.index));
     }
     const token = match[0];
-    if (token.startsWith('**') && token.endsWith('**')) {
+    if (token.startsWith('[')) {
+      const linkMatch = token.match(/^\[([^\]\n]+)\]\(([^)\n]+)\)$/);
+      const label = linkMatch?.[1] ?? token;
+      const safeUrl = sanitizeHyperlinkUrl(linkMatch?.[2] ?? '');
+      if (safeUrl) {
+        runs.push(new ExternalHyperlink({
+          link: safeUrl,
+          children: [new TextRun(buildRunOpts(label, { link: safeUrl }))]
+        }));
+      } else {
+        pushSegment(label);
+      }
+    } else if (token.startsWith('**') && token.endsWith('**')) {
       pushSegment(token.slice(2, -2), { bold: true });
     } else if (token.startsWith('`') && token.endsWith('`')) {
       pushSegment(token.slice(1, -1), { code: true });
@@ -1739,6 +1764,46 @@ function extractParagraphsFromXml(xml) {
   return paragraphs;
 }
 
+function extractTablesFromSlideXml(xml) {
+  const tables = [];
+  const tblRegex = /<a:tbl\b[^>]*>([\s\S]*?)<\/a:tbl>/g;
+  let tblMatch;
+  while ((tblMatch = tblRegex.exec(String(xml ?? ''))) !== null) {
+    const rows = [];
+    const trRegex = /<a:tr\b[^>]*>([\s\S]*?)<\/a:tr>/g;
+    let trMatch;
+    while ((trMatch = trRegex.exec(tblMatch[1])) !== null) {
+      const cells = [];
+      const tcRegex = /<a:tc\b[^>]*>([\s\S]*?)<\/a:tc>/g;
+      let tcMatch;
+      while ((tcMatch = tcRegex.exec(trMatch[1])) !== null) {
+        cells.push(extractParagraphsFromXml(tcMatch[1]).join(' '));
+      }
+      if (cells.length) rows.push(cells);
+    }
+    if (rows.length >= 2) {
+      tables.push({ headers: rows[0], rows: rows.slice(1) });
+    } else if (rows.length === 1) {
+      tables.push({ rows });
+    }
+  }
+  return tables;
+}
+
+function stripChromeAndTablesFromSlideXml(xml) {
+  let cleaned = String(xml ?? '')
+    .replace(/<p:graphicFrame\b[^>]*>[\s\S]*?<\/p:graphicFrame>/g, (gfBlock) => (
+      /<a:tbl\b/.test(gfBlock) ? '' : gfBlock
+    ))
+    .replace(/<a:tbl\b[^>]*>[\s\S]*?<\/a:tbl>/g, '');
+  cleaned = cleaned.replace(/<p:sp\b[\s\S]*?<\/p:sp>/g, (spBlock) => {
+    if (/<p:ph\b[^>]*type="(?:sldNum|ftr|dt)"/i.test(spBlock)) return '';
+    if (isSlideChromeShape(spBlock, 'p:sp')) return '';
+    return spBlock;
+  });
+  return cleaned;
+}
+
 export async function parsePptxBuffer(buffer) {
   if (!buffer || (!Buffer.isBuffer(buffer) && !(buffer instanceof Uint8Array))) {
     throw new Error('Expected a valid PPTX Buffer.');
@@ -1805,7 +1870,9 @@ export async function parsePptxBuffer(buffer) {
   for (let i = 0; i < slideFiles.length; i++) {
     const sf = slideFiles[i];
     const slideXml = await zip.file(sf.name).async('string');
-    const paragraphs = extractParagraphsFromXml(slideXml);
+    const tables = extractTablesFromSlideXml(slideXml);
+    const contentXml = stripChromeAndTablesFromSlideXml(slideXml);
+    const paragraphs = extractParagraphsFromXml(contentXml);
     const slideTitle = paragraphs[0] || `Slide ${i + 1}`;
     const bullets = paragraphs.slice(1);
 
@@ -1854,6 +1921,7 @@ export async function parsePptxBuffer(buffer) {
       slideNumber: i + 1,
       title: slideTitle,
       bullets,
+      ...(tables[0] ? { layout: 'table', table: tables[0] } : {}),
       ...(parsedTransition !== 'none' ? { transition: parsedTransition } : {}),
       ...(parsedAnimation !== 'none' ? { animation: parsedAnimation } : {}),
       notes

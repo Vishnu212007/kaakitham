@@ -9,6 +9,79 @@
       }[c])));
 
   const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const USER_TPL_KEY = 'kaakitham_user_templates_v1';
+
+  function loadUserTemplates() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(USER_TPL_KEY) || '[]');
+      return Array.isArray(raw) ? raw.filter((t) => t && t.id && t.title && Array.isArray(t.pages)) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveUserTemplates(list) {
+    try {
+      localStorage.setItem(USER_TPL_KEY, JSON.stringify(list));
+      return true;
+    } catch (_) {
+      if (typeof showToast === 'function') showToast('Storage quota full — could not save template');
+      return false;
+    }
+  }
+
+  function getAllTemplates() {
+    return TEMPLATES.concat(loadUserTemplates());
+  }
+
+  function saveCurrentAsTemplate(titleInput) {
+    if (typeof syncAllEditablesToState === 'function') syncAllEditablesToState();
+    const src = typeof pages !== 'undefined' && Array.isArray(pages) ? pages : [];
+    if (!src.length) {
+      if (typeof showToast === 'function') showToast('Create or open a document before saving a template');
+      return false;
+    }
+    const rawTitle = norm(titleInput) || norm((document.getElementById('docTitle') || {}).value) || 'Custom Template';
+    const isSlide = !!src.some((p) => p && p.isSlide);
+    const mode = isSlide ? 'ppt' : 'word';
+    const preset = !isSlide && document.body ? (document.body.dataset.wordStylePreset || 'clean-report') : undefined;
+    const theme = isSlide ? (src[0].theme || 'clean') : 'clean';
+    const clonedPages = src.map((p) => ({
+      html: p.html || '',
+      notes: p.notes || '',
+      theme: p.theme || theme,
+      boxes: Array.isArray(p.boxes) ? p.boxes.map((b) => Object.assign({}, b)) : [],
+      images: Array.isArray(p.images) ? p.images.map((im) => Object.assign({}, im)) : [],
+      pageSetup: p.pageSetup ? Object.assign({}, p.pageSetup) : undefined
+    }));
+    const entry = {
+      id: 'custom_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+      custom: true,
+      mode,
+      preset,
+      theme,
+      title: rawTitle.slice(0, 80),
+      badge: `Custom · ${isSlide ? 'PPT' : 'Word'} · ${clonedPages.length} ${isSlide ? 'slides' : 'pages'}`,
+      desc: 'Saved custom user template.',
+      pages: clonedPages
+    };
+    const list = loadUserTemplates();
+    list.unshift(entry);
+    if (!saveUserTemplates(list)) return false;
+    renderGrid(activeFilterMode);
+    if (typeof showToast === 'function') showToast(`Saved template "${entry.title}"`);
+    return true;
+  }
+
+  function deleteUserTemplate(id) {
+    const next = loadUserTemplates().filter((t) => t.id !== id);
+    if (!saveUserTemplates(next)) return false;
+    renderGrid(activeFilterMode);
+    if (typeof showToast === 'function') showToast('Deleted custom template');
+    return true;
+  }
+
+  let activeFilterMode = 'all';
 
   const TEMPLATES = [
     {
@@ -212,17 +285,18 @@
   }
 
   function applyTemplate(templateId) {
-    const tpl = TEMPLATES.find((t) => t.id === templateId);
+    const tpl = getAllTemplates().find((t) => t.id === templateId);
     if (!tpl) return false;
     const isSlide = tpl.mode === 'ppt';
     const nextPages = tpl.pages.map((p) => ({
-      html: p.html,
+      html: p.html || '',
       isSlide,
-      theme: isSlide ? (tpl.theme || 'clean') : 'clean',
+      theme: isSlide ? (p.theme || tpl.theme || 'clean') : 'clean',
       drawing: null,
-      boxes: [],
+      boxes: Array.isArray(p.boxes) ? p.boxes.map((b) => Object.assign({}, b)) : [],
+      images: Array.isArray(p.images) ? p.images.map((im) => Object.assign({}, im)) : [],
       notes: p.notes || '',
-      pageSetup: isSlide ? undefined : { size: 'A4', orientation: 'portrait' }
+      pageSetup: isSlide ? undefined : (p.pageSetup ? Object.assign({}, p.pageSetup) : { size: 'A4', orientation: 'portrait' })
     }));
     const ok = applyDocState({
       mode: tpl.mode,
@@ -237,24 +311,42 @@
     return ok;
   }
 
+  function sanitizeInlineImgHtml(imgEl) {
+    const rawSrc = (imgEl && imgEl.getAttribute('src')) || '';
+    if (!/^(https?:\/\/|data:image\/(png|jpe?g|webp|gif);base64,|blob:)/i.test(rawSrc)) return '';
+    const alt = esc((imgEl && imgEl.getAttribute('alt')) || 'Image');
+    return `<img src="${esc(rawSrc)}" alt="${alt}" style="max-width:100%;max-height:260px;height:auto;border-radius:6px;display:block;margin:8px auto;" />`;
+  }
+
   function extractNodesIntoSection(nodes, pushSection, getCurrent) {
     Array.from(nodes || []).forEach((el) => {
       const tag = el.tagName;
       if (/^H[1-3]$/.test(tag)) {
         const cur = getCurrent();
-        if (cur.heading || cur.items.length || cur.tables.length) pushSection();
+        if (cur.heading || cur.items.length || cur.tables.length || cur.images.length || cur.cols.length) pushSection();
         getCurrent().heading = norm(el.textContent);
       } else if (tag === 'TABLE') {
         getCurrent().tables.push(el.outerHTML);
+      } else if (tag === 'IMG') {
+        const h = sanitizeInlineImgHtml(el);
+        if (h) getCurrent().images.push(h);
       } else if (tag === 'UL' || tag === 'OL') {
         Array.from(el.querySelectorAll('li')).forEach((li) => {
           const txt = norm(li.textContent);
           if (txt) getCurrent().items.push(txt);
         });
+      } else if (tag === 'DIV' && (el.classList.contains('kt-cols') || el.style.display === 'grid') && el.children.length === 2) {
+        const leftTxt = norm(el.children[0].textContent);
+        const rightTxt = norm(el.children[1].textContent);
+        if (leftTxt || rightTxt) getCurrent().cols.push([leftTxt, rightTxt]);
       } else if (tag === 'DIV' && !el.classList.contains('kt-callout') &&
-                 el.querySelector('h1,h2,h3,p,ul,ol,table,div,blockquote')) {
+                 el.querySelector('h1,h2,h3,p,ul,ol,table,div,blockquote,img')) {
         extractNodesIntoSection(el.children, pushSection, getCurrent);
       } else {
+        Array.from(el.querySelectorAll ? el.querySelectorAll('img') : []).forEach((im) => {
+          const h = sanitizeInlineImgHtml(im);
+          if (h) getCurrent().images.push(h);
+        });
         const txt = norm(el.textContent);
         if (txt) getCurrent().items.push(txt);
       }
@@ -263,16 +355,19 @@
 
   function extractStructuredSectionsFromPages(srcPages) {
     const sections = [];
-    let current = { heading: '', items: [], tables: [], notes: [] };
+    let current = { heading: '', items: [], tables: [], images: [], floatImages: [], cols: [], notes: [] };
     const pushCurrent = () => {
-      if (current.heading || current.items.length || current.tables.length) {
+      if (current.heading || current.items.length || current.tables.length || current.images.length || current.floatImages.length || current.cols.length) {
         sections.push(current);
       }
-      current = { heading: '', items: [], tables: [], notes: [] };
+      current = { heading: '', items: [], tables: [], images: [], floatImages: [], cols: [], notes: [] };
     };
     const getCurrent = () => current;
 
     srcPages.forEach((p) => {
+      if (Array.isArray(p.images) && p.images.length) {
+        p.images.forEach((im) => { if (im && im.src) current.floatImages.push(Object.assign({}, im)); });
+      }
       const fragments = [p.html || ''];
       if (Array.isArray(p.boxes)) {
         p.boxes.forEach((b) => { if (b && b.html) fragments.push(b.html); });
@@ -335,9 +430,10 @@
     contentSections.forEach((sec, idx) => {
       const heading = sec.heading || `Section ${idx + 1}`;
       const bullets = sec.items;
+      const hasMedia = sec.tables.length || sec.images.length || sec.floatImages.length || sec.cols.length;
       for (let i = 0; i < Math.max(1, bullets.length); i += 5) {
         const chunk = bullets.slice(i, i + 5);
-        if (!chunk.length && sec.tables.length) break;
+        if (!chunk.length && hasMedia) break;
         const suffix = i > 0 ? ' (cont.)' : '';
         const listHtml = chunk.length
           ? `<ul>${chunk.map((b) => `<li>${esc(shortenBullet(b))}</li>`).join('')}</ul>`
@@ -348,6 +444,13 @@
           theme
         });
       }
+      sec.cols.forEach(([left, right]) => {
+        slides.push({
+          html: `<h1>${esc(heading)}</h1><div class="kt-cols" style="display:grid;grid-template-columns:1fr 1fr;gap:16px;"><div class="kt-callout">${esc(left)}</div><div class="kt-callout">${esc(right)}</div></div>`,
+          notes: `${left}\n---\n${right}`,
+          theme
+        });
+      });
       sec.tables.forEach((tblHtml, tIdx) => {
         slides.push({
           html: `<h1>${esc(heading)}${sec.tables.length > 1 ? ` (Table ${tIdx + 1})` : ''}</h1>${tblHtml}`,
@@ -355,6 +458,21 @@
           theme
         });
       });
+      sec.images.forEach((imgHtml, imgIdx) => {
+        slides.push({
+          html: `<h1>${esc(heading)}${sec.images.length > 1 ? ` (Visual ${imgIdx + 1})` : ''}</h1><p style="text-align:center;">${imgHtml}</p>`,
+          notes: `Visual extracted from "${heading}".`,
+          theme
+        });
+      });
+      if (sec.floatImages.length) {
+        slides.push({
+          html: `<h1>${esc(heading)} (Visuals)</h1><p>Preserved floating image(s) from document.</p>`,
+          images: sec.floatImages,
+          notes: `Floating images from "${heading}".`,
+          theme
+        });
+      }
     });
 
     slides.push({
@@ -369,6 +487,7 @@
       theme: s.theme || 'indigo',
       drawing: null,
       boxes: [],
+      images: Array.isArray(s.images) ? s.images : [],
       notes: s.notes || ''
     }));
 
@@ -405,19 +524,30 @@
 
       const bullets = [];
       const tables = [];
+      const inlineImgs = [];
+      const colLayouts = [];
       const collectEls = (nodes) => {
         Array.from(nodes || []).forEach((el) => {
           if (el.tagName === 'TABLE') {
             tables.push(el.outerHTML);
+          } else if (el.tagName === 'IMG') {
+            const h = sanitizeInlineImgHtml(el);
+            if (h) inlineImgs.push(h);
           } else if (el.tagName === 'UL' || el.tagName === 'OL') {
             Array.from(el.querySelectorAll('li')).forEach((li) => {
               const t = norm(li.textContent);
               if (t) bullets.push(t);
             });
+          } else if (el.tagName === 'DIV' && (el.classList.contains('kt-cols') || el.style.display === 'grid') && el.children.length === 2) {
+            colLayouts.push([norm(el.children[0].textContent), norm(el.children[1].textContent)]);
           } else if (el.tagName === 'DIV' && !el.classList.contains('kt-callout') &&
-                     el.querySelector('h1,h2,h3,p,ul,ol,table,div,blockquote')) {
+                     el.querySelector('h1,h2,h3,p,ul,ol,table,div,blockquote,img')) {
             collectEls(el.children);
           } else {
+            Array.from(el.querySelectorAll ? el.querySelectorAll('img') : []).forEach((im) => {
+              const h = sanitizeInlineImgHtml(im);
+              if (h) inlineImgs.push(h);
+            });
             const t = norm(el.textContent);
             if (t) bullets.push(t);
           }
@@ -441,8 +571,23 @@
       if (bullets.length) {
         secHtml += `<ul>${bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>`;
       }
+      if (colLayouts.length) {
+        colLayouts.forEach(([l, r]) => {
+          secHtml += `<table><tbody><tr><td style="width:50%;vertical-align:top;">${esc(l)}</td><td style="width:50%;vertical-align:top;">${esc(r)}</td></tr></tbody></table>`;
+        });
+      }
       if (tables.length) {
         secHtml += tables.join('');
+      }
+      if (inlineImgs.length) {
+        secHtml += inlineImgs.map((h) => `<p style="text-align:center;">${h}</p>`).join('');
+      }
+      if (Array.isArray(p.images) && p.images.length) {
+        p.images.forEach((im) => {
+          if (im && im.src && /^(https?:\/\/|data:image\/(png|jpe?g|webp|gif);base64,|blob:)/i.test(im.src)) {
+            secHtml += `<p style="text-align:center;"><img src="${esc(im.src)}" alt="${esc(im.alt || 'Slide image')}" style="max-width:480px;width:100%;height:auto;border-radius:6px;" /></p>`;
+          }
+        });
       }
       if (norm(p.notes)) {
         secHtml += `<div class="kt-callout"><strong>Speaker Notes:</strong> ${esc(norm(p.notes))}</div>`;
@@ -477,20 +622,36 @@
     return ok;
   }
 
-  function renderGrid(filterMode = 'all') {
+  function renderGrid(filterMode = activeFilterMode) {
+    activeFilterMode = filterMode || 'all';
     const grid = document.getElementById('kttTemplateGrid');
     if (!grid) return;
-    const list = filterMode === 'all' ? TEMPLATES : TEMPLATES.filter((t) => t.mode === filterMode);
+    const all = getAllTemplates();
+    const list = activeFilterMode === 'all'
+      ? all
+      : activeFilterMode === 'custom'
+        ? all.filter((t) => !!t.custom)
+        : all.filter((t) => t.mode === activeFilterMode);
+    if (!list.length) {
+      grid.innerHTML = '<div style="grid-column:1/-1;padding:18px;text-align:center;color:var(--text-muted);font-size:.82rem;">No templates in this category yet.</div>';
+      return;
+    }
     grid.innerHTML = list.map((t) => `
       <div class="ktt-card">
         <span class="ktt-badge">${esc(t.badge)}</span>
         <div class="ktt-card-title">${esc(t.title)}</div>
         <div class="ktt-card-desc">${esc(t.desc)}</div>
-        <button type="button" class="btn btn-sm btn-primary" data-ktt-apply="${esc(t.id)}">Use Template</button>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn btn-sm btn-primary" style="flex:1;" data-ktt-apply="${esc(t.id)}">Use Template</button>
+          ${t.custom ? `<button type="button" class="btn btn-sm" style="color:var(--danger,#dc2626);" data-ktt-del="${esc(t.id)}" title="Delete template">✕</button>` : ''}
+        </div>
       </div>
     `).join('');
     grid.querySelectorAll('[data-ktt-apply]').forEach((btn) => {
       btn.addEventListener('click', () => applyTemplate(btn.getAttribute('data-ktt-apply')));
+    });
+    grid.querySelectorAll('[data-ktt-del]').forEach((btn) => {
+      btn.addEventListener('click', () => deleteUserTemplate(btn.getAttribute('data-ktt-del')));
     });
   }
 
@@ -539,11 +700,16 @@
       '    </div>',
       '  </div>',
       '  <div class="ktt-filter-row">',
-      '    <strong style="font-size:.84rem;">Curated Starter Templates</strong>',
-      '    <div class="ktt-tabs" role="tablist">',
-      '      <button type="button" class="ktt-tab active" data-ktt-filter="all">All</button>',
-      '      <button type="button" class="ktt-tab" data-ktt-filter="word">Word</button>',
-      '      <button type="button" class="ktt-tab" data-ktt-filter="ppt">PowerPoint</button>',
+      '    <strong style="font-size:.84rem;">Starter &amp; Custom Templates</strong>',
+      '    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">',
+      '      <input type="text" id="kttSaveName" class="input-sm" placeholder="New template name…" style="width:150px;" aria-label="Custom template name" />',
+      '      <button type="button" class="btn btn-sm" id="kttSaveBtn">Save Current</button>',
+      '      <div class="ktt-tabs" role="tablist">',
+      '        <button type="button" class="ktt-tab active" data-ktt-filter="all">All</button>',
+      '        <button type="button" class="ktt-tab" data-ktt-filter="word">Word</button>',
+      '        <button type="button" class="ktt-tab" data-ktt-filter="ppt">PowerPoint</button>',
+      '        <button type="button" class="ktt-tab" data-ktt-filter="custom">Custom</button>',
+      '      </div>',
       '    </div>',
       '  </div>',
       '  <div class="ktt-grid" id="kttTemplateGrid"></div>',
@@ -564,6 +730,10 @@
     modal.querySelector('#kttPptToWordBtn').addEventListener('click', () => {
       repurposePptToWord(modal.querySelector('#kttPresetSelect').value);
     });
+    modal.querySelector('#kttSaveBtn').addEventListener('click', () => {
+      const inp = modal.querySelector('#kttSaveName');
+      if (saveCurrentAsTemplate(inp ? inp.value : '') && inp) inp.value = '';
+    });
     modal.querySelectorAll('[data-ktt-filter]').forEach((tab) => {
       tab.addEventListener('click', () => {
         modal.querySelectorAll('[data-ktt-filter]').forEach((b) => b.classList.remove('active'));
@@ -579,6 +749,7 @@
 
   function openModal() {
     const modal = ensureModal();
+    renderGrid(activeFilterMode);
     modal.classList.add('open');
   }
 
@@ -610,9 +781,11 @@
     openModal,
     closeModal,
     applyTemplate,
+    saveCurrentAsTemplate,
+    deleteUserTemplate,
     repurposeWordToPpt,
     repurposePptToWord,
-    listTemplates: () => TEMPLATES.map(({ id, mode, title, badge }) => ({ id, mode, title, badge }))
+    listTemplates: () => getAllTemplates().map(({ id, mode, title, badge, custom }) => ({ id, mode, title, badge, custom: !!custom }))
   };
 
   if (document.readyState === 'loading') {

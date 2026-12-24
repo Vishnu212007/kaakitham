@@ -44,7 +44,10 @@ const MCP_ACCESS_TOKEN = process.env.MCP_ACCESS_TOKEN;
 // Opt-in lockdown for the browser QR file relay; off by default so the PWA share flow works without a token.
 const REQUIRE_SHARE_TOKEN = ['1', 'true', 'yes'].includes(String(process.env.KAAKITHAM_REQUIRE_SHARE_TOKEN ?? '').toLowerCase());
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
-const MAX_STORED_BYTES = 100 * 1024 * 1024;
+const configuredMaxStoredBytes = Number.parseInt(process.env.KAAKITHAM_MAX_STORED_BYTES ?? '', 10);
+const MAX_STORED_BYTES = Number.isFinite(configuredMaxStoredBytes) && configuredMaxStoredBytes >= 1024
+  ? configuredMaxStoredBytes
+  : 100 * 1024 * 1024;
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const DEFAULT_DOWNLOAD_TTL_MINUTES = getDefaultDownloadTtlMinutes();
 const RATE_WINDOW_MS = 10 * 60 * 1000;
@@ -85,39 +88,82 @@ function getStoreDiagnostics(now = Date.now()) {
   };
 }
 
-// __kktDiskStore: optional restart-safe download persistence via KAAKITHAM_STORE_DIR
+// __kktDiskStore: optional restart-safe persistence via KAAKITHAM_STORE_DIR
 const STORE_DIR = process.env.KAAKITHAM_STORE_DIR ? path.resolve(process.env.KAAKITHAM_STORE_DIR) : '';
+const DECKS_STORE_DIR = STORE_DIR ? path.join(STORE_DIR, 'decks') : '';
+const DOCS_STORE_DIR = STORE_DIR ? path.join(STORE_DIR, 'documents') : '';
 if (STORE_DIR) {
   fs.mkdirSync(STORE_DIR, { recursive: true });
+  fs.mkdirSync(DECKS_STORE_DIR, { recursive: true });
+  fs.mkdirSync(DOCS_STORE_DIR, { recursive: true });
+}
+
+function writeAtomicFile(targetPath, data) {
+  const tmpPath = `${targetPath}.tmp`;
+  try {
+    fs.writeFileSync(tmpPath, data);
+    fs.renameSync(tmpPath, targetPath);
+  } catch (err) {
+    try { fs.rmSync(tmpPath, { force: true }); } catch {}
+    throw err;
+  }
 }
 
 function persistDownloadToDisk(entry, buffer) {
   if (!STORE_DIR || !isSafeFileId(entry?.fileId)) return;
   const binPath = path.join(STORE_DIR, `${entry.fileId}.bin`);
   const metaPath = path.join(STORE_DIR, `${entry.fileId}.json`);
-  const binTmp = `${binPath}.tmp`;
-  const metaTmp = `${metaPath}.tmp`;
-  try {
-    fs.writeFileSync(binTmp, buffer);
-    fs.renameSync(binTmp, binPath);
-    fs.writeFileSync(metaTmp, JSON.stringify({
-      fileId: entry.fileId,
-      fileName: entry.fileName,
-      contentType: entry.contentType,
-      expiresAt: entry.expiresAt,
-      ttlMinutes: entry.ttlMinutes,
-      ttlHours: entry.ttlHours,
-      deckId: entry.deckId ?? null,
-      documentId: entry.documentId ?? null,
-      summary: entry.summary ?? null,
-      sizeBytes: buffer.length
-    }));
-    fs.renameSync(metaTmp, metaPath);
-  } catch (err) {
-    try { fs.rmSync(binTmp, { force: true }); } catch {}
-    try { fs.rmSync(metaTmp, { force: true }); } catch {}
-    throw err;
+  writeAtomicFile(binPath, buffer);
+  writeAtomicFile(metaPath, JSON.stringify({
+    fileId: entry.fileId,
+    fileName: entry.fileName,
+    contentType: entry.contentType,
+    expiresAt: entry.expiresAt,
+    ttlMinutes: entry.ttlMinutes,
+    ttlHours: entry.ttlHours,
+    deckId: entry.deckId ?? null,
+    documentId: entry.documentId ?? null,
+    summary: entry.summary ?? null,
+    sizeBytes: buffer.length
+  }));
+}
+
+function persistEntityToDisk(dir, id, payload) {
+  if (!dir || !isSafeFileId(id)) return;
+  writeAtomicFile(path.join(dir, `${id}.json`), JSON.stringify(payload));
+}
+
+function removeEntityFromDisk(dir, id) {
+  if (!dir || !isSafeFileId(id)) return;
+  fs.rmSync(path.join(dir, `${id}.json`), { force: true });
+}
+
+function hydrateEntitiesFromDisk(dir, targetMap, idField, now = Date.now()) {
+  if (!dir || !fs.existsSync(dir)) return;
+  for (const name of fs.readdirSync(dir)) {
+    if (!name.endsWith('.json')) continue;
+    const id = name.slice(0, -5);
+    if (!isSafeFileId(id)) continue;
+    const filePath = path.join(dir, name);
+    try {
+      const entity = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      if (!entity || entity[idField] !== id || !Number.isFinite(entity.expiresAt) || entity.expiresAt <= now) {
+        fs.rmSync(filePath, { force: true });
+        continue;
+      }
+      if (!targetMap.has(id)) {
+        targetMap.set(id, entity);
+      }
+    } catch {}
   }
+}
+
+function persistDeckToDisk(deck) {
+  persistEntityToDisk(DECKS_STORE_DIR, deck?.deckId, deck);
+}
+
+function persistWordDocumentToDisk(doc) {
+  persistEntityToDisk(DOCS_STORE_DIR, doc?.documentId, doc);
 }
 
 function hydrateDownloadsFromDisk(now = Date.now()) {
@@ -180,16 +226,50 @@ function cleanExpiredFiles(now = Date.now()) {
     }
   }
   for (const [deckId, deck] of storedDecks) {
-    if (deck.expiresAt <= now) {
+    if (!Number.isFinite(deck.expiresAt) || deck.expiresAt <= now) {
       storedDecks.delete(deckId);
+      removeEntityFromDisk(DECKS_STORE_DIR, deckId);
     }
   }
   for (const [documentId, document] of storedWordDocuments) {
-    if (document.expiresAt <= now) {
+    if (!Number.isFinite(document.expiresAt) || document.expiresAt <= now) {
       storedWordDocuments.delete(documentId);
+      removeEntityFromDisk(DOCS_STORE_DIR, documentId);
     }
   }
   recomputeStoredBytes();
+}
+
+function touchGeneratedFile(fileId) {
+  const entry = generatedFiles.get(fileId);
+  if (!entry) return null;
+  generatedFiles.delete(fileId);
+  generatedFiles.set(fileId, entry);
+  return entry;
+}
+
+function evictOldestGeneratedFile() {
+  const oldestId = generatedFiles.keys().next().value;
+  if (!oldestId) return false;
+  const oldest = generatedFiles.get(oldestId);
+  generatedFiles.delete(oldestId);
+  storedBytes -= oldest?.buffer?.length || 0;
+  removeDownloadFromDisk(oldestId);
+  if (oldest?.deckId && storedDecks.has(oldest.deckId)) {
+    const deck = storedDecks.get(oldest.deckId);
+    if (deck.fileId === oldestId) {
+      deck.fileId = null;
+      persistDeckToDisk(deck);
+    }
+  }
+  if (oldest?.documentId && storedWordDocuments.has(oldest.documentId)) {
+    const doc = storedWordDocuments.get(oldest.documentId);
+    if (doc.fileId === oldestId) {
+      doc.fileId = null;
+      persistWordDocumentToDisk(doc);
+    }
+  }
+  return true;
 }
 
 function cleanExpiredRateEntries(now = Date.now()) {
@@ -270,6 +350,13 @@ function storeFile({ buffer, fileName, contentType, ttlMinutes, ttlHours, deckId
   if (buffer.length > MAX_FILE_BYTES) {
     throw new Error('The generated file exceeds the 20 MB download limit.');
   }
+  if (buffer.length > MAX_STORED_BYTES) {
+    throw new Error('The generated file exceeds the configured temporary storage capacity.');
+  }
+  while (storedBytes + buffer.length > MAX_STORED_BYTES && generatedFiles.size > 0) {
+    if (!evictOldestGeneratedFile()) break;
+  }
+  recomputeStoredBytes();
   if (storedBytes + buffer.length > MAX_STORED_BYTES) {
     throw new Error('Temporary download storage is full. Try again in a few minutes.');
   }
@@ -645,7 +732,7 @@ function createMcpServer() {
           documentId: resolvedDocumentId,
           summary: { title: nextTitle, blockCount }
         });
-        storedWordDocuments.set(resolvedDocumentId, {
+        const docEntry = {
           documentId: resolvedDocumentId,
           title: nextTitle,
           blocks: revisedBlocks,
@@ -653,7 +740,9 @@ function createMcpServer() {
           fileId: stored.fileId,
           updatedAt: Date.now(),
           expiresAt: stored.expiresAt
-        });
+        };
+        storedWordDocuments.set(resolvedDocumentId, docEntry);
+        persistWordDocumentToDisk(docEntry);
         return {
           content: [{
             type: 'text',
@@ -771,7 +860,7 @@ function createMcpServer() {
           deckId: resolvedDeckId,
           summary: { title: nextTitle, slideCount, theme: resolvedThemeName }
         });
-        storedDecks.set(resolvedDeckId, {
+        const deckEntry = {
           deckId: resolvedDeckId,
           title: nextTitle,
           theme: resolvedThemeName,
@@ -783,7 +872,9 @@ function createMcpServer() {
           fileId: stored.fileId,
           updatedAt: Date.now(),
           expiresAt: stored.expiresAt
-        });
+        };
+        storedDecks.set(resolvedDeckId, deckEntry);
+        persistDeckToDisk(deckEntry);
         return {
           content: [{
             type: 'text',
@@ -895,6 +986,8 @@ function createMcpServer() {
           const normalizedSlides = (parsed.slides ?? []).map((s) => normalizeSlideInput({
             title: s.title || `Slide ${s.slideNumber ?? 1}`,
             bullets: s.bullets ?? [],
+            ...(s.table ? { table: s.table } : {}),
+            ...(s.layout ? { layout: s.layout } : {}),
             ...(s.transition ? { transition: s.transition } : {}),
             ...(s.animation ? { animation: s.animation } : {}),
             notes: s.notes
@@ -916,6 +1009,7 @@ function createMcpServer() {
             expiresAt: now + ttlMs
           };
           storedDecks.set(newDeckId, deckObj);
+          persistDeckToDisk(deckObj);
           return {
             content: [{
               type: 'text',
@@ -1028,6 +1122,7 @@ function createMcpServer() {
         deck.fileId = stored.fileId;
         deck.updatedAt = Date.now();
         deck.expiresAt = stored.expiresAt;
+        persistDeckToDisk(deck);
 
         return {
           content: [{
@@ -1081,13 +1176,17 @@ function createMcpServer() {
         const { effectiveMinutes, effectiveHours, ttlMs } = resolveTtlMs(ttlMinutes, ttlHours);
 
         if (fileId && generatedFiles.has(fileId)) {
-          const entry = generatedFiles.get(fileId);
+          const entry = touchGeneratedFile(fileId);
           entry.expiresAt = Date.now() + ttlMs;
           if (entry.deckId && storedDecks.has(entry.deckId)) {
-            storedDecks.get(entry.deckId).expiresAt = entry.expiresAt;
+            const linkedDeck = storedDecks.get(entry.deckId);
+            linkedDeck.expiresAt = entry.expiresAt;
+            persistDeckToDisk(linkedDeck);
           }
           if (entry.documentId && storedWordDocuments.has(entry.documentId)) {
-            storedWordDocuments.get(entry.documentId).expiresAt = entry.expiresAt;
+            const linkedDoc = storedWordDocuments.get(entry.documentId);
+            linkedDoc.expiresAt = entry.expiresAt;
+            persistWordDocumentToDisk(linkedDoc);
           }
           persistDownloadToDisk(entry, entry.buffer);
           const url = createDownloadUrl(entry.fileId);
@@ -1114,10 +1213,11 @@ function createMcpServer() {
         if (deckId && storedDecks.has(deckId)) {
           const deck = storedDecks.get(deckId);
           if (deck.fileId && generatedFiles.has(deck.fileId)) {
-            const entry = generatedFiles.get(deck.fileId);
+            const entry = touchGeneratedFile(deck.fileId);
             entry.expiresAt = Date.now() + ttlMs;
             deck.expiresAt = entry.expiresAt;
             persistDownloadToDisk(entry, entry.buffer);
+            persistDeckToDisk(deck);
             const url = createDownloadUrl(entry.fileId);
             return {
               content: [{
@@ -1161,6 +1261,7 @@ function createMcpServer() {
           });
           deck.fileId = stored.fileId;
           deck.expiresAt = stored.expiresAt;
+          persistDeckToDisk(deck);
           return {
             content: [{
               type: 'text',
@@ -1187,10 +1288,11 @@ function createMcpServer() {
         if (documentId && storedWordDocuments.has(documentId)) {
           const document = storedWordDocuments.get(documentId);
           if (document.fileId && generatedFiles.has(document.fileId)) {
-            const entry = generatedFiles.get(document.fileId);
+            const entry = touchGeneratedFile(document.fileId);
             entry.expiresAt = Date.now() + ttlMs;
             document.expiresAt = entry.expiresAt;
             persistDownloadToDisk(entry, entry.buffer);
+            persistWordDocumentToDisk(document);
             return {
               content: [{
                 type: 'text',
@@ -1228,6 +1330,7 @@ function createMcpServer() {
           });
           document.fileId = stored.fileId;
           document.expiresAt = stored.expiresAt;
+          persistWordDocumentToDisk(document);
           return {
             content: [{
               type: 'text',
@@ -1662,7 +1765,7 @@ const httpServer = createHttpServer(async (req, res) => {
         id = decodeURIComponent(id);
       } catch {}
       cleanExpiredFiles();
-      const file = isSafeFileId(id) ? generatedFiles.get(id) : null;
+      const file = isSafeFileId(id) ? touchGeneratedFile(id) : null;
       if (!file) {
         res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...cors });
         res.end(req.method === 'HEAD' ? undefined : 'This temporary download has expired or does not exist.');
@@ -1879,6 +1982,8 @@ const httpServer = createHttpServer(async (req, res) => {
 
 httpServer.listen(PORT, '0.0.0.0', () => {
   hydrateDownloadsFromDisk();
+  hydrateEntitiesFromDisk(DECKS_STORE_DIR, storedDecks, 'deckId');
+  hydrateEntitiesFromDisk(DOCS_STORE_DIR, storedWordDocuments, 'documentId');
   recomputeStoredBytes();
   console.log(`Kaakitham remote MCP listening on port ${PORT}`);
   console.log(`MCP endpoint: ${PUBLIC_BASE_URL}/mcp (download link TTL: ${DEFAULT_DOWNLOAD_TTL_MINUTES} minutes)`);

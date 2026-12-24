@@ -1586,6 +1586,24 @@
   }
 
   async function exportToDOCX() {
+    const activeBridge = window.KaakithamCore && window.KaakithamCore.bridges && typeof window.KaakithamCore.bridges.getActiveWorkspace === 'function'
+      ? window.KaakithamCore.bridges.getActiveWorkspace()
+      : null;
+    const overlay = activeBridge || (typeof window.isWorkspaceOverlayActive === 'function' ? window.isWorkspaceOverlayActive() : null);
+    if (overlay) {
+      if (window.KaakithamCore && window.KaakithamCore.bridges && typeof window.KaakithamCore.bridges.exportActive === 'function') {
+        const res = await window.KaakithamCore.bridges.exportActive('docx');
+        if (res && res.handled) return true;
+      }
+      if (window.KaakithamWordWorkspace && typeof window.KaakithamWordWorkspace.isActive === 'function' && window.KaakithamWordWorkspace.isActive()) {
+        await window.KaakithamWordWorkspace.saveDocx();
+        return true;
+      }
+      if (window.KaakithamPptWorkspace && typeof window.KaakithamPptWorkspace.isActive === 'function' && window.KaakithamPptWorkspace.isActive()) {
+        notify('Word export is not available while PPT Workspace is active');
+        return false;
+      }
+    }
     const currentPages = getPagesList();
     if (!currentPages.length) {
       notify('Create or open a document first');

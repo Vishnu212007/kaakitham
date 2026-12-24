@@ -30,29 +30,32 @@ function runStaticChecks() {
 
   new vm.Script(sw, { filename: 'sw.js' });
 
-  // Validate all local <script src="..."> in index.html & sw.js CORE_ASSETS parity
+  // Validate all local <script src="..."> & <link href="..."> in index.html & scan.html + sw.js CORE_ASSETS parity
   const srcRe = /<script[^>]+src=["']([^"']+)["']/gi;
-  let m;
-  let scriptCount = 0;
-  while ((m = srcRe.exec(indexHtml)) !== null) {
-    if (/^https?:\/\//i.test(m[1])) continue;
-    const rel = m[1].split('?')[0].replace(/^\.\//, '');
-    const full = path.join(ROOT, rel);
-    assert(fs.existsSync(full), `Missing local script on disk: ${rel}`);
-    new vm.Script(fs.readFileSync(full, 'utf8'), { filename: rel });
-    assert(sw.includes('./' + rel), `Local script missing from sw.js CORE_ASSETS: ${rel}`);
-    scriptCount++;
-  }
-
-  // Validate all local <link href="..."> (CSS/icons/manifest) & manifest assets against sw.js CORE_ASSETS
   const linkRe = /<link[^>]+href=["']([^"']+)["']/gi;
-  let lm;
-  while ((lm = linkRe.exec(indexHtml)) !== null) {
-    if (/^https?:\/\//i.test(lm[1])) continue;
-    const rel = lm[1].split('?')[0].replace(/^\.\//, '');
-    const full = path.join(ROOT, rel);
-    assert(fs.existsSync(full), `Missing local <link> asset on disk: ${rel}`);
-    assert(sw.includes('./' + rel), `Local <link> asset missing from sw.js CORE_ASSETS: ${rel}`);
+  let scriptCount = 0;
+  for (const [pageName, htmlText] of [['index.html', indexHtml], ['scan.html', scanHtml]]) {
+    assert(sw.includes('./' + pageName), `HTML page missing from sw.js CORE_ASSETS: ${pageName}`);
+    let m;
+    srcRe.lastIndex = 0;
+    while ((m = srcRe.exec(htmlText)) !== null) {
+      if (/^https?:\/\//i.test(m[1])) continue;
+      const rel = m[1].split('?')[0].replace(/^\.\//, '');
+      const full = path.join(ROOT, rel);
+      assert(fs.existsSync(full), `Missing local script on disk (${pageName}): ${rel}`);
+      new vm.Script(fs.readFileSync(full, 'utf8'), { filename: rel });
+      assert(sw.includes('./' + rel), `Local script missing from sw.js CORE_ASSETS (${pageName}): ${rel}`);
+      scriptCount++;
+    }
+    let lm;
+    linkRe.lastIndex = 0;
+    while ((lm = linkRe.exec(htmlText)) !== null) {
+      if (/^https?:\/\//i.test(lm[1])) continue;
+      const rel = lm[1].split('?')[0].replace(/^\.\//, '');
+      const full = path.join(ROOT, rel);
+      assert(fs.existsSync(full), `Missing local <link> asset on disk (${pageName}): ${rel}`);
+      assert(sw.includes('./' + rel), `Local <link> asset missing from sw.js CORE_ASSETS (${pageName}): ${rel}`);
+    }
   }
 
   // Validate all inline <script> blocks in index.html & scan.html
@@ -87,22 +90,44 @@ function runStaticChecks() {
   console.log(`STATIC_CHECKS_OK scripts=${scriptCount} inline=${inlineCount}`);
 }
 
-/* 2. Headless Edge E2E Smoke Check */
+/* 2. Headless Edge/Chrome E2E Smoke Check */
 function findBrowser() {
+  const envPaths = [
+    process.env.CHROME_BIN,
+    process.env.EDGE_BIN,
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+  ].filter(Boolean);
   const candidates = [
+    ...envPaths,
     'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
     'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/microsoft-edge',
+    '/snap/bin/chromium'
   ];
   return candidates.find(p => fs.existsSync(p)) || null;
 }
 
 function startStaticServer() {
+  const rootResolved = path.resolve(ROOT);
   const server = http.createServer((req, res) => {
-    const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+    let urlPath = '/';
+    try {
+      urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+    } catch {
+      res.writeHead(400);
+      return res.end('Bad request');
+    }
     const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
-    const full = path.join(ROOT, rel);
-    if (!full.startsWith(ROOT) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
+    const full = path.resolve(rootResolved, rel);
+    const insideRoot = full === rootResolved || full.startsWith(rootResolved + path.sep);
+    if (!insideRoot || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
       res.writeHead(404);
       return res.end('Not found');
     }
@@ -154,6 +179,7 @@ async function runBrowserSmoke() {
     let msgId = 1;
     const pending = new Map();
     const exceptions = [];
+    const consoleErrors = [];
 
     ws.onmessage = ev => {
       const msg = JSON.parse(ev.data);
@@ -164,6 +190,9 @@ async function runBrowserSmoke() {
         else resolve(msg.result);
       } else if (msg.method === 'Runtime.exceptionThrown') {
         exceptions.push(msg.params?.exceptionDetails?.text || 'Uncaught exception');
+      } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params?.type === 'error') {
+        const text = (msg.params.args || []).map(a => a.value ?? a.description ?? '').join(' ').trim();
+        if (text) consoleErrors.push(text);
       }
     };
 
@@ -193,8 +222,16 @@ async function runBrowserSmoke() {
         out.hasEncrypt = typeof window.kaakithamOpenEncrypt === 'function';
         out.hasQr = typeof window.openKaakithamQrModal === 'function';
         out.hasCamera = typeof window.openKaakithamCameraScan === 'function';
-        if (out.hasCreateDoc) createNewDocument('ppt');
-        out.pptPages = Array.isArray(pages) ? pages.length : 0;
+        out.hasWordWs = !!window.KaakithamWordWorkspace;
+        out.hasPptWs = !!window.KaakithamPptWorkspace;
+        if (out.hasCreateDoc) {
+          createNewDocument('word');
+          out.wordPages = Array.isArray(pages) ? pages.length : 0;
+          createNewDocument('pdf');
+          out.pdfPages = Array.isArray(pages) ? pages.length : 0;
+          createNewDocument('ppt');
+          out.pptPages = Array.isArray(pages) ? pages.length : 0;
+        }
         if (out.hasEncrypt) window.kaakithamOpenEncrypt('browse');
         out.encOpen = !!document.getElementById('encModal')?.classList.contains('open');
         document.getElementById('encClose')?.click();
@@ -206,9 +243,10 @@ async function runBrowserSmoke() {
     });
 
     const val = checkResult?.result?.value || {};
-    assert(val.hasCreateDoc && val.hasEncrypt && val.hasQr && val.hasCamera, 'Missing core global handlers: ' + JSON.stringify(val));
-    assert(val.pptPages >= 1 && val.encOpen && val.qrOpen, 'Modal/Document smoke check failed: ' + JSON.stringify(val));
+    assert(val.hasCreateDoc && val.hasEncrypt && val.hasQr && val.hasCamera && val.hasWordWs && val.hasPptWs, 'Missing core global handlers: ' + JSON.stringify(val));
+    assert(val.wordPages >= 1 && val.pdfPages >= 1 && val.pptPages >= 1 && val.encOpen && val.qrOpen, 'Modal/Document smoke check failed: ' + JSON.stringify(val));
     assert(exceptions.length === 0, 'Page exceptions detected: ' + exceptions.join('; '));
+    assert(consoleErrors.length === 0, 'Console errors detected: ' + consoleErrors.join('; '));
 
     ws.close();
     console.log('BROWSER_SMOKE_OK', JSON.stringify(val));
