@@ -1,4 +1,4 @@
-﻿/**
+/**
  * ============================================================================
  * Kaakitham Shape Masks & Templates Plugin (kaakitham-shape-masks.js)
  *
@@ -11,7 +11,8 @@
  *  - Template 1: SVG Photo Mask + Recessed Inner Shadow + Wipe (From Left)
  *  - Template 2: Grouped Diagonal Pill Collage Mask (Single Continuous Photo)
  *  - Template 3: Curved Split-Text Cutout Mask (Live Motion / Image / Video)
- *  - Direct Insert onto Active Slide + Copy SVG + Download SVG / 1920x1080 PNG
+ *  - Persistent multi-slide adjustable placement (drag, resize, align)
+ *  - PPTX viewer layout guard (keeps Header, Home/Exit, Edit & full slide)
  * ============================================================================
  */
 (function (global) {
@@ -150,7 +151,6 @@
       d.stops.forEach((col, i) => g.addColorStop(i / (d.stops.length - 1), col));
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, 960, 540);
-      // Add subtle mountain silhouette for visual depth
       ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
       ctx.beginPath();
       ctx.moveTo(0, 540);
@@ -174,7 +174,6 @@
     const style = document.createElement('style');
     style.id = 'kk-masks-v2-css';
     style.textContent = `
-      /* Native Ribbon Trigger Button */
       .kk-ribbon-mask-btn {
         display: inline-flex; align-items: center; gap: 6px;
         padding: 4px 10px; margin: 0 4px; border-radius: 7px;
@@ -186,7 +185,6 @@
       .kk-ribbon-mask-btn:hover { background: #ffedd5; border-color: #fb923c; }
       .kk-ribbon-mask-btn svg { width: 14px; height: 14px; flex-shrink: 0; }
 
-      /* Sidebar Panel Card (inside SHAPES & MERGE) */
       .kk-side-mask-card {
         margin: 8px 0; padding: 10px; border-radius: 10px;
         background: linear-gradient(135deg, #eef2ff 0%, #fff7ed 100%);
@@ -200,7 +198,6 @@
       }
       .kk-side-mask-card button:hover { background: #4338ca; }
 
-      /* Toast */
       .kk-mask-toast {
         position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
         z-index: 100001; background: #0f172a; color: #f8fafc;
@@ -208,7 +205,6 @@
         box-shadow: 0 10px 25px rgba(0,0,0,0.3); pointer-events: none;
       }
 
-      /* Studio Modal Overlay */
       .kk-studio-overlay {
         position: fixed; inset: 0; z-index: 100000;
         background: rgba(15, 23, 42, 0.65); backdrop-filter: blur(4px);
@@ -322,7 +318,6 @@
       .kk-btn-accent { background: #ea580c; border-color: #ea580c; color: #fff; }
       .kk-btn-accent:hover { background: #c2410c; }
 
-      /* Adjustable Inserted Shape & Slide Mask Element */
       .kk-inserted-mask {
         position: absolute; z-index: 25; user-select: none;
         box-sizing: border-box; cursor: move;
@@ -365,7 +360,6 @@
       .kk-inserted-mask .kk-act-btn.danger { background: #ef4444; }
       .kk-inserted-mask .kk-act-btn.danger:hover { background: #dc2626; }
 
-      /* 4-Corner Resize Handles */
       .kk-resize-handle {
         position: absolute; width: 11px; height: 11px; border-radius: 50%;
         background: #ffffff; border: 2px solid #4f46e5; z-index: 35;
@@ -389,7 +383,7 @@
   const PRESET_PHOTOS = createPresetPhotos();
 
   const state = {
-    mode: 1, // 1: SVG Mask, 2: Pill Collage, 3: Curved Split-Text
+    mode: 1,
     pack: 'all',
     search: '',
     shapeId: 'blob-splatter',
@@ -411,7 +405,7 @@
   }
 
   function esc(str) {
-    return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    return String(str || '').replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"');
   }
 
   function toast(msg) {
@@ -506,7 +500,6 @@
       </svg>`;
     }
 
-    // Mode 3: Curved Split-Text Cutout Mask
     const d = state.splitCurve;
     const curve = `M 635 0 C ${635 - d} 220, ${635 + d} 500, 635 720 L 1280 720 L 1280 0 Z`;
     const head = (state.splitHeadline || 'WINTER').toUpperCase();
@@ -525,7 +518,6 @@
     </svg>`;
   }
 
-  // Transparent, standalone masked shape SVG for normal adjustable placement on a slide
   function buildShapeOnlySvg(uid) {
     const id = uid || ('kks' + Math.random().toString(36).slice(2, 8));
     const shape = getShape();
@@ -555,7 +547,6 @@
     }
 
     if (state.mode === 2) {
-      // 600x600 canvas guarantees zero clipping across all presets and ±60° rotations
       const tf = `translate(300,300) rotate(${state.pillAngle}) translate(-165,0)`;
       let pills = '';
       if (state.pillPreset === 'classic') {
@@ -587,7 +578,6 @@
       </svg>`;
     }
 
-    // Use "meet" so floating split-text masks do not slice off the headline
     return buildActiveSvg(id, true, 'xMidYMid meet');
   }
 
@@ -596,9 +586,9 @@
   // =========================================================================
   let lastSelectedSlideIndex = -1;
   let lastClickedSlideEl = null;
-  // Persistent store: slideIndex -> Array<{ id, svg, fullSlide, left, top, width, height }>
   const slideItemsStore = new Map();
   let syncTimer = null;
+  let overlayEl = null;
 
   function findAllSlideContainers() {
     const found = [];
@@ -608,9 +598,7 @@
       if (!el || seen.has(el)) return;
       if (overlayEl && overlayEl.contains(el)) return;
       const r = el.getBoundingClientRect();
-      // Main slide cards are wide (>= 340px) and tall (>= 200px), excluding small left thumbnails
       if (r.width < 340 || r.height < 200 || r.width > 1800 || r.height > 1200) return;
-      // Avoid adding both a parent and child of the same slide
       for (const existing of found) {
         if (existing.contains(el) || el.contains(existing)) return;
       }
@@ -618,7 +606,6 @@
       found.push(el);
     }
 
-    // 1. Direct Kaakitham slide selectors
     const selectors = [
       '.ppt-slide-canvas',
       '.ppt-slide',
@@ -632,7 +619,6 @@
       document.querySelectorAll(sel).forEach(addCandidate);
     });
 
-    // 2. Fallback: locate slide cards by "Page X of Y" footer text inside each Kaakitham slide
     if (found.length === 0) {
       const pageFooters = Array.from(document.querySelectorAll('div, span, p'))
         .filter(el => el.childElementCount === 0 && /^Page\s+\d+\s+of\s+\d+$/i.test((el.textContent || '').trim()));
@@ -654,7 +640,6 @@
   }
 
   function getSidebarSelectedSlideIndex() {
-    // Check left sidebar thumbnails for active/selected class or blue/indigo highlight
     const labels = Array.from(document.querySelectorAll('div, span, button'))
       .filter(el => el.childElementCount === 0 && /^Slide\s+\d+\b/i.test((el.textContent || '').trim()));
 
@@ -669,7 +654,6 @@
           return idx;
         }
         const bc = getComputedStyle(p).borderColor || '';
-        // Kaakitham highlights active slide thumbnails with blue/indigo/purple borders
         if (/rgb\(\s*(59|79|99|109|124|129|139)\s*,/.test(bc)) {
           return idx;
         }
@@ -684,19 +668,14 @@
     if (slides.length === 0) return null;
     if (preferLast) return slides[slides.length - 1];
 
-    // 1. Sidebar selected slide (e.g., Slide 2 highlighted in left panel)
     const sideIdx = getSidebarSelectedSlideIndex();
     if (sideIdx >= 0 && slides[sideIdx]) return slides[sideIdx];
-
-    // 2. Last clicked slide thumbnail or slide canvas
     if (lastSelectedSlideIndex >= 0 && slides[lastSelectedSlideIndex]) return slides[lastSelectedSlideIndex];
     if (lastClickedSlideEl && slides.includes(lastClickedSlideEl)) return lastClickedSlideEl;
 
-    // 3. Slide element marked active in DOM
     const marked = slides.find(el => /\b(active|selected|current)\b/i.test((el.className || '').toString()));
     if (marked) return marked;
 
-    // 4. Slide closest to the vertical center of the viewport
     const midY = window.innerHeight / 2;
     let best = slides[0];
     let bestDist = Infinity;
@@ -747,7 +726,7 @@
         <button type="button" class="kk-act-btn" data-align="top" title="Align Top">Top</button>
         <button type="button" class="kk-act-btn" data-align="bottom" title="Align Bottom">Bottom</button>
         <button type="button" class="kk-act-btn" data-align="full" title="Toggle Full Slide">${item.fullSlide ? 'Shape' : 'Full'}</button>
-        <button type="button" class="kk-act-btn danger" data-align="delete" title="Remove">&times;</button>
+        <button type="button" class="kk-act-btn danger" data-align="delete" title="Remove">×</button>
       </div>
       <div class="kk-resize-handle nw" data-dir="nw"></div>
       <div class="kk-resize-handle ne" data-dir="ne"></div>
@@ -756,7 +735,6 @@
     `;
     applyBoxGeometry(box, item);
 
-    // Alignment & Remove toolbar actions
     box.querySelectorAll('.kk-act-btn').forEach(btn => {
       btn.addEventListener('click', e => {
         e.stopPropagation();
@@ -786,7 +764,6 @@
       });
     });
 
-    // Single mousedown handler for selection + percentage-based drag
     box.addEventListener('mousedown', e => {
       try {
         document.querySelectorAll('.kk-inserted-mask.kk-selected').forEach(el => el.classList.remove('kk-selected'));
@@ -820,7 +797,6 @@
       }
     });
 
-    // 4-Corner Resize
     box.querySelectorAll('.kk-resize-handle').forEach(handle => {
       handle.addEventListener('mousedown', e => {
         try {
@@ -867,9 +843,7 @@
     target.appendChild(box);
   }
 
-  // Re-attach all stored shapes whenever Kaakitham re-renders slides (fixes old slide disappearing)
   function syncAllSlideMasks() {
-    // Do not stamp editable PPT Workspace shapes onto read-only PPTX viewer slides
     if (isPptxViewerActive() || slideItemsStore.size === 0) return;
     const slides = findAllSlideContainers();
     if (slides.length === 0) return;
@@ -898,7 +872,6 @@
 
     if (target && slideIndex >= 0) {
       const list = slideItemsStore.get(slideIndex) || [];
-      // If inserting a full-slide template, replace any previous full-slide mask on this slide only
       const filtered = useFull ? list.filter(x => !x.fullSlide) : list;
       if (useFull) {
         const oldFull = target.querySelector('.kk-inserted-mask.kk-full-slide');
@@ -949,7 +922,6 @@
     const waitForNewSlide = () => {
       const slides = findAllSlideContainers();
       if (slides.length > beforeCount || tries >= 14) {
-        // Restore any shapes on previous slides first, then place on the new slide
         syncAllSlideMasks();
         const newest = slides[slides.length - 1] || findActiveSlideContainer(true);
         lastSelectedSlideIndex = Math.max(0, slides.length - 1);
@@ -1029,6 +1001,7 @@
       toast('Could not start PNG export.');
     }
   }
+
   let wipeAnimId = null;
 
   function stopWipe() {
@@ -1055,8 +1028,6 @@
   // =========================================================================
   // 6. STUDIO MODAL UI
   // =========================================================================
-  let overlayEl = null;
-
   function renderPreview() {
     if (!overlayEl) return;
     overlayEl.querySelector('#kk-stage-frame').innerHTML = buildActiveSvg('prev');
@@ -1106,19 +1077,18 @@
       <div class="kk-studio-dialog" role="dialog" aria-label="Kaakitham Shapes and Mask Templates">
         <div class="kk-studio-head">
           <div class="kk-studio-brand">
-            <span style="color:#ea580c">&#9672;</span>
-            <span>Kaakitham Brush Shapes &amp; Templates (96)</span>
+            <span style="color:#ea580c">◈</span>
+            <span>Kaakitham Brush Shapes & Templates (96)</span>
           </div>
           <div class="kk-studio-tabs">
             <button type="button" class="kk-studio-tab active" data-mode="1">1. SVG Photo Mask</button>
             <button type="button" class="kk-studio-tab" data-mode="2">2. Pill Collage</button>
             <button type="button" class="kk-studio-tab" data-mode="3">3. Split-Text Curve</button>
           </div>
-          <button type="button" class="kk-studio-close" aria-label="Close">&times;</button>
+          <button type="button" class="kk-studio-close" aria-label="Close">×</button>
         </div>
 
         <div class="kk-studio-body">
-          <!-- Left: 96 Shapes -->
           <div class="kk-studio-left">
             <input id="kk-shape-search" class="kk-search-input" type="text" placeholder="Search 96 shapes (A, ring, splatter)..." />
             <div class="kk-pack-pills">
@@ -1133,15 +1103,13 @@
             <div id="kk-shape-grid" class="kk-shape-grid"></div>
           </div>
 
-          <!-- Center: Live 16:9 Template Stage -->
           <div class="kk-studio-stage">
             <div id="kk-stage-frame" class="kk-stage-frame"></div>
             <div style="display:flex;gap:8px;align-items:center;">
-              <button type="button" id="kk-play-wipe" class="kk-btn kk-btn-accent">&#9654; Play Wipe (From Left)</button>
+              <button type="button" id="kk-play-wipe" class="kk-btn kk-btn-accent">▶ Play Wipe (From Left)</button>
             </div>
           </div>
 
-          <!-- Right: Controls -->
           <div class="kk-studio-right">
             <div class="kk-ctrl-group">
               <label>Photo Fill / Background</label>
@@ -1208,7 +1176,6 @@
     `;
     document.body.appendChild(overlayEl);
 
-    // Wire events
     overlayEl.querySelector('.kk-studio-close').addEventListener('click', closeModal);
     overlayEl.addEventListener('click', e => { if (e.target === overlayEl) closeModal(); });
     overlayEl.querySelectorAll('.kk-studio-tab').forEach(t => t.addEventListener('click', () => setMode(t.dataset.mode)));
@@ -1222,7 +1189,6 @@
       });
     });
 
-    // Photo swatches
     const photoRow = overlayEl.querySelector('#kk-photo-row');
     photoRow.innerHTML = PRESET_PHOTOS.map((p, i) => `
       <button type="button" class="kk-photo-thumb ${i === 0 ? 'active' : ''}" data-url="${p.url}" title="${p.name}">
@@ -1307,25 +1273,22 @@
 
   function dockIntoKaakithamUI() {
     try {
-      // Remove any legacy top-bar "Mask Templates" button that overflows Export PDF off-screen
       document.querySelectorAll('[data-kk-mask-trigger="2"]').forEach(el => el.remove());
 
-      // 1. Dock next to "Merge Shapes" button (only match real buttons, never inner spans)
       const mergeBtn = Array.from(document.querySelectorAll('button, [role="button"]'))
         .find(el => el.textContent && el.textContent.trim() === 'Merge Shapes');
       if (mergeBtn && mergeBtn.parentElement && !mergeBtn.parentElement.querySelector('[data-kk-mask-trigger="1"]')) {
         mergeBtn.insertAdjacentElement('afterend', createRibbonButton('Brush Masks (96)', 1));
       }
 
-      // 2. Dock a quick launcher inside the right "SHAPES & MERGE" panel
       const sideHeading = Array.from(document.querySelectorAll('h1,h2,h3,h4,div,span'))
         .find(el => el.childElementCount === 0 && el.textContent && el.textContent.trim().toUpperCase() === 'SHAPES & MERGE');
       if (sideHeading && sideHeading.parentElement && !sideHeading.parentElement.querySelector('.kk-side-mask-card')) {
         const card = document.createElement('div');
         card.className = 'kk-side-mask-card';
         card.innerHTML = `
-          <div style="font-size:11px;font-weight:700;color:#312e81;">Brush Shapes &amp; 3 Mask Templates</div>
-          <button type="button">Open 96 Shapes &amp; Masks</button>
+          <div style="font-size:11px;font-weight:700;color:#312e81;">Brush Shapes & 3 Mask Templates</div>
+          <button type="button">Open 96 Shapes & Masks</button>
         `;
         card.querySelector('button').addEventListener('click', () => openModal(1));
         sideHeading.insertAdjacentElement('afterend', card);
@@ -1393,6 +1356,13 @@
     return r.width > 0 && r.height > 0;
   }
 
+  function isDarkTheme() {
+    if (document.documentElement.classList.contains('dark') || document.body.classList.contains('dark')) return true;
+    const m = (getComputedStyle(document.body).backgroundColor || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+    if (!m) return false;
+    return (Number(m[1]) * 299 + Number(m[2]) * 587 + Number(m[3]) * 114) / 1000 < 128;
+  }
+
   function isHomeScreenVisible() {
     return Array.from(document.querySelectorAll('h1, h2')).some(h =>
       /Kaakitham Studio/i.test(h.textContent || '') && isElementVisible(h)
@@ -1400,11 +1370,10 @@
   }
 
   function findPptxViewerBar() {
-    // Do NOT use offsetParent !== null (it always returns null for position:fixed bars)
     const candidates = Array.from(document.querySelectorAll('div, section, header, nav')).filter(el => {
       if (overlayEl && overlayEl.contains(el)) return false;
       const t = el.textContent || '';
-      if (t.indexOf('Save .pptx') < 0 || t.indexOf('Exit') < 0 || !isElementVisible(el)) return false;
+      if (!/Save\s*\.pptx/i.test(t) || !/\bExit\b/i.test(t) || !isElementVisible(el)) return false;
       const r = el.getBoundingClientRect();
       return r.height > 18 && r.height < 96 && r.width > 280;
     });
@@ -1460,11 +1429,16 @@
         resetScrollChain(vb);
       }
 
+      const isDark = isDarkTheme();
+      const barBg = isDark ? '#0f172a' : '#f8fafc';
+
       const hdr = findMainHeader();
       let hh = 0;
       if (hdr) {
         saveOrigStyle(hdr);
-        hdr.style.setProperty('display', 'flex', 'important');
+        if (getComputedStyle(hdr).display === 'none') {
+          hdr.style.setProperty('display', 'flex', 'important');
+        }
         hdr.style.setProperty('visibility', 'visible', 'important');
         hdr.style.setProperty('opacity', '1', 'important');
         hdr.style.setProperty('transform', 'none', 'important');
@@ -1480,6 +1454,10 @@
           resetScrollChain(vb);
         }
       }
+
+      const bot = findBottomBar();
+      let bh = bot ? Math.max(0, Math.ceil(window.innerHeight - bot.getBoundingClientRect().top)) : 0;
+      if (bh > 80) bh = 40;
       if (bot) {
         saveOrigStyle(bot);
         bot.style.setProperty('z-index', '99990', 'important');
@@ -1487,17 +1465,29 @@
           bot.style.setProperty('background', barBg, 'important');
         }
       }
+      if (bh > 0) {
+        let shield = document.getElementById('kk-viewer-bot-bg');
+        if (!shield) {
+          shield = document.createElement('div');
+          shield.id = 'kk-viewer-bot-bg';
+          shield.setAttribute('data-kk-fixed', '1');
+          document.body.appendChild(shield);
+        }
+        shield.style.cssText = `position:fixed;left:0;right:0;bottom:0;height:${bh}px;background:${barBg};z-index:99985;pointer-events:none;`;
+      } else {
+        const oldShield = document.getElementById('kk-viewer-bot-bg');
+        if (oldShield) oldShield.remove();
+      }
 
-      // Pin viewer root strictly between top header and bottom bar (never mistake vb itself for root)
       let root = vb.parentElement || vb;
       while (root.parentElement && root.parentElement !== document.body) {
-        // Never climb up into the outer app shell that wraps the main header or bottom bar
         if ((hdr && root.parentElement.contains(hdr)) || (bot && root.parentElement.contains(bot))) break;
         const cs = getComputedStyle(root);
         if (cs.position === 'fixed' || cs.position === 'absolute') break;
         root = root.parentElement;
       }
       const sharedShell = !root || root === document.body || root === vb || (hdr && root.contains(hdr)) || (bot && root.contains(bot));
+
       if (!sharedShell) {
         saveOrigStyle(root);
         root.style.setProperty('position', 'fixed', 'important');
@@ -1524,6 +1514,7 @@
       saveOrigStyle(vb);
       vb.style.setProperty('position', sharedShell ? 'sticky' : 'relative', 'important');
       if (sharedShell) vb.style.setProperty('top', hh + 'px', 'important');
+      vb.style.setProperty('margin-top', '0', 'important');
       vb.style.setProperty('flex-shrink', '0', 'important');
       vb.style.setProperty('visibility', 'visible', 'important');
       vb.style.setProperty('opacity', '1', 'important');
@@ -1531,17 +1522,18 @@
       vb.style.setProperty('z-index', sharedShell ? '99982' : '5', 'important');
 
       if (!sharedShell && getComputedStyle(root).display !== 'grid' && vb.parentElement === root && vb.nextElementSibling) {
-        root.style.setProperty('display', 'flex', 'important');
-        root.style.setProperty('flex-direction', 'column', 'important');
         const bodyRow = vb.nextElementSibling;
-        saveOrigStyle(bodyRow);
-        bodyRow.style.setProperty('flex', '1 1 0%', 'important');
-        bodyRow.style.setProperty('min-height', '0', 'important');
-        bodyRow.style.setProperty('overflow', 'hidden', 'important');
-        bodyRow.style.removeProperty('transform');
+        if (bodyRow.getBoundingClientRect().height > 150 && bodyRow.querySelector('img, canvas, svg')) {
+          root.style.setProperty('display', 'flex', 'important');
+          root.style.setProperty('flex-direction', 'column', 'important');
+          saveOrigStyle(bodyRow);
+          bodyRow.style.setProperty('flex', '1 1 0%', 'important');
+          bodyRow.style.setProperty('min-height', '0', 'important');
+          bodyRow.style.setProperty('overflow', 'hidden', 'important');
+          bodyRow.style.removeProperty('transform');
+        }
       }
 
-      // Locate slide stage pane (to the right of the thumbnail sidebar)
       const scope = sharedShell ? document.body : root;
       const paneCandidates = Array.from(scope.querySelectorAll('div, section, main')).filter(el => {
         if (el === scope || el === vb || vb.contains(el) || el.contains(vb)) return false;
@@ -1561,7 +1553,6 @@
       const pane = paneCandidates[0];
       if (!pane) return;
 
-      // Reset left thumbnail sidebar scroll once on viewer open so Slide 1 is visible
       if (!lastViewerKey) {
         const sideThumb = Array.from(scope.querySelectorAll('div, aside, section')).find(el => {
           if (el === scope || el === vb || el === pane || el.contains(pane)) return false;
@@ -1571,7 +1562,6 @@
         if (sideThumb && sideThumb.scrollTop > 0) sideThumb.scrollTop = 0;
       }
 
-      // Dark-mode-safe Fit button state detection
       const vbButtons = Array.from(vb.querySelectorAll('button'));
       const fitBtn = vbButtons.find(b => /^Fit$/i.test((b.textContent || '').trim()));
       const otherZoomActive = vbButtons.some(b =>
@@ -1605,7 +1595,6 @@
       pane.style.setProperty('overflow-x', isFit ? 'hidden' : 'auto', 'important');
       pane.style.setProperty('overflow-y', 'auto', 'important');
 
-      // Find the inner slide card cleanly (avoid scaling the viewport wrapper itself)
       let slideCard = pane.children.length === 1 ? pane.firstElementChild : Array.from(pane.children)
         .filter(c => c.getBoundingClientRect().width >= 300 && c.getBoundingClientRect().height >= 160 && c.querySelector('img, canvas, svg'))
         .sort((a, b) => (b.getBoundingClientRect().width * b.getBoundingClientRect().height) - (a.getBoundingClientRect().width * a.getBoundingClientRect().height))[0];
@@ -1615,7 +1604,8 @@
       }
       if (!slideCard) return;
 
-      // Clear previous fit transforms before measuring true dimensions when key changes
+      if (key === lastViewerKey && slideCard.hasAttribute('data-kk-scaled')) return;
+
       if (key !== lastViewerKey && slideCard.hasAttribute('data-kk-scaled')) {
         const orig = slideCard.getAttribute('data-kk-orig-style');
         if (orig !== null) {
@@ -1642,7 +1632,6 @@
         return;
       }
 
-      // Prevent large slide images using object-fit: cover from cropping edges in Fit mode
       pane.querySelectorAll('img').forEach(im => {
         if (!im.complete) {
           im.addEventListener('load', scheduleViewerFix, { once: true });
@@ -1673,7 +1662,6 @@
         slideCard.style.setProperty('margin', '0 auto', 'important');
         slideCard.setAttribute('data-kk-scaled', '1');
       } else {
-        // Measure unclipped natural dimensions (fixes WRITING MACHINE & S.Naveen overflow cropping)
         const natW = Math.max(slideCard.offsetWidth, slideCard.scrollWidth);
         const natH = Math.max(slideCard.offsetHeight, slideCard.scrollHeight);
         if (natW >= 300 && natH >= 160 && (natW > aW + 2 || natH > aH + 2 || slideCard.scrollWidth > slideCard.offsetWidth + 6 || slideCard.scrollHeight > slideCard.offsetHeight + 6)) {
@@ -1718,14 +1706,12 @@
     dockIntoKaakithamUI();
     scheduleViewerFix();
 
-    // Close Studio modal on Escape key
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape' && overlayEl && overlayEl.classList.contains('open')) {
         closeModal();
       }
     });
 
-    // Track whichever slide thumbnail or slide canvas the user clicks
     document.addEventListener('click', e => {
       if (overlayEl && overlayEl.contains(e.target)) return;
       const targetEl = e.target && e.target.nodeType === 1 ? e.target : (e.target && e.target.parentElement);
@@ -1753,7 +1739,6 @@
       }
     }, true);
 
-    // Debounced observer ignoring Text nodes and plugin-owned elements
     const obs = new MutationObserver(mutations => {
       const onlyOurs = mutations.every(m => {
         const node = m.target && m.target.nodeType === 1 ? m.target : (m.target && m.target.parentElement);
@@ -1764,7 +1749,6 @@
           node.id === 'kk-viewer-bot-bg' ||
           node.hasAttribute('data-kk-fixed')
         )) return true;
-        // Ignore childList mutations that only add/remove our bottom-bar shield
         if (m.type === 'childList') {
           const changed = Array.from(m.addedNodes).concat(Array.from(m.removedNodes));
           if (changed.length > 0 && changed.every(n => n.nodeType === 1 && n.id === 'kk-viewer-bot-bg')) return true;
@@ -1784,7 +1768,6 @@
     console.info('[KaakithamShapeMasks] Loaded cleanly (' + SHAPE_LIBRARY.length + ' shapes).');
   }
 
-  // Expose API on window
   global.KaakithamShapeMasks = {
     shapes: SHAPE_LIBRARY,
     open: openModal,
