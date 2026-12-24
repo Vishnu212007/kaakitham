@@ -1,0 +1,46 @@
+{
+  "name": "kaakitham-studio",
+  "version": "1.0.0",
+  "description": "Kaakitham Studio — Local-first Word, PDF, PowerPoint & ZIP studio",
+  "main": "main.js",
+  "author": "Vishnu212007",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "io.github.vishnu212007.kaakitham",
+    "productName": "Kaakitham Studio",
+    "artifactName": "Kaakitham-Setup.exe",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Kaakitham Studio"
+    }
+  }
+}
