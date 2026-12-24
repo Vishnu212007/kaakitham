@@ -47,7 +47,19 @@ const CORE_ASSETS = [
   './screenshots/desktop-wide.png',
   './screenshots/mobile-narrow.png',
   './logo.png',
-  './manifest.json'
+  './manifest.json',
+  './kaakitham-shape-masks.js',
+  './kaakitham-slide-effects.js',
+  './kaakitham-presenter.js',
+  './kaakitham-infographics.js',
+  './kaakitham-video-export.js',
+  './kaakitham-theme-engine.js',
+  './kaakitham-watermark-studio.js',
+  './kaakitham-text-to-slides.js',
+  './kaakitham-diagram-builder.js',
+  './kaakitham-platform-opt.js',
+  './kaakitham-studio-hub.js',
+  './kaakitham-platform-opt.css'
 ];
 
 const CDN_HOSTS = new Set([
