@@ -319,7 +319,7 @@
       .kk-btn-accent:hover { background: #c2410c; }
 
       .kk-inserted-mask {
-        position: absolute; z-index: 25; user-select: none;
+        position: absolute; z-index: 10005; user-select: none; pointer-events: auto;
         box-sizing: border-box; cursor: move;
         border: 2px solid transparent; border-radius: 6px;
         transition: border-color .12s ease;
@@ -337,7 +337,7 @@
       }
       .kk-inserted-mask .kk-mask-actions {
         position: absolute; top: -34px; left: 50%; transform: translateX(-50%);
-        display: none; align-items: center; gap: 3px; z-index: 40;
+        display: none; align-items: center; gap: 3px; z-index: 10010;
         background: rgba(15, 23, 42, 0.94); padding: 4px 6px; border-radius: 8px;
         box-shadow: 0 6px 18px rgba(0,0,0,0.28); white-space: nowrap;
       }
@@ -590,13 +590,26 @@
   let syncTimer = null;
   let overlayEl = null;
 
+  function getPptWorkspaceRoot() {
+    const root = document.getElementById('kkt-ppt-root');
+    if (!root || !isElementVisible(root)) return null;
+    return root;
+  }
+
   function findAllSlideContainers() {
+    const pptRoot = getPptWorkspaceRoot();
+    if (pptRoot) {
+      const inners = Array.from(pptRoot.querySelectorAll('.kkt-ppt-fit-box > .kkt-ppt-fit-inner'));
+      if (inners.length > 0) return inners;
+    }
+
     const found = [];
     const seen = new Set();
 
     function addCandidate(el) {
       if (!el || seen.has(el)) return;
       if (overlayEl && overlayEl.contains(el)) return;
+      if (!isElementVisible(el)) return;
       const r = el.getBoundingClientRect();
       if (r.width < 340 || r.height < 200 || r.width > 1800 || r.height > 1200) return;
       for (const existing of found) {
@@ -667,6 +680,27 @@
     const slides = findAllSlideContainers();
     if (slides.length === 0) return null;
     if (preferLast) return slides[slides.length - 1];
+
+    const pptRoot = getPptWorkspaceRoot();
+    if (pptRoot) {
+      // 1. Single-slide mode: pick the visible fit-box's inner canvas directly
+      const visibleInners = slides.filter(el => {
+        const box = el.closest('.kkt-ppt-fit-box');
+        return box && !box.classList.contains('kkt-ppt-slide-hidden');
+      });
+      if (visibleInners.length === 1) return visibleInners[0];
+
+      // 2. Read active index from PPT Workspace meta badge ("Slide X / Y") or active thumbnail
+      const meta = pptRoot.querySelector('.kkt-ppt-meta');
+      const m = meta && (meta.textContent || '').match(/Slide\s+(\d+)\s*\/\s*\d+/i);
+      if (m) {
+        const idx = parseInt(m[1], 10) - 1;
+        if (idx >= 0 && slides[idx]) return slides[idx];
+      }
+      const thumbs = Array.from(document.querySelectorAll('.kkt-ppt-thumb'));
+      const activeThumbIdx = thumbs.findIndex(t => t.classList.contains('kkt-ppt-thumb-active'));
+      if (activeThumbIdx >= 0 && slides[activeThumbIdx]) return slides[activeThumbIdx];
+    }
 
     const sideIdx = getSidebarSelectedSlideIndex();
     if (sideIdx >= 0 && slides[sideIdx]) return slides[sideIdx];
@@ -844,7 +878,7 @@
   }
 
   function syncAllSlideMasks() {
-    if (isPptxViewerActive() || slideItemsStore.size === 0) return;
+    if ((!getPptWorkspaceRoot() && isPptxViewerActive()) || slideItemsStore.size === 0) return;
     const slides = findAllSlideContainers();
     if (slides.length === 0) return;
     slideItemsStore.forEach((items, slideIndex) => {
@@ -905,27 +939,34 @@
   }
 
   function insertAsNewSlide(asFullSlide) {
+    const pptRoot = getPptWorkspaceRoot();
     const beforeCount = findAllSlideContainers().length;
-    const addBtn = Array.from(document.querySelectorAll('button, [role="button"]')).find(el => {
-      if (overlayEl && overlayEl.contains(el)) return false;
-      const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
-      return t === '+ Add' || t === 'Add' || /^New Slide$/i.test(t);
-    });
 
-    if (!addBtn) {
-      insertIntoActiveSlide(asFullSlide);
-      return;
+    if (pptRoot && global.KaakithamPptWorkspace && typeof global.KaakithamPptWorkspace.addBlankSlide === 'function') {
+      global.KaakithamPptWorkspace.addBlankSlide();
+    } else {
+      const addBtn = Array.from(document.querySelectorAll('button, [role="button"]')).find(el => {
+        if (overlayEl && overlayEl.contains(el)) return false;
+        const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        return t === '+ Slide' || t === '+ Add' || t === 'Add' || /^New Slide$/i.test(t);
+      });
+      if (!addBtn) {
+        insertIntoActiveSlide(asFullSlide);
+        return;
+      }
+      addBtn.click();
     }
 
-    addBtn.click();
     let tries = 0;
     const waitForNewSlide = () => {
       const slides = findAllSlideContainers();
       if (slides.length > beforeCount || tries >= 14) {
         syncAllSlideMasks();
-        const newest = slides[slides.length - 1] || findActiveSlideContainer(true);
-        lastSelectedSlideIndex = Math.max(0, slides.length - 1);
-        applyMaskToSlide(newest, asFullSlide);
+        const target = pptRoot
+          ? (findActiveSlideContainer(false) || slides[slides.length - 1])
+          : (slides[slides.length - 1] || findActiveSlideContainer(true));
+        lastSelectedSlideIndex = Math.max(0, slides.indexOf(target));
+        applyMaskToSlide(target, asFullSlide);
       } else {
         tries++;
         setTimeout(waitForNewSlide, 80);
@@ -1417,6 +1458,10 @@
 
   function fixPptxViewerLayout() {
     if (viewerBusy) return;
+    if (document.getElementById('kkt-ppt-root')) {
+      restoreViewerStyles();
+      return;
+    }
     viewerBusy = true;
     try {
       const vb = findPptxViewerBar();

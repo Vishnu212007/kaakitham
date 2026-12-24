@@ -1,4 +1,4 @@
-/* Kaakitham PPT Layout & Overlay Fix */
+/* Kaakitham PPT Layout & Overlay Fix (v3 — delegates PPT slide sizing to KaakithamPptWorkspace) */
 .kkt-txt-drag-hud {
   opacity: 0 !important;
   pointer-events: none !important;
@@ -14,55 +14,16 @@
   cursor: grab !important;
 }
 
-#kkt-ppt-root {
-  display: flex !important;
-  flex-direction: column !important;
-  max-height: 100vh !important;
-  overflow: hidden !important;
-  box-sizing: border-box !important;
-}
-#kkt-ppt-root > .kkt-ppt-bar {
-  flex: 0 0 auto !important;
-  position: relative !important;
-  z-index: 30 !important;
-}
-#kkt-ppt-root > .kkt-ppt-main {
-  flex: 1 1 auto !important;
-  min-height: 0 !important;
-  min-width: 0 !important;
-  overflow: hidden !important;
-  display: flex !important;
-}
-#kkt-ppt-root > .kkt-ppt-main > aside {
-  flex: 0 0 auto !important;
-  min-height: 0 !important;
-  overflow-y: auto !important;
-  padding-top: 8px !important;
-  padding-bottom: 56px !important;
-  scroll-padding-top: 8px !important;
-  box-sizing: border-box !important;
-}
-#kkt-ppt-root > .kkt-ppt-main > *:not(aside) {
-  flex: 1 1 auto !important;
-  min-height: 0 !important;
-  min-width: 0 !important;
-  overflow: auto !important;
-  box-sizing: border-box !important;
-}
-#kkt-ppt-root .kkt-ppt-stage {
-  box-sizing: border-box !important;
-  padding: 12px 14px 60px 14px !important;
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: center !important;
-}
-
 .ktfix-ai-fab {
+  position: fixed !important;
+  bottom: 8px !important;
+  right: 12px !important;
   padding: 6px 12px !important;
   font-size: 12px !important;
   line-height: 1.2 !important;
   height: auto !important;
   min-height: 0 !important;
+  z-index: 9998 !important;
   box-shadow: 0 4px 12px rgba(79, 70, 229, 0.35) !important;
 }
 
@@ -80,53 +41,11 @@
   height: auto !important;
 }
 
-#ktfix-bottom-dock {
-  position: fixed;
-  left: 10px;
-  right: 10px;
-  bottom: 6px;
-  z-index: 9998;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  pointer-events: none;
-  box-sizing: border-box;
-}
-#ktfix-bottom-dock.ktfix-dock-hidden,
-body.kaakitham-capturing #ktfix-bottom-dock {
-  display: none !important;
-}
-.ktfix-dock-group {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  min-width: 0;
-  pointer-events: none;
-}
-.ktfix-dock-center {
-  margin: 0 auto;
-}
-.ktfix-dock-right {
-  margin-left: auto;
-}
-#ktfix-bottom-dock .ktfix-docked-pill {
-  position: static !important;
-  left: auto !important;
-  right: auto !important;
-  top: auto !important;
-  bottom: auto !important;
-  margin: 0 !important;
-  pointer-events: auto !important;
-  flex-shrink: 0;
-}
-#ktfix-bottom-dock #ktai-fab.hidden {
-  display: none !important;
-}
-
 #ktfix-fit-btn {
+  position: fixed;
+  bottom: 8px;
+  right: 128px;
+  z-index: 9998;
   padding: 6px 10px;
   border-radius: 999px;
   border: 1px solid #cbd5e1;
@@ -141,20 +60,4 @@ body.kaakitham-capturing #ktfix-bottom-dock {
   background: #eff6ff;
   border-color: #2563eb;
   color: #1d4ed8;
-}
-@media (max-width: 720px) {
-  #ktfix-bottom-dock {
-    left: 6px;
-    right: 6px;
-    bottom: 4px;
-    gap: 4px;
-  }
-  .ktfix-dock-group {
-    gap: 4px;
-  }
-}
-@media print {
-  #ktfix-bottom-dock {
-    display: none !important;
-  }
 }
