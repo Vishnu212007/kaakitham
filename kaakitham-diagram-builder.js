@@ -159,7 +159,19 @@
       const a = state.nodes.find(n => n.id === e.from);
       const b = state.nodes.find(n => n.id === e.to);
       if (!a || !b) return '';
-      return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#475569" stroke-width="3" marker-end="url(#kkDgArrow)"/>`;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      // Shorten endpoint to target node border so the arrowhead is always clearly visible
+      const rx = (b.w / 2) + 8;
+      const ry = (b.h / 2) + 8;
+      const scaleX = dx !== 0 ? Math.abs(rx / dx) : Infinity;
+      const scaleY = dy !== 0 ? Math.abs(ry / dy) : Infinity;
+      const t = Math.min(scaleX, scaleY);
+      const trim = Math.min(dist - 12, t * dist);
+      const x2 = Math.round(b.x - (dx / dist) * Math.max(0, trim));
+      const y2 = Math.round(b.y - (dy / dist) * Math.max(0, trim));
+      return `<line x1="${a.x}" y1="${a.y}" x2="${x2}" y2="${y2}" stroke="#334155" stroke-width="3" marker-end="url(#kkDgArrow)"/>`;
     }).join('');
 
     const nodesMarkup = state.nodes.map(n => {
@@ -210,7 +222,13 @@
             state.connectFrom = id;
             toast('Now click the target node to connect.');
           } else if (state.connectFrom !== id) {
-            state.edges.push({ from: state.connectFrom, to: id });
+            const exists = state.edges.some(ed => ed.from === state.connectFrom && ed.to === id);
+            if (!exists) {
+              state.edges.push({ from: state.connectFrom, to: id });
+              const src = state.nodes.find(x => x.id === state.connectFrom);
+              const dst = state.nodes.find(x => x.id === id);
+              toast(`Connected "${src ? src.label : ''}" -> "${dst ? dst.label : ''}"`);
+            }
             state.connectFrom = null;
           }
           renderSvg();
@@ -314,10 +332,18 @@
       b.addEventListener('click', () => {
         const type = b.dataset.add;
         const id = state.nextId++;
+        let sx = 180 + (((id - 1) * 175) % 640);
+        let sy = (id % 2 === 0) ? 115 : 415;
+        for (let tries = 0; tries < 10; tries++) {
+          const clash = state.nodes.some(n => Math.abs(n.x - sx) < 120 && Math.abs(n.y - sy) < 68);
+          if (!clash) break;
+          sx = 140 + ((sx + 135) % 680);
+          sy = 95 + ((sy + 95) % 360);
+        }
         state.nodes.push({
           id, type,
-          x: 220 + ((id * 67) % 520),
-          y: 160 + ((id * 53) % 240),
+          x: Math.round(sx),
+          y: Math.round(sy),
           w: type === 'diamond' ? 140 : 150,
           h: type === 'diamond' ? 92 : 56,
           label: type === 'diamond' ? 'Check?' : type === 'pill' ? 'Milestone' : 'Step ' + id,
