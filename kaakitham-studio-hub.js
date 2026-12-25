@@ -27,6 +27,14 @@
 
   const TOOLS = [
     {
+      id: 'ai-copilot-hub',
+      group: 'Create',
+      icon: '\u{1F511}',
+      title: 'AI Model Setup & Commands',
+      desc: 'Connect Ollama, Groq, Gemini or OpenRouter keys & run natural commands',
+      action: () => window.KaakithamAiBridge && window.KaakithamAiBridge.openCopilot()
+    },
+    {
       id: 'pdf-bookmarks',
       group: 'PDF Pro',
       icon: '\u{1F516}',
