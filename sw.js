@@ -2,6 +2,7 @@ const STATIC_CACHE = 'kaakitham-static-v186';
 const RUNTIME_CACHE = 'kaakitham-runtime-v186';
 
 const CORE_ASSETS = [
+  './kaakitham-ppt-ribbon.js',
   './kaakitham-ppt-mask-studio.js',
   './kaakitham-pdf-security.js',
   './kaakitham-ux-fixes.js',

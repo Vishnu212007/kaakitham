@@ -218,6 +218,7 @@
       g.addEventListener('mousedown', e => {
         e.stopPropagation();
         if (state.connectMode) {
+          state.selectedId = id;
           if (!state.connectFrom) {
             state.connectFrom = id;
             toast('Now click the target node to connect.');
@@ -364,10 +365,12 @@
     });
 
     overlayEl.querySelector('#kkDgDel').addEventListener('click', () => {
-      if (!state.selectedId) return toast('Click a node first to select it.');
-      state.nodes = state.nodes.filter(n => n.id !== state.selectedId);
-      state.edges = state.edges.filter(e => e.from !== state.selectedId && e.to !== state.selectedId);
+      const delId = state.selectedId || state.connectFrom;
+      if (!delId) return toast('Click a node first to select it.');
+      state.nodes = state.nodes.filter(n => n.id !== delId);
+      state.edges = state.edges.filter(e => e.from !== delId && e.to !== delId);
       state.selectedId = null;
+      state.connectFrom = null;
       renderSvg();
     });
 
