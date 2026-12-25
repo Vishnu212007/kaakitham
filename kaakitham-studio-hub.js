@@ -1,13 +1,15 @@
 /*!
- * Kaakitham Unified Pro Studio Launcher & Offline Project Library
- *   1. Clean "✨ Pro Studio" Launcher Menu:
- *      - Keeps the top ribbon clean on desktop, tablet, and phone by grouping all
- *        8 Studio tools into one organized launcher (while keeping ▶ Cinema Present
- *        directly accessible). Includes a toggle to restore individual ribbon buttons.
- *   2. Offline "📁 My Projects" Library (IndexedDB):
- *      - Save, auto-save, resume, rename, duplicate, delete, and JSON-backup your
- *        presentations & documents 100% locally in the browser across Windows,
- *        Apple (macOS/iOS/iPadOS), and Android.
+ * Kaakitham Unified Pro Studio Launcher, PDF Pro Ribbon Bar & Offline Project Library
+ *   Phase 1 Upgrade:
+ *   1. Clean "Pro Studio" Launcher Menu with 4 groups:
+ *      - PDF Pro (Redact, Compare, Headers/Page #, Bates, Flatten, Offline OCR, Bookmarks, Forms)
+ *      - Create (AI Deck, AI Upgrade, AI Model Setup, 3D/Cinema Tricks, Effects, Infographics, Diagrams)
+ *      - Design & Clean (Themes, Watermark Remover & Sign)
+ *      - Present & Export (Cinema Present, Interactive HTML, HD Slideshow Video)
+ *   2. Direct 1-Click PDF Pro buttons docked inside the "PDF Studio" ribbon tab.
+ *   3. Responsive top-bar spacing so Export / Export PDF never clips on 1366px-1440px laptops,
+ *      plus smart right-sidebar filtering (hides PPT-only cards while in Word/PDF mode).
+ *   4. Offline "My Projects" Library (IndexedDB auto-save, resume, JSON backup).
  */
 (function (global) {
   'use strict';
@@ -16,7 +18,7 @@
   global.__kaakithamStudioHubLoaded = true;
 
   const DB_NAME = 'kaakitham_projects_v1';
-  const STORE   = 'projects';
+  const STORE = 'projects';
   const COMPACT_KEY = 'kaakitham_compact_ribbon_v1';
 
   let compactMode = localStorage.getItem(COMPACT_KEY) !== '0'; // default ON
@@ -26,105 +28,49 @@
   let dockTimer = null;
 
   const TOOLS = [
-    {
-      id: 'ai-copilot-hub',
-      group: 'Create',
-      icon: '\u{1F511}',
-      title: 'AI Model Setup & Commands',
-      desc: 'Connect Ollama, Groq, Gemini or OpenRouter keys & run natural commands',
-      action: () => window.KaakithamAiBridge && window.KaakithamAiBridge.openCopilot()
-    },
-    {
-      id: 'pdf-bookmarks',
-      group: 'PDF Pro',
-      icon: '\u{1F516}',
-      title: 'PDF Bookmarks & Outline',
-      desc: 'Browse PDF outline tree, auto-detect headings & jump to pages',
-      action: () => window.KaakithamPdfNav && window.KaakithamPdfNav.openBookmarks()
-    },
-    {
-      id: 'pdf-forms',
-      group: 'PDF Pro',
-      icon: '\u{1F4DD}',
-      title: 'Auto-Fill PDF Forms',
-      desc: 'Highlight & fill interactive PDF form fields with 1-click flatten',
-      action: () => window.KaakithamPdfNav && window.KaakithamPdfNav.openForms()
-    },
-    {
-      id: 'pdf-ocr',
-      group: 'PDF Pro',
-      icon: '\u{1F50D}',
-      title: 'Offline PDF & Image OCR',
-      desc: 'Extract English, Tamil & Hindi text, drag-area OCR, or build Searchable PDF',
-      action: () => window.KaakithamPdfOcr && window.KaakithamPdfOcr.openFull()
-    },
-    {
-      id: 'pdf-headers',
-      group: 'PDF Pro',
-      icon: '\u{1F522}',
-      title: 'Headers & Page Numbers',
-      desc: 'Add Page 1 of N, headers, footers & custom page ranges',
-      action: () => window.KaakithamPdfPolish && window.KaakithamPdfPolish.openHeaders()
-    },
-    {
-      id: 'pdf-bates',
-      group: 'PDF Pro',
-      icon: '\u{1F3F7}\uFE0F',
-      title: 'Bates Numbering',
-      desc: 'Stamp sequential legal Bates IDs (e.g. KAAK-0001) on pages',
-      action: () => window.KaakithamPdfPolish && window.KaakithamPdfPolish.openBates()
-    },
-    {
-      id: 'pdf-flatten',
-      group: 'PDF Pro',
-      icon: '\u{1F5DC}\uFE0F',
-      title: '1-Click Flatten PDF',
-      desc: 'Lock fillable forms, stamps & layers into a print-safe PDF',
-      action: () => window.KaakithamPdfPolish && window.KaakithamPdfPolish.openFlatten()
-    },
-    {
-      id: 'pdf-redact',
-      group: 'PDF Pro',
-      icon: '\u{1F512}',
-      title: 'Permanent PDF Redaction',
-      desc: 'Black out & burn sensitive text permanently into PDF pages',
-      action: () => window.KaakithamPdfRedactCompare && window.KaakithamPdfRedactCompare.openRedact()
-    },
-    {
-      id: 'pdf-compare',
-      group: 'PDF Pro',
-      icon: '\u{1F50D}',
-      title: 'Compare Two PDFs',
-      desc: 'Side-by-side visual pixel diff & line-by-line text diff',
-      action: () => window.KaakithamPdfRedactCompare && window.KaakithamPdfRedactCompare.openCompare()
-    },
-    { group: 'Create',          icon: '🤖', label: 'AI Prompt → Full Deck',   desc: 'Generate animated decks via Ollama, Groq/OpenRouter or Offline', run: () => global.KaakithamAIDeck?.openDeck() },
-    { group: 'Create',          icon: '✨',    label: 'AI Upgrade Boring Slide',    desc: 'Convert plain slide bullets into Ribbons, KPIs or Roadmaps',    run: () => global.KaakithamAIDeck?.openUpgrade() },
-    { group: 'Create',          icon: '✨', label: 'Slide Effects & Templates', desc: 'Honeycomb, Flashlight, Notebook, Airplane & Slidesgo', run: () => global.KaakithamSlideEffects?.open(1) },
-    { group: 'Create',          icon: '🧊', label: '3D Text-Through-Subject',   desc: 'Split-depth 3D subject popping through giant text',   run: () => global.Kaakitham3DTricks?.open3DDepth() },
-    { group: 'Create',          icon: '🎀', label: 'Animated Ribbon Cards',     desc: 'Numbered chevron ribbons with drop-down reveal cards', run: () => global.Kaakitham3DTricks?.openRibbonCards() },
-    { group: 'Create',          icon: '🎞️', label: 'Curved Photo Reel',         desc: 'Gliding panoramic multi-photo strip with curved frame', run: () => global.KaakithamCinemaTricks?.openReel() },
-    { group: 'Create',          icon: '🃏',       label: 'Morph Photo Stack',         desc: 'Interactive tilted Polaroid deck, strip & hero morph',  run: () => global.KaakithamCinemaTricks?.openMorph() },
-    { group: 'Create',          icon: '✨',          label: 'Motion-Mask Outro',         desc: 'Liquid-gold & video-filled THANKS over sky lanterns',   run: () => global.KaakithamCinemaTricks?.openOutro() },
-    { group: 'Create',          icon: '⚡', label: 'Text → Slides Generator',   desc: 'Turn bullet notes into a styled deck',                 run: () => global.KaakithamTextToSlides?.open() },
-    { group: 'Create',          icon: '📊', label: 'Animated Infographics',     desc: 'KPI cards, progress rings, bar charts & roadmaps',     run: () => global.KaakithamInfographics?.open(1) },
-    { group: 'Create',          icon: '🔀', label: 'Flowchart & Mind-Map',      desc: 'Drag-and-drop vector diagrams',                        run: () => global.KaakithamDiagramBuilder?.open() },
-    { group: 'Design & Clean', 'PDF Pro',  icon: '🎨', label: 'One-Click Deck Themes',     desc: '10 curated palettes, custom brand colors & fonts',     run: () => global.KaakithamThemeEngine?.open() },
-    { group: 'Design & Clean',  icon: '🧹', label: 'Watermark Remover & Sign',  desc: 'Erase watermarks, stamp pages & draw signatures',      run: () => global.KaakithamWatermarkStudio?.open('remove') },
-    { group: 'Present & Export',icon: '▶',  label: 'Cinema Fullscreen Present', desc: '6 live transitions, laser pointer & overview grid',    run: () => global.KaakithamPresenter?.open() },
-    { group: 'Present & Export',icon: '⬇',  label: 'Export Interactive HTML',   desc: 'Save standalone offline playable animated deck',       run: () => global.KaakithamPresenter?.exportHtml() },
-    { group: 'Present & Export',icon: '🎬', label: 'Record HD Slideshow Video', desc: 'Capture 30fps .webm video with optional voiceover',    run: () => global.KaakithamVideoExport?.open() }
+    // PDF PRO
+    { group: 'PDF Pro', icon: '\u{1F512}', label: 'Permanent PDF Redaction', desc: 'Black out & burn sensitive text permanently into PDF pages', run: () => global.KaakithamPdfRedactCompare?.openRedact() },
+    { group: 'PDF Pro', icon: '\u{1F50D}', label: 'Compare Two PDFs', desc: 'Side-by-side visual pixel diff & line-by-line text diff', run: () => global.KaakithamPdfRedactCompare?.openCompare() },
+    { group: 'PDF Pro', icon: '\u{1F522}', label: 'Headers & Page Numbers', desc: 'Add Page 1 of N, headers, footers & custom page ranges', run: () => global.KaakithamPdfPolish?.openHeaders() },
+    { group: 'PDF Pro', icon: '\u{1F3F7}\uFE0F', label: 'Bates Numbering', desc: 'Stamp sequential legal Bates IDs (e.g. KAAK-0001) on pages', run: () => global.KaakithamPdfPolish?.openBates() },
+    { group: 'PDF Pro', icon: '\u{1F5DC}\uFE0F', label: '1-Click Flatten PDF', desc: 'Lock fillable forms, stamps & layers into a print-safe PDF', run: () => global.KaakithamPdfPolish?.openFlatten() },
+    { group: 'PDF Pro', icon: '\u{1F524}', label: 'Offline PDF & Image OCR', desc: 'Extract English, Tamil & Hindi text, area OCR, or Searchable PDF', run: () => global.KaakithamPdfOcr?.openFull() },
+    { group: 'PDF Pro', icon: '\u{1F516}', label: 'PDF Bookmarks & Outline', desc: 'Browse PDF outline tree, auto-detect headings & jump to pages', run: () => global.KaakithamPdfNav?.openBookmarks() },
+    { group: 'PDF Pro', icon: '\u{1F4DD}', label: 'Auto-Fill PDF Forms', desc: 'Highlight & fill interactive PDF form fields with 1-click flatten', run: () => global.KaakithamPdfNav?.openForms() },
+
+    // CREATE
+    { group: 'Create', icon: '\u{1F916}', label: 'AI Prompt \u2192 Full Deck', desc: 'Generate an animated PPT deck via Ollama, Groq, OpenRouter or Offline', run: () => global.KaakithamAiDeck?.open('prompt') },
+    { group: 'Create', icon: '\u2728', label: 'AI Upgrade Boring Slide', desc: 'Transform plain text on your active slide into a modern visual layout', run: () => global.KaakithamAiDeck?.open('upgrade') },
+    { group: 'Create', icon: '\u{1F511}', label: 'AI Model Setup & Commands', desc: 'Connect Ollama, Groq, Gemini or OpenRouter keys & run commands', run: () => global.KaakithamAiBridge?.openCopilot() },
+    { group: 'Create', icon: '\u{1F3A8}', label: 'Slide Effects & Templates', desc: 'Honeycomb, Flashlight, Notebook, Airplane & Slidesgo', run: () => global.KaakithamSlideEffects?.open(1) },
+    { group: 'Create', icon: '\u{1F9CA}', label: '3D Text-Through-Subject', desc: 'Split-depth 3D subject popping through giant text', run: () => global.Kaakitham3DTricks?.open('3dtext') },
+    { group: 'Create', icon: '\u{1F380}', label: 'Animated Ribbon Cards', desc: 'Numbered chevron ribbons with drop-down reveal cards', run: () => global.Kaakitham3DTricks?.open('ribbons') },
+    { group: 'Create', icon: '\u{1F39E}\uFE0F', label: 'Curved Photo Reel', desc: 'Panoramic curved photo strip with smooth motion', run: () => global.KaakithamCinemaTricks?.open('reel') },
+    { group: 'Create', icon: '\u{1F4F8}', label: 'Morph Photo Stack', desc: 'Interactive Polaroid stack, strip & hero focus morph', run: () => global.KaakithamCinemaTricks?.open('polaroid') },
+    { group: 'Create', icon: '\u{1F3EE}', label: 'Motion-Mask Outro', desc: 'Liquid-motion masked THANKS outro over glowing lanterns', run: () => global.KaakithamCinemaTricks?.open('outro') },
+    { group: 'Create', icon: '\u26A1', label: 'Text \u2192 Slides Generator', desc: 'Turn bullet notes into a styled deck', run: () => global.KaakithamTextToSlides?.open() },
+    { group: 'Create', icon: '\u{1F4CA}', label: 'Animated Infographics', desc: 'KPI cards, progress rings, bar charts & roadmaps', run: () => global.KaakithamInfographics?.open(1) },
+    { group: 'Create', icon: '\u{1F500}', label: 'Flowchart & Mind-Map', desc: 'Drag-and-drop vector diagrams', run: () => global.KaakithamDiagramBuilder?.open() },
+
+    // DESIGN & CLEAN
+    { group: 'Design & Clean', icon: '\u{1F308}', label: 'One-Click Deck Themes', desc: '10 curated palettes, custom brand colors & fonts', run: () => global.KaakithamThemeEngine?.open() },
+    { group: 'Design & Clean', icon: '\u{1F9F9}', label: 'Watermark Remover & Sign', desc: 'Erase watermarks, stamp pages & draw signatures', run: () => global.KaakithamWatermarkStudio?.open('remove') },
+
+    // PRESENT & EXPORT
+    { group: 'Present & Export', icon: '\u25B6', label: 'Cinema Fullscreen Present', desc: '6 live transitions, laser pointer & overview grid', run: () => global.KaakithamPresenter?.open() },
+    { group: 'Present & Export', icon: '\u2B07', label: 'Export Interactive HTML', desc: 'Save standalone offline playable animated deck', run: () => global.KaakithamPresenter?.exportHtml() },
+    { group: 'Present & Export', icon: '\u{1F3AC}', label: 'Record HD Slideshow Video', desc: 'Capture 30fps .webm video with optional voiceover', run: () => global.KaakithamVideoExport?.open() }
   ];
 
   // =========================================================================
-  // 1. STYLES
+  // 1. STYLES (COMPACT RIBBON + RESPONSIVE EXPORT FIX + PDF PRO STRIP)
   // =========================================================================
   function injectStyles() {
     if (document.getElementById('kk-hub-styles')) return;
     const style = document.createElement('style');
     style.id = 'kk-hub-styles';
     style.textContent = `
-      /* Compact Ribbon Mode: tuck extra plugin buttons cleanly into Pro Studio menu */
+      /* Compact Ribbon Mode: tuck extra plugin pills cleanly into Pro Studio menu */
       html.kk-compact-ribbon [data-kk-fx-trigger="1"],
       html.kk-compact-ribbon [data-kk-info-trigger="1"],
       html.kk-compact-ribbon [data-kk-vid-trigger="1"],
@@ -133,6 +79,16 @@
       html.kk-compact-ribbon [data-kk-dg-trigger="1"],
       html.kk-compact-ribbon [data-kk-wm-trigger="1"] {
         display: none !important;
+      }
+
+      /* Responsive Top Bar: prevent Export button clipping on 1366px-1540px laptops */
+      @media (max-width: 1540px) {
+        .kk-hub-btn.proj { display: none !important; }
+        .kk-hub-btn { padding: 4px 10px !important; font-size: 11.5px !important; margin-left: 4px !important; }
+        header button, .top-bar button, .studio-topbar button {
+          padding-left: 8px !important;
+          padding-right: 8px !important;
+        }
       }
 
       .kk-hub-btn {
@@ -145,22 +101,35 @@
         transition: transform .15s, box-shadow .15s; white-space: nowrap;
       }
       .kk-hub-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(79,70,229,0.45); }
-      /* Responsive header fit so Export never clips */
-      @media (max-width: 1540px) {
-        [data-kk-proj-trigger="1"] { display: none !important; }
-        .kk-hub-btn { padding: 4px 9px !important; margin-left: 3px !important; font-size: 11.5px !important; }
-        header, .top-nav, .topbar, .app-header { gap: 4px !important; padding-left: 8px !important; padding-right: 8px !important; overflow-x: auto !important; scrollbar-width: none; }
-        header button, .top-nav button, .topbar button { padding-left: 7px !important; padding-right: 7px !important; font-size: 12px !important; white-space: nowrap !important; }
-      }
       .kk-hub-btn.proj {
         background: linear-gradient(135deg, #0f172a, #334155);
         border-color: #334155;
       }
 
+      /* Direct 1-click PDF Pro Strip inside PDF Studio Ribbon */
+      .kk-pdfpro-strip {
+        display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+        padding: 6px 12px; margin-top: 4px;
+        background: linear-gradient(90deg, #eff6ff, #f5f3ff);
+        border-top: 1px solid #dbeafe; border-bottom: 1px solid #e2e8f0;
+        font-family: "Segoe UI", system-ui, sans-serif;
+      }
+      .kk-pdfpro-strip-lbl {
+        font-size: 10.5px; font-weight: 800; color: #3730a3;
+        text-transform: uppercase; letter-spacing: 0.06em; margin-right: 4px;
+      }
+      .kk-pdfpro-pill {
+        border: 1px solid #c7d2fe; background: #ffffff; color: #1e293b;
+        border-radius: 7px; padding: 4px 9px; font-size: 11.5px; font-weight: 700;
+        cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+        transition: background 0.12s, border-color 0.12s;
+      }
+      .kk-pdfpro-pill:hover { background: #4f46e5; border-color: #4f46e5; color: #ffffff; }
+
       /* Floating Pro Studio Popover Menu */
       #kk-hub-menu {
         position: fixed; top: 56px; right: 16px; z-index: 999995;
-        width: min(370px, calc(100vw - 24px));
+        width: min(390px, calc(100vw - 24px));
         max-height: calc(var(--kk-vh, 100vh) - 80px);
         background: #ffffff; border-radius: 14px; overflow: hidden;
         box-shadow: 0 22px 60px rgba(15,23,42,0.34);
@@ -264,7 +233,7 @@
   }
 
   function esc(s) {
-    return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
   // =========================================================================
@@ -319,16 +288,8 @@
     if (!nativePages.length) return null;
     const isSlide = nativePages.some(p => p.classList.contains('ppt-slide'));
     const themeCss = document.getElementById('kk-theme-live-css')?.textContent || '';
-    const pages = nativePages.map(p => ({
-      html: p.outerHTML,
-      classes: p.className
-    }));
-    return {
-      kind: isSlide ? 'PPT' : 'DOC',
-      count: pages.length,
-      pages,
-      themeCss
-    };
+    const pages = nativePages.map(p => ({ html: p.outerHTML, classes: p.className }));
+    return { kind: isSlide ? 'PPT' : 'DOC', count: pages.length, pages, themeCss };
   }
 
   function restoreSnapshotToWorkspace(proj) {
@@ -336,10 +297,8 @@
       return toast('Project has no saved pages.');
     }
     const wrapper = document.getElementById('pagesWrapper');
-    if (!wrapper) {
-      if (typeof global.createNewDocument === 'function') {
-        global.createNewDocument(proj.kind === 'PPT' ? 'ppt' : 'word');
-      }
+    if (!wrapper && typeof global.createNewDocument === 'function') {
+      global.createNewDocument(proj.kind === 'PPT' ? 'ppt' : 'word');
     }
     setTimeout(() => {
       const wrap = document.getElementById('pagesWrapper');
@@ -396,10 +355,11 @@
     menuEl = document.createElement('div');
     menuEl.id = 'kk-hub-menu';
 
-    const groups = ['Create', 'Design & Clean', 'Present & Export'];
+    const groups = ['PDF Pro', 'Create', 'Design & Clean', 'Present & Export'];
     const itemsHtml = groups.map(g => {
       const list = TOOLS.filter(t => t.group === g);
-      return `<div class="kk-hub-group">${g}</div>` + list.map((t, idx) => {
+      if (!list.length) return '';
+      return `<div class="kk-hub-group">${g}</div>` + list.map(t => {
         const globalIdx = TOOLS.indexOf(t);
         return `
           <button type="button" class="kk-hub-item" data-tool-idx="${globalIdx}">
@@ -414,8 +374,8 @@
 
     menuEl.innerHTML = `
       <div class="kk-hub-menu-head">
-        <strong style="font-size:13.5px;color:#0f172a;">✨ Kaakitham Pro Studio</strong>
-        <button type="button" id="kkHubCloseMenu" style="border:none;background:none;font-size:18px;cursor:pointer;color:#64748b;">×</button>
+        <strong style="font-size:13.5px;color:#0f172a;">\u2728 Kaakitham Pro Studio</strong>
+        <button type="button" id="kkHubCloseMenu" style="border:none;background:none;font-size:18px;cursor:pointer;color:#64748b;">\u00D7</button>
       </div>
       <div class="kk-hub-menu-list">${itemsHtml}</div>
       <div class="kk-hub-menu-foot">
@@ -423,7 +383,7 @@
           <input type="checkbox" id="kkHubCompactChk" ${compactMode ? 'checked' : ''}>
           Keep ribbon compact
         </label>
-        <button type="button" id="kkHubOpenProj" style="border:none;background:none;color:#4f46e5;font-weight:700;cursor:pointer;font-size:11.5px;">📁 My Projects →</button>
+        <button type="button" id="kkHubOpenProj" style="border:none;background:none;color:#4f46e5;font-weight:700;cursor:pointer;font-size:11.5px;">\u{1F4C1} My Projects \u2192</button>
       </div>
     `;
     document.body.appendChild(menuEl);
@@ -464,15 +424,15 @@
       <div class="kk-proj-drawer">
         <div class="kk-proj-head">
           <div>
-            <strong style="font-size:15px;color:#0f172a;">📁 Offline Project Library</strong>
+            <strong style="font-size:15px;color:#0f172a;">\u{1F4C1} Offline Project Library</strong>
             <div style="font-size:11px;color:#64748b;">Saved locally in your browser (IndexedDB)</div>
           </div>
-          <button type="button" id="kkProjClose" style="width:30px;height:30px;border-radius:8px;border:1px solid #e2e8f0;background:#fff;font-size:18px;cursor:pointer;">×</button>
+          <button type="button" id="kkProjClose" style="width:30px;height:30px;border-radius:8px;border:1px solid #e2e8f0;background:#fff;font-size:18px;cursor:pointer;">\u00D7</button>
         </div>
         <div class="kk-proj-actions">
-          <button type="button" class="kk-proj-btn primary" id="kkProjSave">💾 Save Current</button>
-          <button type="button" class="kk-proj-btn" id="kkProjSaveAs">＋ Save As New</button>
-          <button type="button" class="kk-proj-btn" id="kkProjImportBtn">📂 Import JSON</button>
+          <button type="button" class="kk-proj-btn primary" id="kkProjSave">\u{1F4BE} Save Current</button>
+          <button type="button" class="kk-proj-btn" id="kkProjSaveAs">\uFF0B Save As New</button>
+          <button type="button" class="kk-proj-btn" id="kkProjImportBtn">\u{1F4C2} Import JSON</button>
           <input type="file" id="kkProjImportFile" accept=".json" hidden>
         </div>
         <div class="kk-proj-list" id="kkProjList"></div>
@@ -496,7 +456,7 @@
         await dbPut(data);
         toast(`Imported "${data.name}"!`);
         renderProjectsList();
-      } catch (err) {
+      } catch (_) {
         toast('Could not import JSON backup.');
       }
       e.target.value = '';
@@ -509,7 +469,7 @@
     const listEl = drawerEl.querySelector('#kkProjList');
     const all = await dbGetAll();
     if (!all.length) {
-      listEl.innerHTML = `<div style="text-align:center;color:#64748b;padding:36px 14px;font-size:13px;">No saved projects yet.<br>Open a PPT or Word doc and click <strong>💾 Save Current</strong>.</div>`;
+      listEl.innerHTML = `<div style="text-align:center;color:#64748b;padding:36px 14px;font-size:13px;">No saved projects yet.<br>Open a PPT or Word doc and click <strong>\u{1F4BE} Save Current</strong>.</div>`;
       return;
     }
     listEl.innerHTML = all.map(p => `
@@ -517,12 +477,12 @@
         <div class="kk-proj-card-top">
           <div>
             <div class="kk-proj-name">${esc(p.name)}</div>
-            <div class="kk-proj-meta">${p.kind} · ${p.count} ${p.kind === 'PPT' ? 'slide(s)' : 'page(s)'} · ${new Date(p.updatedAt).toLocaleString()}</div>
+            <div class="kk-proj-meta">${p.kind} \u00B7 ${p.count} ${p.kind === 'PPT' ? 'slide(s)' : 'page(s)'} \u00B7 ${new Date(p.updatedAt).toLocaleString()}</div>
           </div>
         </div>
         <div class="kk-proj-card-btns">
           <button type="button" class="kk-proj-btn primary" data-act="open">Open</button>
-          <button type="button" class="kk-proj-btn" data-act="backup">⬇ JSON</button>
+          <button type="button" class="kk-proj-btn" data-act="backup">\u2B07 JSON</button>
           <button type="button" class="kk-proj-btn danger" data-act="del">Delete</button>
         </div>
       </div>
@@ -558,7 +518,64 @@
   }
 
   // =========================================================================
-  // 4. AUTO-DOCK & AUTO-SAVE LOOP
+  // 4. DIRECT 1-CLICK PDF PRO BAR INSIDE "PDF STUDIO" RIBBON + SIDEBAR CLEANUP
+  // =========================================================================
+  function dockPdfProRibbonBar() {
+    try {
+      // Find the PDF Studio ribbon panel by looking for a button labeled "Encrypt PDF" or "Organize Pages"
+      const btns = Array.from(document.querySelectorAll('button'));
+      const anchor = btns.find(b => /Encrypt PDF|Organize Pages|Bates Number/i.test(b.textContent || ''));
+      if (!anchor) return;
+      const panel = anchor.closest('[id*="pdf" i], .ribbon-panel, .ribbon-content, .ribbon-row')?.parentElement || anchor.parentElement?.parentElement;
+      if (!panel || panel.querySelector('.kk-pdfpro-strip')) return;
+
+      const strip = document.createElement('div');
+      strip.className = 'kk-pdfpro-strip';
+      strip.innerHTML = `<span class="kk-pdfpro-strip-lbl">\u{1F6E1}\uFE0F PDF Pro:</span>`;
+      const items = [
+        { label: '\u{1F512} Redact', run: () => global.KaakithamPdfRedactCompare?.openRedact() },
+        { label: '\u{1F50D} Compare PDFs', run: () => global.KaakithamPdfRedactCompare?.openCompare() },
+        { label: '\u{1F522} Headers / Page #', run: () => global.KaakithamPdfPolish?.openHeaders() },
+        { label: '\u{1F3F7}\uFE0F Bates #', run: () => global.KaakithamPdfPolish?.openBates() },
+        { label: '\u{1F5DC}\uFE0F Flatten PDF', run: () => global.KaakithamPdfPolish?.openFlatten() },
+        { label: '\u{1F524} Offline OCR', run: () => global.KaakithamPdfOcr?.openFull() },
+        { label: '\u{1F516} Bookmarks', run: () => global.KaakithamPdfNav?.openBookmarks() },
+        { label: '\u{1F4DD} Fill Forms', run: () => global.KaakithamPdfNav?.openForms() }
+      ];
+      items.forEach(it => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'kk-pdfpro-pill';
+        b.textContent = it.label;
+        b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); it.run(); });
+        strip.appendChild(b);
+      });
+      panel.appendChild(strip);
+    } catch (_) {}
+  }
+
+  function syncRightSidebarForMode() {
+    try {
+      const isPpt = !!(document.querySelector('#pagesWrapper .doc-page.ppt-slide') ||
+        document.querySelector('#kkt-ppt-root:not([style*="display: none"])'));
+      const pptCardKeywords = [
+        'Open 96 Shapes & Masks',
+        'Slide Effects & Templates',
+        'Record Animated Video',
+        'Open Theme Engine'
+      ];
+      document.querySelectorAll('button').forEach(btn => {
+        const t = (btn.textContent || '').trim();
+        if (!pptCardKeywords.some(k => t.includes(k))) return;
+        const card = btn.parentElement;
+        if (!card || card.children.length > 4) return;
+        card.style.display = isPpt ? '' : 'none';
+      });
+    } catch (_) {}
+  }
+
+  // =========================================================================
+  // 5. AUTO-DOCK & AUTO-SAVE LOOP
   // =========================================================================
   function dockUI() {
     try {
@@ -568,7 +585,7 @@
         projBtn.type = 'button';
         projBtn.className = 'kk-hub-btn proj';
         projBtn.setAttribute('data-kk-proj-trigger', '1');
-        projBtn.textContent = '📁 Projects';
+        projBtn.textContent = '\u{1F4C1} Projects';
         projBtn.title = 'Offline Project Library (Auto-Save & Resume)';
         projBtn.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); closeMenu(); openProjects(); });
 
@@ -576,13 +593,15 @@
         hubBtn.type = 'button';
         hubBtn.className = 'kk-hub-btn';
         hubBtn.setAttribute('data-kk-hub-trigger', '1');
-        hubBtn.textContent = '✨ Pro Studio ▾';
-        hubBtn.title = 'Open all Kaakitham Studio tools (Effects, Infographics, Themes, Diagrams, Watermark, Video)';
+        hubBtn.textContent = '\u2728 Pro Studio \u25BE';
+        hubBtn.title = 'Open all Kaakitham PDF Pro, PPT, AI & Export tools';
         hubBtn.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); toggleMenu(); });
 
         navCompress.insertAdjacentElement('afterend', projBtn);
         projBtn.insertAdjacentElement('afterend', hubBtn);
       }
+      dockPdfProRibbonBar();
+      syncRightSidebarForMode();
     } catch (_) {}
   }
 
@@ -614,9 +633,9 @@
       await dbPut(existing);
     }, 45000);
 
-    const obs = new MutationObserver(() => { clearTimeout(dockTimer); dockTimer = setTimeout(dockUI, 260); });
+    const obs = new MutationObserver(() => { clearTimeout(dockTimer); dockTimer = setTimeout(dockUI, 240); });
     obs.observe(document.body, { childList: true, subtree: true });
-    console.info('[KaakithamStudioHub] Loaded Pro Studio Launcher & Offline Project Library.');
+    console.info('[KaakithamStudioHub] Loaded Pro Studio Launcher, PDF Pro Strip & Offline Project Library.');
   }
 
   global.KaakithamStudioHub = {
