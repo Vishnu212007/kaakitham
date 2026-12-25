@@ -73,6 +73,13 @@
         transition: transform .15s, box-shadow .15s; white-space: nowrap;
       }
       .kk-hub-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(79,70,229,0.45); }
+      /* Responsive header fit so Export never clips */
+      @media (max-width: 1540px) {
+        [data-kk-proj-trigger="1"] { display: none !important; }
+        .kk-hub-btn { padding: 4px 9px !important; margin-left: 3px !important; font-size: 11.5px !important; }
+        header, .top-nav, .topbar, .app-header { gap: 4px !important; padding-left: 8px !important; padding-right: 8px !important; overflow-x: auto !important; scrollbar-width: none; }
+        header button, .top-nav button, .topbar button { padding-left: 7px !important; padding-right: 7px !important; font-size: 12px !important; white-space: nowrap !important; }
+      }
       .kk-hub-btn.proj {
         background: linear-gradient(135deg, #0f172a, #334155);
         border-color: #334155;
