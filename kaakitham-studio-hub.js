@@ -109,7 +109,7 @@
     { group: 'Create',          icon: '⚡', label: 'Text → Slides Generator',   desc: 'Turn bullet notes into a styled deck',                 run: () => global.KaakithamTextToSlides?.open() },
     { group: 'Create',          icon: '📊', label: 'Animated Infographics',     desc: 'KPI cards, progress rings, bar charts & roadmaps',     run: () => global.KaakithamInfographics?.open(1) },
     { group: 'Create',          icon: '🔀', label: 'Flowchart & Mind-Map',      desc: 'Drag-and-drop vector diagrams',                        run: () => global.KaakithamDiagramBuilder?.open() },
-    { group: 'Design & Clean',  icon: '🎨', label: 'One-Click Deck Themes',     desc: '10 curated palettes, custom brand colors & fonts',     run: () => global.KaakithamThemeEngine?.open() },
+    { group: 'Design & Clean', 'PDF Pro',  icon: '🎨', label: 'One-Click Deck Themes',     desc: '10 curated palettes, custom brand colors & fonts',     run: () => global.KaakithamThemeEngine?.open() },
     { group: 'Design & Clean',  icon: '🧹', label: 'Watermark Remover & Sign',  desc: 'Erase watermarks, stamp pages & draw signatures',      run: () => global.KaakithamWatermarkStudio?.open('remove') },
     { group: 'Present & Export',icon: '▶',  label: 'Cinema Fullscreen Present', desc: '6 live transitions, laser pointer & overview grid',    run: () => global.KaakithamPresenter?.open() },
     { group: 'Present & Export',icon: '⬇',  label: 'Export Interactive HTML',   desc: 'Save standalone offline playable animated deck',       run: () => global.KaakithamPresenter?.exportHtml() },
