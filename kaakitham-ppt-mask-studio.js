@@ -1,16 +1,13 @@
 /*!
- * Kaakitham PPT Mask & Merge Shapes Studio (MS PowerPoint-Style Docked Right Sidebar)
- * Inspired by MS PowerPoint's Shape Format -> Merge Shapes (Subtract/Union/Combine/Fragment/Intersect)
- * + Video-Through-Text Knockout + Playback Tab (Start Automatically, Loop until Stopped, Send to Back).
- *
- * Features:
- *   1. Docked MS PPT-style Right Sidebar Pane with 3 tabs:
- *      - Video Text (Subtract cutout text over live animated Fire/Ocean/Aurora/Gold/Plasma canvas video or uploaded .mp4/.webm/.gif/image)
- *      - Merge Shapes (all 5 MS PPT boolean ops: Subtract, Union, Combine, Fragment, Intersect -> draggable/resizable SVG on slide)
- *      - Playback & Layering (Start: Automatically / When Clicked On / In Click Sequence, Loop until Stopped, Speed, Mute, Send to Back / Bring to Front)
- *   2. Top Bar toggle button + Right Sidebar button (auto-adapts to PPT mode, never clips Export).
- *   3. Dual-engine PPT support: native #pagesWrapper .doc-page.ppt-slide & uploaded #kkt-ppt-root.
- *   4. 100% offline-capable (procedural 60fps HTML5 canvas shaders + local File/Blob video & image support).
+ * Kaakitham PPT Mask & Merge Shapes Studio v2 (MS PowerPoint-Style Docked Right Sidebar)
+ * Fixes & Upgrades:
+ *   1. Strict Right-Sidebar Docking: verifies right-side coordinates (rect.left > 55% viewport)
+ *      so the card NEVER injects into the left ribbon.
+ *   2. Ultra-compact Top Bar Toggle Button ("🔥 Mask") so Export & Present never clip.
+ *   3. MS PowerPoint Right-Click Context Menu on slide shapes/tables/masks:
+ *      Send to Back, Bring to Front, Merge Shapes, Video-Text Mask, Duplicate, Delete.
+ *   4. Live-sync edits directly onto the active slide + clean drag/resize without text highlight.
+ *   5. Hooks ribbon "Forward" / "Backward" buttons so z-index layering actually works on shapes.
  */
 (function (global) {
   'use strict';
@@ -19,13 +16,14 @@
   global.__kaakithamPptMaskStudioLoaded = true;
 
   let paneEl = null;
+  let ctxMenuEl = null;
+  let lastSelectedEl = null;
   let activeTab = 'videotext';
   let previewRaf = null;
   let slideAnimations = new WeakMap();
   let maskUidCounter = 1;
   let dockTimer = null;
 
-  // Shared live state for Video-Through-Text
   const state = {
     text: 'FIRE',
     subtitle: '',
@@ -35,7 +33,7 @@
     fontFamily: 'Impact, "Arial Black", system-ui, sans-serif',
     fontSize: 150,
     letterSpacing: 8,
-    vPos: 'center',           // 'top' | 'center' | 'bottom'
+    vPos: 'center',
     mediaType: 'preset',      // 'preset' | 'video' | 'image'
     preset: 'fire',           // 'fire' | 'ocean' | 'aurora' | 'gold' | 'plasma'
     customUrl: '',
@@ -48,11 +46,10 @@
     zLayer: 'front'           // 'back' | 'front'
   };
 
-  // Shared state for MS PPT Merge Shapes
   const mergeState = {
     op: 'subtract',           // 'subtract' | 'union' | 'combine' | 'fragment' | 'intersect'
-    shapeA: 'rect',           // 'rect' | 'roundrect' | 'circle' | 'hex' | 'star'
-    shapeB: 'text',           // 'text' | 'circle' | 'rect' | 'triangle' | 'star'
+    shapeA: 'rect',
+    shapeB: 'text',
     textB: 'FIRE',
     colorA: '#0f172a',
     colorB: '#f97316',
@@ -62,39 +59,41 @@
   };
 
   // =========================================================================
-  // 1. STYLES (MS POWERPOINT-INSPIRED DOCKED RIGHT SIDEBAR & SLIDE LAYERS)
+  // 1. STYLES
   // =========================================================================
   function injectStyles() {
     if (document.getElementById('kk-pptmask-styles')) return;
     const style = document.createElement('style');
     style.id = 'kk-pptmask-styles';
     style.textContent = `
-      /* Top Bar Toggle Button */
+      /* Ultra-compact Top Bar Toggle Button (never clips Export) */
       .kk-pptmask-topbtn {
-        display: inline-flex; align-items: center; gap: 5px;
-        padding: 5px 11px; margin-left: 6px; border-radius: 8px;
+        display: inline-flex; align-items: center; gap: 4px;
+        padding: 4px 9px; margin-left: 4px; border-radius: 7px;
         border: 1px solid #ea580c;
         background: linear-gradient(135deg, #ea580c, #dc2626);
-        color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;
-        box-shadow: 0 2px 8px rgba(234,88,12,0.32);
+        color: #fff; font-size: 11.5px; font-weight: 700; cursor: pointer;
+        box-shadow: 0 2px 6px rgba(234,88,12,0.28);
         transition: transform .15s, box-shadow .15s; white-space: nowrap;
+        flex-shrink: 0;
       }
-      .kk-pptmask-topbtn:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(234,88,12,0.45); }
-      .kk-pptmask-topbtn.active { box-shadow: 0 0 0 2px #fed7aa, 0 4px 14px rgba(234,88,12,0.5); }
+      .kk-pptmask-topbtn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(234,88,12,0.42); }
+      .kk-pptmask-topbtn.active { box-shadow: 0 0 0 2px #fed7aa, 0 4px 12px rgba(234,88,12,0.48); }
       @media (max-width: 1540px) {
-        .kk-pptmask-topbtn { padding: 4px 8px !important; font-size: 11px !important; margin-left: 4px !important; }
+        .kk-pptmask-topbtn { padding: 3px 7px !important; font-size: 11px !important; margin-left: 3px !important; }
       }
 
-      /* Right Sidebar Card Button */
+      /* Right Sidebar Card Button (Strictly docked inside Right Sidebar) */
       .kk-pptmask-sidecard {
-        margin: 8px 0; padding: 10px; border-radius: 10px;
+        margin: 0 0 10px 0; padding: 10px; border-radius: 10px;
         background: linear-gradient(135deg, #fff7ed, #fef2f2);
         border: 1px solid #fdba74;
         font-family: "Segoe UI", system-ui, sans-serif;
+        width: 100%; box-sizing: border-box;
       }
       .kk-pptmask-sidecard-title {
         font-size: 10.5px; font-weight: 800; color: #9a3412;
-        text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px;
+        text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px;
         display: flex; align-items: center; gap: 5px;
       }
       .kk-pptmask-sidebtn {
@@ -106,6 +105,31 @@
         transition: filter .15s, transform .12s;
       }
       .kk-pptmask-sidebtn:hover { filter: brightness(1.06); transform: translateY(-1px); }
+
+      /* Prevent accidental text highlight while resizing shapes */
+      body.kk-no-select, body.kk-no-select * {
+        user-select: none !important;
+        -webkit-user-select: none !important;
+      }
+
+      /* MS PowerPoint-style Right-Click Context Menu */
+      #kk-ppt-ctxmenu {
+        position: fixed; z-index: 999998; min-width: 220px;
+        background: #ffffff; border: 1px solid #cbd5e1; border-radius: 10px;
+        box-shadow: 0 14px 38px rgba(15,23,42,0.24);
+        padding: 5px; display: none; flex-direction: column; gap: 2px;
+        font-family: "Segoe UI", system-ui, sans-serif;
+      }
+      #kk-ppt-ctxmenu.open { display: flex; }
+      .kk-ctx-item {
+        display: flex; align-items: center; gap: 9px; width: 100%;
+        border: none; background: transparent; color: #1e293b;
+        padding: 7px 10px; border-radius: 7px; font-size: 12.5px; font-weight: 600;
+        cursor: pointer; text-align: left;
+      }
+      .kk-ctx-item:hover { background: #fff7ed; color: #c2410c; }
+      .kk-ctx-item.danger:hover { background: #fef2f2; color: #dc2626; }
+      .kk-ctx-sep { height: 1px; background: #e2e8f0; margin: 3px 6px; }
 
       /* Docked MS PowerPoint-Style Right Sidebar Pane */
       #kk-ppt-mask-pane {
@@ -177,7 +201,6 @@
       .kk-pm-row { display: flex; gap: 6px; align-items: center; }
       .kk-pm-row > * { flex: 1; }
 
-      /* Preview Box */
       .kk-pm-preview {
         position: relative; width: 100%; aspect-ratio: 16 / 9;
         border-radius: 9px; overflow: hidden; background: #09090b;
@@ -190,7 +213,6 @@
         position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
       }
 
-      /* Swatches & Pills */
       .kk-pm-swatches { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
       .kk-pm-swatch {
         width: 24px; height: 24px; border-radius: 6px; border: 2px solid #cbd5e1;
@@ -211,7 +233,6 @@
         box-shadow: 0 0 0 1px #ea580c;
       }
 
-      /* MS PPT Merge Shapes 5-Op Menu */
       .kk-pm-ops { display: flex; flex-direction: column; gap: 5px; }
       .kk-pm-op {
         display: flex; align-items: center; gap: 10px; padding: 8px 10px;
@@ -258,7 +279,7 @@
         position: absolute; inset: 0; z-index: 62; overflow: hidden;
         pointer-events: auto; user-select: none;
       }
-      .kk-vtm-layer.is-back { z-index: 5; }
+      .kk-vtm-layer.is-back { z-index: 1; }
       .kk-vtm-layer.is-card {
         inset: 10% 8%; border-radius: 18px;
         box-shadow: 0 20px 50px rgba(0,0,0,0.45);
@@ -280,13 +301,12 @@
         pointer-events: none;
       }
       .kk-vtm-bar {
-        position: absolute; top: 8px; right: 8px; z-index: 5;
-        display: flex; gap: 4px; opacity: 0; transition: opacity .15s;
+        position: absolute; top: 8px; right: 8px; z-index: 10;
+        display: flex; gap: 4px; opacity: 0.9; transition: opacity .15s;
       }
-      .kk-vtm-layer:hover .kk-vtm-bar { opacity: 1; }
       .kk-vtm-bar button {
-        border: 1px solid rgba(255,255,255,0.22); border-radius: 6px;
-        background: rgba(15,23,42,0.82); color: #fff; font-size: 11px; font-weight: 700;
+        border: 1px solid rgba(255,255,255,0.28); border-radius: 6px;
+        background: rgba(15,23,42,0.85); color: #fff; font-size: 11px; font-weight: 700;
         padding: 4px 8px; cursor: pointer; backdrop-filter: blur(6px);
       }
       .kk-vtm-bar button:hover { background: #ea580c; border-color: #ea580c; }
@@ -299,9 +319,7 @@
         border: 1.5px dashed transparent; border-radius: 6px;
         transition: border-color .12s;
       }
-      .kk-mshape-el:hover, .kk-mshape-el.selected {
-        border-color: #ea580c;
-      }
+      .kk-mshape-el:hover, .kk-mshape-el.selected { border-color: #ea580c; }
       .kk-mshape-el svg { width: 100%; height: 100%; display: block; pointer-events: none; }
       .kk-mshape-handle {
         position: absolute; right: -6px; bottom: -6px; width: 14px; height: 14px;
@@ -323,7 +341,6 @@
       }
       .kk-mshape-tools button.del { background: #dc2626; }
 
-      /* Toast */
       #kk-pm-toast {
         position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(20px);
         z-index: 999999; background: #0f172a; color: #fff; padding: 9px 16px;
@@ -350,10 +367,9 @@
   }
 
   // =========================================================================
-  // 2. DUAL-ENGINE ACTIVE SLIDE RESOLVER
+  // 2. DUAL-ENGINE ACTIVE SLIDE RESOLVER & LAYERING HELPERS
   // =========================================================================
   function getActiveSlideHost() {
-    // 1. Uploaded PPTX Viewer Engine
     const pptRoot = document.getElementById('kkt-ppt-root');
     if (pptRoot && pptRoot.offsetParent !== null) {
       const inner = pptRoot.querySelector('.kkt-ppt-fit-box > .kkt-ppt-fit-inner') ||
@@ -361,7 +377,6 @@
                     pptRoot.querySelector('.kkt-ppt-fit-inner');
       if (inner) return inner;
     }
-    // 2. Native Kaakitham PPT Slide Editor
     const slides = Array.from(document.querySelectorAll('#pagesWrapper .doc-page.ppt-slide'));
     if (slides.length) {
       const active = slides.find(s => s.classList.contains('active'));
@@ -369,10 +384,8 @@
       const idx = typeof global.activePageIndex === 'number' ? global.activePageIndex : 0;
       return slides[Math.max(0, Math.min(idx, slides.length - 1))] || slides[0];
     }
-    // 3. Fallback to any active doc-page (so user can even test in Word/general page)
-    const anyPage = document.querySelector('#pagesWrapper .doc-page.active') ||
-                    document.querySelector('#pagesWrapper .doc-page');
-    return anyPage || null;
+    return document.querySelector('#pagesWrapper .doc-page.active') ||
+           document.querySelector('#pagesWrapper .doc-page') || null;
   }
 
   function ensurePptSlideOrHint() {
@@ -391,8 +404,124 @@
     return host;
   }
 
+  function sendElementToBack(el) {
+    if (!el) return;
+    if (el.classList.contains('kk-vtm-layer')) {
+      el.classList.add('is-back');
+      state.zLayer = 'back';
+    } else {
+      if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+      el.style.zIndex = '1';
+      // Ensure sibling tables/text boxes stay above it
+      const parent = el.parentElement;
+      if (parent) {
+        Array.from(parent.children).forEach(ch => {
+          if (ch !== el && !ch.classList.contains('kk-vtm-layer')) {
+            const curZ = parseInt(getComputedStyle(ch).zIndex, 10);
+            if (!curZ || curZ <= 1) {
+              if (getComputedStyle(ch).position === 'static') ch.style.position = 'relative';
+              ch.style.zIndex = '5';
+            }
+          }
+        });
+      }
+    }
+    toast('Sent element to back.');
+  }
+
+  function bringElementToFront(el) {
+    if (!el) return;
+    if (el.classList.contains('kk-vtm-layer')) {
+      el.classList.remove('is-back');
+      state.zLayer = 'front';
+    } else {
+      if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+      let maxZ = 10;
+      const parent = el.parentElement;
+      if (parent) {
+        Array.from(parent.children).forEach(ch => {
+          const z = parseInt(getComputedStyle(ch).zIndex, 10);
+          if (!isNaN(z) && z < 9000) maxZ = Math.max(maxZ, z);
+        });
+      }
+      el.style.zIndex = String(maxZ + 2);
+    }
+    toast('Brought element to front.');
+  }
+
   // =========================================================================
-  // 3. OFFLINE 60FPS PROCEDURAL CANVAS VIDEO SHADERS (FIRE, OCEAN, AURORA...)
+  // 3. MS POWERPOINT RIGHT-CLICK CONTEXT MENU & RIBBON ARRANGE HOOK
+  // =========================================================================
+  function findSlideObjectTarget(target) {
+    if (!target) return null;
+    const slide = target.closest('.doc-page.ppt-slide, .kkt-ppt-fit-inner');
+    if (!slide) return null;
+    const direct = target.closest('.kk-vtm-layer, .kk-mshape-el, .floating-shape, .ppt-shape, .shape-box, .draggable-box, table, [style*="position: absolute"]');
+    if (direct && slide.contains(direct) && direct !== slide) return direct;
+    return null;
+  }
+
+  function closeContextMenu() {
+    if (ctxMenuEl) ctxMenuEl.classList.remove('open');
+  }
+
+  function openContextMenu(x, y, targetEl) {
+    if (!ctxMenuEl) {
+      ctxMenuEl = document.createElement('div');
+      ctxMenuEl.id = 'kk-ppt-ctxmenu';
+      document.body.appendChild(ctxMenuEl);
+    }
+    lastSelectedEl = targetEl;
+    ctxMenuEl.innerHTML = `
+      <button type="button" class="kk-ctx-item" data-act="back">\u2B07 Send to Back</button>
+      <button type="button" class="kk-ctx-item" data-act="front">\u2B06 Bring to Front</button>
+      <div class="kk-ctx-sep"></div>
+      <button type="button" class="kk-ctx-item" data-act="vtext">\u{1F525} Video-Through-Text Mask...</button>
+      <button type="button" class="kk-ctx-item" data-act="merge">\u25D0 Merge Shapes (Subtract / Union)...</button>
+      <button type="button" class="kk-ctx-item" data-act="playback">\u25B6 Video Playback Settings...</button>
+      <div class="kk-ctx-sep"></div>
+      <button type="button" class="kk-ctx-item" data-act="dup">\u{1F4CB} Duplicate</button>
+      <button type="button" class="kk-ctx-item danger" data-act="del">\u{1F5D1} Delete Element</button>
+    `;
+
+    ctxMenuEl.querySelectorAll('.kk-ctx-item').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const act = btn.dataset.act;
+        closeContextMenu();
+        if (act === 'back') sendElementToBack(targetEl);
+        else if (act === 'front') bringElementToFront(targetEl);
+        else if (act === 'vtext') openPane('videotext');
+        else if (act === 'merge') openPane('merge');
+        else if (act === 'playback') openPane('playback');
+        else if (act === 'dup' && targetEl && targetEl.parentElement) {
+          const clone = targetEl.cloneNode(true);
+          if (clone.style.left) clone.style.left = (parseFloat(clone.style.left) + 24) + 'px';
+          if (clone.style.top) clone.style.top = (parseFloat(clone.style.top) + 24) + 'px';
+          targetEl.parentElement.appendChild(clone);
+          toast('Duplicated element.');
+        } else if (act === 'del' && targetEl) {
+          if (targetEl.classList.contains('kk-vtm-layer')) {
+            removeSlideMask(targetEl.parentElement);
+          } else {
+            targetEl.remove();
+          }
+          toast('Deleted element.');
+        }
+      });
+    });
+
+    const menuW = 230;
+    const menuH = 270;
+    const px = Math.min(x, window.innerWidth - menuW - 10);
+    const py = Math.min(y, window.innerHeight - menuH - 10);
+    ctxMenuEl.style.left = Math.max(8, px) + 'px';
+    ctxMenuEl.style.top = Math.max(8, py) + 'px';
+    ctxMenuEl.classList.add('open');
+  }
+
+  // =========================================================================
+  // 4. OFFLINE 60FPS PROCEDURAL CANVAS VIDEO SHADERS
   // =========================================================================
   function startProceduralCanvas(canvas, preset, opts) {
     if (!canvas) return () => {};
@@ -401,7 +530,6 @@
     let rafId = null;
     let t = Math.random() * 100;
 
-    // Fire particles pool
     const particles = [];
     for (let i = 0; i < 95; i++) {
       particles.push({
@@ -425,7 +553,6 @@
       if (isPlaying) t += 0.025 * speed;
 
       if (preset === 'fire') {
-        // Deep roaring flame background
         const bg = ctx.createLinearGradient(0, h, 0, 0);
         bg.addColorStop(0, '#450a0a');
         bg.addColorStop(0.45, '#9a1c1c');
@@ -529,7 +656,6 @@
         }
         ctx.globalCompositeOperation = 'source-over';
       } else {
-        // Cyber Plasma
         ctx.fillStyle = '#0f0720';
         ctx.fillRect(0, 0, w, h);
         ctx.globalCompositeOperation = 'lighter';
@@ -560,7 +686,7 @@
   }
 
   // =========================================================================
-  // 4. SVG KNOCKOUT MASK GENERATOR (EXACT POWERPOINT MERGE SHAPES -> SUBTRACT)
+  // 5. SVG KNOCKOUT MASK & LIVE SLIDE UPDATE
   // =========================================================================
   function escXml(s) {
     return String(s || '')
@@ -618,9 +744,6 @@
     `;
   }
 
-  // =========================================================================
-  // 5. MOUNT / UPDATE VIDEO-THROUGH-TEXT LAYER ON ACTIVE SLIDE
-  // =========================================================================
   function removeSlideMask(host) {
     if (!host) return;
     const existing = host.querySelector('.kk-vtm-layer');
@@ -632,7 +755,21 @@
     }
   }
 
-  function applyVideoTextToSlide() {
+  function liveUpdateMountedMaskIfPresent() {
+    const host = getActiveSlideHost();
+    const layer = host?.querySelector('.kk-vtm-layer');
+    if (!layer) return;
+    const svgWrap = layer.querySelector('[data-kk-vtm-svgwrap]');
+    if (svgWrap) {
+      svgWrap.innerHTML = buildKnockoutMaskSvg(state, maskUidCounter++);
+    }
+    layer.classList.remove('is-card', 'is-strip', 'is-circle');
+    if (state.coverStyle === 'card') layer.classList.add('is-card');
+    else if (state.coverStyle === 'strip') layer.classList.add('is-strip');
+    else if (state.coverStyle === 'circle') layer.classList.add('is-circle');
+  }
+
+  function applyVideoTextToSlide(silent) {
     const host = ensurePptSlideOrHint();
     if (!host) return;
 
@@ -650,8 +787,6 @@
     layer._kkPlaying = state.startMode === 'auto' ? state.playing : false;
     layer._kkSpeed = state.speed;
 
-    // 1. Background Media Layer (Video / Image / 60fps Canvas Shader)
-    let mediaEl = null;
     if (state.mediaType === 'video' && state.customUrl) {
       const vid = document.createElement('video');
       vid.className = 'kk-vtm-media';
@@ -664,21 +799,18 @@
         vid.autoplay = true;
         vid.play().catch(() => {});
       }
-      mediaEl = vid;
       layer.appendChild(vid);
     } else if (state.mediaType === 'image' && state.customUrl) {
       const img = document.createElement('img');
       img.className = 'kk-vtm-media';
       img.src = state.customUrl;
       img.alt = 'Masked Media';
-      mediaEl = img;
       layer.appendChild(img);
     } else {
       const cv = document.createElement('canvas');
       cv.className = 'kk-vtm-media';
       cv.width = 640;
       cv.height = 360;
-      mediaEl = cv;
       layer.appendChild(cv);
       const stopFn = startProceduralCanvas(cv, state.preset, {
         getPlaying: () => layer._kkPlaying,
@@ -687,22 +819,17 @@
       slideAnimations.set(layer, stopFn);
     }
 
-    // 2. Subtracted Text Knockout Mask SVG
-    const uid = maskUidCounter++;
     const svgWrap = document.createElement('div');
+    svgWrap.setAttribute('data-kk-vtm-svgwrap', '1');
     svgWrap.style.cssText = 'position:absolute;inset:0;pointer-events:none;';
-    svgWrap.innerHTML = buildKnockoutMaskSvg(state, uid);
+    svgWrap.innerHTML = buildKnockoutMaskSvg(state, maskUidCounter++);
     layer.appendChild(svgWrap);
 
-    // Click-to-play support for "When Clicked On" / "In Click Sequence"
     layer.addEventListener('click', (e) => {
       if (e.target.closest('.kk-vtm-bar')) return;
-      if (state.startMode !== 'auto') {
-        toggleLayerPlayback(layer);
-      }
+      if (state.startMode !== 'auto') toggleLayerPlayback(layer);
     });
 
-    // 3. Hover Quick-Action Bar (Play/Pause, Back/Front, Edit, Remove)
     const bar = document.createElement('div');
     bar.className = 'kk-vtm-bar';
 
@@ -746,7 +873,7 @@
     layer.appendChild(bar);
 
     host.appendChild(layer);
-    toast(`Applied "${state.text || 'FIRE'}" Video-Text knockout to active slide!`);
+    if (!silent) toast(`Applied "${state.text || 'FIRE'}" Video-Text knockout to active slide!`);
   }
 
   function toggleLayerPlayback(layer, btnEl) {
@@ -757,27 +884,17 @@
       if (layer._kkPlaying) vid.play().catch(() => {});
       else vid.pause();
     }
-    if (btnEl) {
-      btnEl.textContent = layer._kkPlaying ? '\u23F8 Pause' : '\u25B6 Play';
-    }
+    if (btnEl) btnEl.textContent = layer._kkPlaying ? '\u23F8 Pause' : '\u25B6 Play';
   }
 
   // =========================================================================
-  // 6. MS POWERPOINT MERGE SHAPES (SUBTRACT, UNION, COMBINE, FRAGMENT, INTERSECT)
+  // 6. MS POWERPOINT MERGE SHAPES (5 BOOLEAN OPS)
   // =========================================================================
   function shapePathMarkup(kind, cx, cy, rx, ry, fill) {
-    if (kind === 'rect') {
-      return `<rect x="${cx - rx}" y="${cy - ry}" width="${rx * 2}" height="${ry * 2}" fill="${fill}" />`;
-    }
-    if (kind === 'roundrect') {
-      return `<rect x="${cx - rx}" y="${cy - ry}" width="${rx * 2}" height="${ry * 2}" rx="28" fill="${fill}" />`;
-    }
-    if (kind === 'circle') {
-      return `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="${fill}" />`;
-    }
-    if (kind === 'triangle') {
-      return `<polygon points="${cx},${cy - ry} ${cx + rx},${cy + ry} ${cx - rx},${cy + ry}" fill="${fill}" />`;
-    }
+    if (kind === 'rect') return `<rect x="${cx - rx}" y="${cy - ry}" width="${rx * 2}" height="${ry * 2}" fill="${fill}" />`;
+    if (kind === 'roundrect') return `<rect x="${cx - rx}" y="${cy - ry}" width="${rx * 2}" height="${ry * 2}" rx="28" fill="${fill}" />`;
+    if (kind === 'circle') return `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="${fill}" />`;
+    if (kind === 'triangle') return `<polygon points="${cx},${cy - ry} ${cx + rx},${cy + ry} ${cx - rx},${cy + ry}" fill="${fill}" />`;
     if (kind === 'hex') {
       const pts = [];
       for (let i = 0; i < 6; i++) {
@@ -800,10 +917,7 @@
   }
 
   function buildMergedShapeSvg(cfg, uid) {
-    const W = 400;
-    const H = 250;
-    const cxA = 200;
-    const cyA = 125;
+    const W = 400, H = 250, cxA = 200, cyA = 125;
     const cxB = 200 + Number(cfg.offsetX || 0);
     const cyB = 125 + Number(cfg.offsetY || 0);
     const s = Number(cfg.scaleB || 1);
@@ -818,72 +932,44 @@
       return shapePathMarkup(cfg.shapeB, cxB, cyB, 92 * s, 72 * s, fill);
     };
 
-    const idSub = `kk-ms-sub-${uid}`;
-    const idInt = `kk-ms-int-${uid}`;
-    const idXorA = `kk-ms-xa-${uid}`;
-    const idXorB = `kk-ms-xb-${uid}`;
+    const idSub = `kk-ms-sub-${uid}`, idInt = `kk-ms-int-${uid}`;
+    const idXorA = `kk-ms-xa-${uid}`, idXorB = `kk-ms-xb-${uid}`;
 
     if (cfg.op === 'subtract') {
-      return `
-        <svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <mask id="${idSub}">
-              <rect width="${W}" height="${H}" fill="#ffffff" />
-              ${shapeB('#000000')}
-            </mask>
-          </defs>
-          <g mask="url(#${idSub})">${shapeA(cfg.colorA)}</g>
-        </svg>`;
+      return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
+        <defs><mask id="${idSub}"><rect width="${W}" height="${H}" fill="#ffffff" />${shapeB('#000000')}</mask></defs>
+        <g mask="url(#${idSub})">${shapeA(cfg.colorA)}</g>
+      </svg>`;
     }
     if (cfg.op === 'union') {
-      return `
-        <svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
-          ${shapeA(cfg.colorA)}
-          ${shapeB(cfg.colorA)}
-        </svg>`;
+      return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${shapeA(cfg.colorA)}${shapeB(cfg.colorA)}</svg>`;
     }
     if (cfg.op === 'intersect') {
-      return `
-        <svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <mask id="${idInt}">
-              <rect width="${W}" height="${H}" fill="#000000" />
-              ${shapeB('#ffffff')}
-            </mask>
-          </defs>
-          <g mask="url(#${idInt})">${shapeA(cfg.colorA)}</g>
-        </svg>`;
+      return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
+        <defs><mask id="${idInt}"><rect width="${W}" height="${H}" fill="#000000" />${shapeB('#ffffff')}</mask></defs>
+        <g mask="url(#${idInt})">${shapeA(cfg.colorA)}</g>
+      </svg>`;
     }
     if (cfg.op === 'combine') {
-      // XOR: A minus B + B minus A
-      return `
-        <svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <mask id="${idXorA}">
-              <rect width="${W}" height="${H}" fill="#ffffff" />
-              ${shapeB('#000000')}
-            </mask>
-            <mask id="${idXorB}">
-              <rect width="${W}" height="${H}" fill="#ffffff" />
-              ${shapeA('#000000')}
-            </mask>
-          </defs>
-          <g mask="url(#${idXorA})">${shapeA(cfg.colorA)}</g>
-          <g mask="url(#${idXorB})">${shapeB(cfg.colorA)}</g>
-        </svg>`;
-    }
-    // Fragment: show A-B, B-A, and A∩B as visually distinct outlined fragments
-    return `
-      <svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
+      return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <mask id="${idXorA}"><rect width="${W}" height="${H}" fill="#ffffff" />${shapeB('#000000')}</mask>
           <mask id="${idXorB}"><rect width="${W}" height="${H}" fill="#ffffff" />${shapeA('#000000')}</mask>
-          <mask id="${idInt}"><rect width="${W}" height="${H}" fill="#000000" />${shapeB('#ffffff')}</mask>
         </defs>
-        <g mask="url(#${idXorA})" stroke="#ffffff" stroke-width="2">${shapeA(cfg.colorA)}</g>
-        <g mask="url(#${idXorB})" stroke="#ffffff" stroke-width="2">${shapeB(cfg.colorB)}</g>
-        <g mask="url(#${idInt})" stroke="#ffffff" stroke-width="2">${shapeA('#f59e0b')}</g>
+        <g mask="url(#${idXorA})">${shapeA(cfg.colorA)}</g>
+        <g mask="url(#${idXorB})">${shapeB(cfg.colorA)}</g>
       </svg>`;
+    }
+    return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <mask id="${idXorA}"><rect width="${W}" height="${H}" fill="#ffffff" />${shapeB('#000000')}</mask>
+        <mask id="${idXorB}"><rect width="${W}" height="${H}" fill="#ffffff" />${shapeA('#000000')}</mask>
+        <mask id="${idInt}"><rect width="${W}" height="${H}" fill="#000000" />${shapeB('#ffffff')}</mask>
+      </defs>
+      <g mask="url(#${idXorA})" stroke="#ffffff" stroke-width="2">${shapeA(cfg.colorA)}</g>
+      <g mask="url(#${idXorB})" stroke="#ffffff" stroke-width="2">${shapeB(cfg.colorB)}</g>
+      <g mask="url(#${idInt})" stroke="#ffffff" stroke-width="2">${shapeA('#f59e0b')}</g>
+    </svg>`;
   }
 
   function insertMergedShapeOnSlide() {
@@ -904,15 +990,14 @@
     btnBack.addEventListener('click', (e) => {
       e.stopPropagation();
       const curZ = parseInt(getComputedStyle(el).zIndex, 10) || 65;
-      el.style.zIndex = curZ > 10 ? '5' : '65';
-      btnBack.textContent = el.style.zIndex === '5' ? '\u2B06 Front' : '\u2B07 Back';
+      if (curZ > 2) { sendElementToBack(el); btnBack.textContent = '\u2B06 Front'; }
+      else { bringElementToFront(el); btnBack.textContent = '\u2B07 Back'; }
     });
 
     const btnDel = document.createElement('button');
     btnDel.type = 'button';
     btnDel.className = 'del';
     btnDel.textContent = '\u2715';
-    btnDel.title = 'Delete merged shape';
     btnDel.addEventListener('click', (e) => { e.stopPropagation(); el.remove(); });
 
     tools.append(btnBack, btnDel);
@@ -922,17 +1007,16 @@
     handle.className = 'kk-mshape-handle';
     el.appendChild(handle);
 
-    // True pointer drag
     el.addEventListener('pointerdown', (e) => {
       if (e.target === handle || e.target.closest('.kk-mshape-tools')) return;
       e.preventDefault();
       e.stopPropagation();
+      lastSelectedEl = el;
       host.querySelectorAll('.kk-mshape-el').forEach(n => n.classList.remove('selected'));
       el.classList.add('selected');
-      const startX = e.clientX;
-      const startY = e.clientY;
-      const startLeft = el.offsetLeft;
-      const startTop = el.offsetTop;
+      document.body.classList.add('kk-no-select');
+      const startX = e.clientX, startY = e.clientY;
+      const startLeft = el.offsetLeft, startTop = el.offsetTop;
       el.setPointerCapture(e.pointerId);
 
       const onMove = (ev) => {
@@ -940,6 +1024,7 @@
         el.style.top = (startTop + ev.clientY - startY) + 'px';
       };
       const onUp = () => {
+        document.body.classList.remove('kk-no-select');
         el.removeEventListener('pointermove', onMove);
         el.removeEventListener('pointerup', onUp);
       };
@@ -947,14 +1032,12 @@
       el.addEventListener('pointerup', onUp);
     });
 
-    // Corner resize
     handle.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const startX = e.clientX;
-      const startY = e.clientY;
-      const startW = el.offsetWidth;
-      const startH = el.offsetHeight;
+      document.body.classList.add('kk-no-select');
+      const startX = e.clientX, startY = e.clientY;
+      const startW = el.offsetWidth, startH = el.offsetHeight;
       handle.setPointerCapture(e.pointerId);
 
       const onMove = (ev) => {
@@ -962,6 +1045,7 @@
         el.style.height = Math.max(60, startH + ev.clientY - startY) + 'px';
       };
       const onUp = () => {
+        document.body.classList.remove('kk-no-select');
         handle.removeEventListener('pointermove', onMove);
         handle.removeEventListener('pointerup', onUp);
       };
@@ -970,11 +1054,12 @@
     });
 
     host.appendChild(el);
+    lastSelectedEl = el;
     toast(`Inserted "${mergeState.op.toUpperCase()}" merged shape onto slide!`);
   }
 
   // =========================================================================
-  // 7. BUILD THE DOCKED MS POWERPOINT-STYLE RIGHT SIDEBAR UI
+  // 7. SIDEBAR UI RENDERING
   // =========================================================================
   function stopPreviewAnim() {
     if (typeof previewRaf === 'function') {
@@ -988,19 +1073,12 @@
     stopPreviewAnim();
     const body = paneEl.querySelector('.kk-pm-body');
     if (!body) return;
-
-    // Update active tab buttons
     paneEl.querySelectorAll('.kk-pm-tab').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.tab === activeTab);
     });
-
-    if (activeTab === 'videotext') {
-      renderVideoTextTab(body);
-    } else if (activeTab === 'merge') {
-      renderMergeShapesTab(body);
-    } else {
-      renderPlaybackTab(body);
-    }
+    if (activeTab === 'videotext') renderVideoTextTab(body);
+    else if (activeTab === 'merge') renderMergeShapesTab(body);
+    else renderPlaybackTab(body);
   }
 
   function renderVideoTextTab(body) {
@@ -1061,11 +1139,9 @@
       <button type="button" class="kk-pm-danger" id="kk-pm-remove">\u2715 Remove Mask from Active Slide</button>
     `;
 
-    // Sync select values
     body.querySelector('#kk-pm-font').value = state.fontFamily;
     body.querySelector('#kk-pm-style').value = state.coverStyle;
 
-    // Live preview renderer
     const prevHost = body.querySelector('#kk-pm-live-prev');
     function updatePreview() {
       stopPreviewAnim();
@@ -1092,6 +1168,7 @@
       maskWrap.style.cssText = 'position:absolute;inset:0;pointer-events:none;';
       maskWrap.innerHTML = buildKnockoutMaskSvg(state, 'prev-' + (maskUidCounter++));
       prevHost.appendChild(maskWrap);
+      liveUpdateMountedMaskIfPresent();
     }
 
     updatePreview();
@@ -1099,7 +1176,7 @@
     body.querySelector('#kk-pm-text').addEventListener('input', (e) => { state.text = e.target.value; updatePreview(); });
     body.querySelector('#kk-pm-sub').addEventListener('input', (e) => { state.subtitle = e.target.value; updatePreview(); });
     body.querySelector('#kk-pm-font').addEventListener('change', (e) => { state.fontFamily = e.target.value; updatePreview(); });
-    body.querySelector('#kk-pm-style').addEventListener('change', (e) => { state.coverStyle = e.target.value; });
+    body.querySelector('#kk-pm-style').addEventListener('change', (e) => { state.coverStyle = e.target.value; liveUpdateMountedMaskIfPresent(); });
     body.querySelector('#kk-pm-fs').addEventListener('input', (e) => {
       state.fontSize = Number(e.target.value);
       body.querySelector('#kk-pm-fs-val').textContent = state.fontSize + 'px';
@@ -1130,6 +1207,7 @@
         state.preset = btn.dataset.preset;
         body.querySelectorAll('.kk-pm-preset').forEach(b => b.classList.toggle('active', b === btn));
         updatePreview();
+        if (getActiveSlideHost()?.querySelector('.kk-vtm-layer')) applyVideoTextToSlide(true);
       });
     });
 
@@ -1144,6 +1222,7 @@
       state.customName = file.name;
       state.mediaType = file.type.startsWith('video/') ? 'video' : 'image';
       renderVideoTextTab(body);
+      if (getActiveSlideHost()?.querySelector('.kk-vtm-layer')) applyVideoTextToSlide(true);
     }
     dz.addEventListener('click', () => fileInp.click());
     fileInp.addEventListener('change', (e) => handleFile(e.target.files?.[0]));
@@ -1151,7 +1230,7 @@
     dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
     dz.addEventListener('drop', (e) => { e.preventDefault(); dz.classList.remove('drag'); handleFile(e.dataTransfer?.files?.[0]); });
 
-    body.querySelector('#kk-pm-apply').addEventListener('click', applyVideoTextToSlide);
+    body.querySelector('#kk-pm-apply').addEventListener('click', () => applyVideoTextToSlide(false));
     body.querySelector('#kk-pm-remove').addEventListener('click', () => {
       const host = getActiveSlideHost();
       if (host) { removeSlideMask(host); toast('Removed mask from active slide.'); }
@@ -1310,28 +1389,20 @@
     body.querySelector('#kk-pb-play').addEventListener('click', () => {
       state.playing = true;
       const layer = getActiveSlideHost()?.querySelector('.kk-vtm-layer');
-      if (layer) {
-        layer._kkPlaying = true;
-        layer.querySelector('video')?.play().catch(() => {});
-      }
+      if (layer) { layer._kkPlaying = true; layer.querySelector('video')?.play().catch(() => {}); }
     });
     body.querySelector('#kk-pb-pause').addEventListener('click', () => {
       state.playing = false;
       const layer = getActiveSlideHost()?.querySelector('.kk-vtm-layer');
-      if (layer) {
-        layer._kkPlaying = false;
-        layer.querySelector('video')?.pause();
-      }
+      if (layer) { layer._kkPlaying = false; layer.querySelector('video')?.pause(); }
     });
     body.querySelector('#kk-pb-back').addEventListener('click', () => {
-      state.zLayer = 'back';
-      syncLiveLayer();
-      toast('Sent mask layer to back.');
+      const target = lastSelectedEl || getActiveSlideHost()?.querySelector('.kk-vtm-layer');
+      if (target) sendElementToBack(target);
     });
     body.querySelector('#kk-pb-front').addEventListener('click', () => {
-      state.zLayer = 'front';
-      syncLiveLayer();
-      toast('Brought mask layer to front.');
+      const target = lastSelectedEl || getActiveSlideHost()?.querySelector('.kk-vtm-layer');
+      if (target) bringElementToFront(target);
     });
     body.querySelector('#kk-pb-clear').addEventListener('click', () => {
       const host = getActiveSlideHost();
@@ -1362,10 +1433,7 @@
 
     paneEl.querySelector('.kk-pm-close').addEventListener('click', closePane);
     paneEl.querySelectorAll('.kk-pm-tab').forEach(btn => {
-      btn.addEventListener('click', () => {
-        activeTab = btn.dataset.tab;
-        renderPaneBody();
-      });
+      btn.addEventListener('click', () => { activeTab = btn.dataset.tab; renderPaneBody(); });
     });
 
     document.body.appendChild(paneEl);
@@ -1387,15 +1455,12 @@
   }
 
   function togglePane(tab) {
-    if (paneEl && paneEl.classList.contains('open') && (!tab || tab === activeTab)) {
-      closePane();
-    } else {
-      openPane(tab || activeTab);
-    }
+    if (paneEl && paneEl.classList.contains('open') && (!tab || tab === activeTab)) closePane();
+    else openPane(tab || activeTab);
   }
 
   // =========================================================================
-  // 8. AUTO-DOCK BUTTONS ON TOP BAR & RIGHT SIDEBAR
+  // 8. STRICT RIGHT-SIDEBAR & COMPACT TOP-BAR DOCKING
   // =========================================================================
   function isPptModeActive() {
     return !!(
@@ -1408,7 +1473,7 @@
     try {
       const isPpt = isPptModeActive();
 
-      // A. Top Bar Toggle Button (docked beside Pro Studio / #navBtnCompress)
+      // A. Compact Top Bar Toggle Button (beside Pro Studio / #navBtnCompress)
       const anchor = document.querySelector('[data-kk-hub-trigger]') || document.getElementById('navBtnCompress');
       if (anchor && anchor.parentElement) {
         let topBtn = anchor.parentElement.querySelector('[data-kk-pptmask-trigger="top"]');
@@ -1417,7 +1482,7 @@
           topBtn.type = 'button';
           topBtn.className = 'kk-pptmask-topbtn';
           topBtn.setAttribute('data-kk-pptmask-trigger', 'top');
-          topBtn.textContent = '\u{1F525} Text Mask';
+          topBtn.textContent = '\u{1F525} Mask';
           topBtn.title = 'Open MS PPT Merge Shapes & Video-Through-Text Sidebar';
           topBtn.addEventListener('click', (e) => {
             e.preventDefault();
@@ -1426,15 +1491,25 @@
           });
           anchor.insertAdjacentElement('afterend', topBtn);
         }
-        // Keep visible in PPT mode (or always if user clicks it from Pro Studio)
         topBtn.style.display = isPpt ? 'inline-flex' : 'none';
       }
 
-      // B. Right Sidebar Card Button (docked above "Open 96 Shapes & Masks" / "Slide Effects & Templates")
-      if (!document.getElementById('kk-pptmask-sidecard')) {
+      // B. Right Sidebar Card — STRICTLY verify it is on the right side of viewport (rect.left > 55% width)
+      const existingSide = document.getElementById('kk-pptmask-sidecard');
+      if (existingSide) {
+        const r = existingSide.getBoundingClientRect();
+        if (r.width > 0 && r.left < window.innerWidth * 0.55) {
+          // Misplaced into left ribbon — remove immediately!
+          existingSide.remove();
+        }
+      }
+
+      if (!document.getElementById('kk-pptmask-sidecard') && isPpt) {
         const refBtn = Array.from(document.querySelectorAll('button')).find(b => {
           const t = (b.textContent || '').trim();
-          return t.includes('Open 96 Shapes & Masks') || t.includes('Slide Effects & Templates');
+          if (!t.includes('Open 96 Shapes & Masks')) return false;
+          const rect = b.getBoundingClientRect();
+          return rect.width > 0 && rect.left > window.innerWidth * 0.55;
         });
         if (refBtn && refBtn.parentElement && refBtn.parentElement.parentElement) {
           const refCard = refBtn.parentElement;
@@ -1465,9 +1540,37 @@
     injectStyles();
     dockButtons();
 
+    // Track selected slide object & provide MS PowerPoint Right-Click menu
+    document.addEventListener('pointerdown', (e) => {
+      if (ctxMenuEl && !ctxMenuEl.contains(e.target)) closeContextMenu();
+      const obj = findSlideObjectTarget(e.target);
+      if (obj) lastSelectedEl = obj;
+    }, true);
+
+    document.addEventListener('contextmenu', (e) => {
+      const obj = findSlideObjectTarget(e.target);
+      if (!obj) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openContextMenu(e.clientX, e.clientY, obj);
+    }, true);
+
+    // Hook existing ribbon "Forward" / "Backward" buttons so z-index layering actually works
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const t = (btn.textContent || '').trim();
+      if (t === 'Backward' && lastSelectedEl && document.body.contains(lastSelectedEl)) {
+        sendElementToBack(lastSelectedEl);
+      } else if (t === 'Forward' && lastSelectedEl && document.body.contains(lastSelectedEl)) {
+        bringElementToFront(lastSelectedEl);
+      }
+    }, true);
+
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && paneEl && paneEl.classList.contains('open')) {
-        closePane();
+      if (e.key === 'Escape') {
+        closeContextMenu();
+        if (paneEl && paneEl.classList.contains('open')) closePane();
       }
     });
 
@@ -1477,7 +1580,7 @@
     });
     obs.observe(document.body, { childList: true, subtree: true });
 
-    console.info('[KaakithamPptMaskStudio] Loaded MS PPT Merge Shapes & Video-Through-Text Sidebar.');
+    console.info('[KaakithamPptMaskStudio] v2 Loaded (Strict Right-Sidebar Dock + Context Menu + Live Sync).');
   }
 
   global.KaakithamPptMaskStudio = {
