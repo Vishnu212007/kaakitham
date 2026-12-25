@@ -59,7 +59,8 @@ const CORE_ASSETS = [
   './kaakitham-diagram-builder.js',
   './kaakitham-platform-opt.js',
   './kaakitham-studio-hub.js',
-  './kaakitham-platform-opt.css'
+  './kaakitham-platform-opt.css',
+  './kaakitham-3d-tricks.js'
 ];
 
 const CDN_HOSTS = new Set([
