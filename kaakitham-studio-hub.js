@@ -27,8 +27,8 @@
 
   const TOOLS = [
     { group: 'Create',          icon: '✨', label: 'Slide Effects & Templates', desc: 'Honeycomb, Flashlight, Notebook, Airplane & Slidesgo', run: () => global.KaakithamSlideEffects?.open(1) },
-    { group: 'Create',          icon: '??', label: '3D Text-Through-Subject',   desc: 'Split-depth 3D subject popping through giant text',   run: () => global.Kaakitham3DTricks?.open3DDepth() },
-    { group: 'Create',          icon: '??', label: 'Animated Ribbon Cards',     desc: 'Numbered chevron ribbons with drop-down reveal cards', run: () => global.Kaakitham3DTricks?.openRibbonCards() },
+    { group: 'Create',          icon: '🧊', label: '3D Text-Through-Subject',   desc: 'Split-depth 3D subject popping through giant text',   run: () => global.Kaakitham3DTricks?.open3DDepth() },
+    { group: 'Create',          icon: '🎀', label: 'Animated Ribbon Cards',     desc: 'Numbered chevron ribbons with drop-down reveal cards', run: () => global.Kaakitham3DTricks?.openRibbonCards() },
     { group: 'Create',          icon: '⚡', label: 'Text → Slides Generator',   desc: 'Turn bullet notes into a styled deck',                 run: () => global.KaakithamTextToSlides?.open() },
     { group: 'Create',          icon: '📊', label: 'Animated Infographics',     desc: 'KPI cards, progress rings, bar charts & roadmaps',     run: () => global.KaakithamInfographics?.open(1) },
     { group: 'Create',          icon: '🔀', label: 'Flowchart & Mind-Map',      desc: 'Drag-and-drop vector diagrams',                        run: () => global.KaakithamDiagramBuilder?.open() },
