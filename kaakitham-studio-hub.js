@@ -26,6 +26,22 @@
   let dockTimer = null;
 
   const TOOLS = [
+    {
+      id: 'pdf-redact',
+      group: 'PDF Pro',
+      icon: '\u{1F512}',
+      title: 'Permanent PDF Redaction',
+      desc: 'Black out & burn sensitive text permanently into PDF pages',
+      action: () => window.KaakithamPdfRedactCompare && window.KaakithamPdfRedactCompare.openRedact()
+    },
+    {
+      id: 'pdf-compare',
+      group: 'PDF Pro',
+      icon: '\u{1F50D}',
+      title: 'Compare Two PDFs',
+      desc: 'Side-by-side visual pixel diff & line-by-line text diff',
+      action: () => window.KaakithamPdfRedactCompare && window.KaakithamPdfRedactCompare.openCompare()
+    },
     { group: 'Create',          icon: '🤖', label: 'AI Prompt → Full Deck',   desc: 'Generate animated decks via Ollama, Groq/OpenRouter or Offline', run: () => global.KaakithamAIDeck?.openDeck() },
     { group: 'Create',          icon: '✨',    label: 'AI Upgrade Boring Slide',    desc: 'Convert plain slide bullets into Ribbons, KPIs or Roadmaps',    run: () => global.KaakithamAIDeck?.openUpgrade() },
     { group: 'Create',          icon: '✨', label: 'Slide Effects & Templates', desc: 'Honeycomb, Flashlight, Notebook, Airplane & Slidesgo', run: () => global.KaakithamSlideEffects?.open(1) },
