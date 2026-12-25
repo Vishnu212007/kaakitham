@@ -28,6 +28,8 @@
   let dockTimer = null;
 
   const TOOLS = [
+    { group: 'Create', icon: '\u{1F5BC}', label: 'Stock Images & Icons', desc: '7-tab MS PPT stock media library', run: () => window.KaakithamPptMedia3D?.openStock('Images') },
+    { group: 'Create', icon: '\u{1F9CA}', label: '3D Models Studio', desc: 'Interactive 360\u00B0 rotatable 3D models', run: () => window.KaakithamPptMedia3D?.open3D() },
     { group: 'PDF Pro', icon: '\u270D\uFE0F', label: 'Certificate Sign & SHA-256', desc: 'Stamp formal signature block with drawn ink, timestamp & SHA-256 hash', run: () => global.KaakithamPdfSecurity?.openSign() },
     { group: 'PDF Pro', icon: '\u{1F9F9}', label: 'Strip Hidden PDF Metadata', desc: 'Inspect, edit or wipe hidden Author, Creator & Date metadata', run: () => global.KaakithamPdfSecurity?.openMetadata() },
     { group: 'PDF Pro', icon: '\u{1F510}', label: 'AES-256 Password-Lock PDF', desc: 'Encrypt PDF locally into an offline AES-256-GCM password vault', run: () => global.KaakithamPdfSecurity?.openProtect() },
