@@ -28,6 +28,9 @@
   let dockTimer = null;
 
   const TOOLS = [
+    { group: 'PDF Pro', icon: '\u270D\uFE0F', label: 'Certificate Sign & SHA-256', desc: 'Stamp formal signature block with drawn ink, timestamp & SHA-256 hash', run: () => global.KaakithamPdfSecurity?.openSign() },
+    { group: 'PDF Pro', icon: '\u{1F9F9}', label: 'Strip Hidden PDF Metadata', desc: 'Inspect, edit or wipe hidden Author, Creator & Date metadata', run: () => global.KaakithamPdfSecurity?.openMetadata() },
+    { group: 'PDF Pro', icon: '\u{1F510}', label: 'AES-256 Password-Lock PDF', desc: 'Encrypt PDF locally into an offline AES-256-GCM password vault', run: () => global.KaakithamPdfSecurity?.openProtect() },
     // PDF PRO
     { group: 'PDF Pro', icon: '\u{1F512}', label: 'Permanent PDF Redaction', desc: 'Black out & burn sensitive text permanently into PDF pages', run: () => global.KaakithamPdfRedactCompare?.openRedact() },
     { group: 'PDF Pro', icon: '\u{1F50D}', label: 'Compare Two PDFs', desc: 'Side-by-side visual pixel diff & line-by-line text diff', run: () => global.KaakithamPdfRedactCompare?.openCompare() },
@@ -540,7 +543,8 @@
         { label: '\u{1F5DC}\uFE0F Flatten PDF', run: () => global.KaakithamPdfPolish?.openFlatten() },
         { label: '\u{1F524} Offline OCR', run: () => global.KaakithamPdfOcr?.openFull() },
         { label: '\u{1F516} Bookmarks', run: () => global.KaakithamPdfNav?.openBookmarks() },
-        { label: '\u{1F4DD} Fill Forms', run: () => global.KaakithamPdfNav?.openForms() }
+        { label: '\u{1F4DD} Fill Forms', run: () => global.KaakithamPdfNav?.openForms() },
+        { label: '\u{1F6E1}\uFE0F Security & Sign', run: () => global.KaakithamPdfSecurity?.openSign() },
       ];
       items.forEach(it => {
         const b = document.createElement('button');
