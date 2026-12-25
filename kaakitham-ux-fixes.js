@@ -1,15 +1,16 @@
 /*!
- * Kaakitham UX Fixes (kaakitham-ux-fixes.js)
+ * Kaakitham UX Fixes (kaakitham-ux-fixes.js) — Phase 2 + Phase 3 Polish
  *   1. True Free-Drag & Resize for Signatures & Images on Word/PDF/PPT Pages:
- *      - Automatically makes inserted signatures freely draggable anywhere on the page
- *        (no more getting stuck inline inside headings or selecting text when dragging!).
- *      - Upgrades the existing "Float" button on the image toolbar so clicking Float
- *        immediately detaches any image/signature into smooth pointer-based free-drag
- *        with a bottom-right resize handle and delete button.
- *   2. Direct AI-to-Kaakitham Document Insertion:
- *      - Lets Kaakitham's built-in AI Copilot write & paste paragraphs directly into the
- *        active document page (using your connected Groq/Gemini/Ollama/OpenRouter key
- *        via KaakithamAiBridge, or a quick Paste-from-Clipboard button for external AI).
+ *      - Automatically makes inserted signatures freely draggable anywhere on the page.
+ *      - Blocks empty/blank signature insertion by inspecting canvas pixels first.
+ *      - Auto-hides the legacy inline image toolbar when free-drag activates.
+ *   2. PPT Slide Layering & Active-Slide Sync Fix:
+ *      - Ensures full-bleed Cinema/3D effects (.kk-fx-layer) sit cleanly above old slide
+ *        charts/placeholders (z-index: 60) and adds a 1-click "Remove" button next to Edit.
+ *      - Syncs .active and window.activePageIndex whenever you click any slide or thumbnail.
+ *   3. Clean Blank Pages Utility:
+ *      - Removes empty blank pages from imported .docx reports in 1 click.
+ *   4. Direct AI-to-Kaakitham Paste + Context-Aware Labels + Ollama Fallback Helper.
  */
 (function (global) {
   'use strict';
@@ -28,6 +29,18 @@
     style.id = 'kk-uxfix-styles';
     style.textContent = `
       .doc-page { position: relative !important; }
+
+      /* Ensure full-bleed 3D & Cinema effects cover underlying charts/placeholders cleanly */
+      .kk-fx-layer { z-index: 60 !important; }
+      .kk-fx-slide-bar { z-index: 70 !important; }
+
+      .kk-fx-remove-btn {
+        border: none; background: rgba(239, 68, 68, 0.92); color: #fff;
+        font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 7px;
+        cursor: pointer; margin-left: 5px;
+      }
+      .kk-fx-remove-btn:hover { background: #dc2626; }
+
       .kk-free-drag {
         position: absolute !important;
         z-index: 45;
@@ -107,7 +120,47 @@
   }
 
   // =========================================================================
-  // 2. TRUE FREE-DRAG & RESIZE FOR SIGNATURES AND FLOATING IMAGES
+  // 2. EMPTY SIGNATURE GUARD & LEGACY TOOLBAR CLEANUP
+  // =========================================================================
+  function isCanvasBlank(canvas) {
+    if (!canvas || !canvas.width || !canvas.height) return true;
+    try {
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      // Check if any pixel is non-transparent and non-pure-white
+      for (let i = 0; i < data.length; i += 16) {
+        const a = data[i + 3];
+        if (a > 12) {
+          const r = data[i], g = data[i + 1], b = data[i + 2];
+          if (r < 248 || g < 248 || b < 248) return false;
+        }
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function hideLegacyImageToolbars() {
+    document.querySelectorAll('[id*="imgToolbar" i], .img-toolbar, .image-toolbar, #floatingImgToolbar').forEach(el => {
+      el.style.display = 'none';
+    });
+    // Also hide any floating bar containing "Size:" and "Float"
+    document.querySelectorAll('div').forEach(el => {
+      if (el.children.length >= 4 && el.children.length <= 20) {
+        const txt = el.textContent || '';
+        if (txt.includes('Size:') && txt.includes('Opacity:') && txt.includes('Float')) {
+          const cs = getComputedStyle(el);
+          if (cs.position === 'fixed' || cs.position === 'absolute') {
+            el.style.display = 'none';
+          }
+        }
+      }
+    });
+  }
+
+  // =========================================================================
+  // 3. TRUE FREE-DRAG & RESIZE FOR SIGNATURES AND FLOATING IMAGES
   // =========================================================================
   function getContainingPage(el) {
     if (!el) return null;
@@ -129,7 +182,6 @@
       ? initialTop
       : Math.max(12, Math.min(pageRect.height - 60, (imgRect.top - pageRect.top) || 120));
 
-    // Clean up any existing inline wrapper if it only holds this image
     const oldParent = imgEl.parentElement;
 
     const box = document.createElement('div');
@@ -140,7 +192,6 @@
     box.style.top = Math.round(top) + 'px';
     box.style.width = Math.round(startW) + 'px';
 
-    // Reset inline styles on the image so it fills the draggable container cleanly
     imgEl.setAttribute('draggable', 'false');
     imgEl.style.position = 'static';
     imgEl.style.float = 'none';
@@ -175,7 +226,6 @@
     box.appendChild(resizer);
     page.appendChild(box);
 
-    // Remove empty residual wrapper if it was a dedicated image wrapper
     if (oldParent && oldParent !== page && oldParent.childNodes.length === 0 &&
         /img|sig|float|wrap/i.test(oldParent.className || '')) {
       oldParent.remove();
@@ -183,6 +233,7 @@
 
     attachPointerHandlers(box, page, resizer);
     selectBox(box);
+    setTimeout(hideLegacyImageToolbars, 30);
   }
 
   function selectBox(targetBox) {
@@ -193,12 +244,12 @@
   }
 
   function attachPointerHandlers(box, page, resizer) {
-    // Move handler
     box.addEventListener('pointerdown', e => {
       if (e.target === resizer || e.target.classList.contains('kk-fd-del')) return;
       e.preventDefault();
       e.stopPropagation();
       selectBox(box);
+      hideLegacyImageToolbars();
       box.classList.add('kk-dragging');
 
       const startX = e.clientX;
@@ -207,8 +258,6 @@
       const origTop = parseFloat(box.style.top) || 0;
       const pageW = page.clientWidth || 800;
       const pageH = page.clientHeight || 1100;
-
-      // Account for canvas zoom scale if page is CSS-transformed
       const rect = page.getBoundingClientRect();
       const zoom = rect.width ? (rect.width / pageW) : 1;
 
@@ -237,7 +286,6 @@
       box.addEventListener('pointercancel', onUp);
     });
 
-    // Resize handler
     resizer.addEventListener('pointerdown', e => {
       e.preventDefault();
       e.stopPropagation();
@@ -271,15 +319,23 @@
     });
   }
 
-  // Track last clicked image inside a document page so clicking "Float" detaches it cleanly
   let lastClickedDocImg = null;
 
   document.addEventListener('click', e => {
-    // Track clicking "Insert Signature" button in Draw Signature modal
     const btn = e.target && e.target.closest ? e.target.closest('button') : null;
     if (btn) {
       const txt = (btn.textContent || '').trim().toLowerCase();
       if (txt.includes('insert signature')) {
+        // Guard: block inserting a completely blank signature canvas
+        const modal = btn.closest('[role="dialog"], .modal, [id*="sig" i], [id*="wm" i]') || btn.parentElement?.parentElement;
+        const sigCanvas = modal ? modal.querySelector('canvas') : null;
+        if (sigCanvas && isCanvasBlank(sigCanvas)) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+          showToast('\u270D\uFE0F Draw or type your signature first before inserting.');
+          return;
+        }
         recentlyClosedSigModal = Date.now();
       } else if (txt === 'float' && lastClickedDocImg && document.body.contains(lastClickedDocImg)) {
         setTimeout(() => {
@@ -291,18 +347,27 @@
       }
     }
 
-    // Track clicking any image inside .doc-page
+    // Sync active slide when clicking any .doc-page so SmartArt/Charts land on the clicked slide
+    const clickedPage = e.target && e.target.closest ? e.target.closest('#pagesWrapper .doc-page') : null;
+    if (clickedPage) {
+      const allPages = Array.from(document.querySelectorAll('#pagesWrapper .doc-page'));
+      const idx = allPages.indexOf(clickedPage);
+      if (idx >= 0) {
+        allPages.forEach(p => p.classList.remove('active'));
+        clickedPage.classList.add('active');
+        global.activePageIndex = idx;
+      }
+    }
+
     if (e.target && e.target.tagName === 'IMG' && getContainingPage(e.target)) {
       lastClickedDocImg = e.target;
     }
 
-    // Deselect free-drag box when clicking outside
     if (!e.target.closest || !e.target.closest('.kk-free-drag')) {
       selectBox(null);
     }
   }, true);
 
-  // Auto-convert newly inserted signatures into free-drag boxes immediately
   function watchInsertedSignatures() {
     const target = document.getElementById('pagesWrapper') || document.body;
     const obs = new MutationObserver(mutations => {
@@ -333,14 +398,69 @@
   }
 
   // =========================================================================
-  // 3. DIRECT AI-TO-DOCUMENT PASTE & BUILT-IN AI WRITER
+  // 4. ADD 1-CLICK "REMOVE" BUTTON TO .kk-fx-slide-bar & CLEAN BLANK PAGES
+  // =========================================================================
+  function enhanceFxSlideBars() {
+    document.querySelectorAll('.kk-fx-slide-bar').forEach(bar => {
+      if (bar.querySelector('.kk-fx-remove-btn')) return;
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.className = 'kk-fx-remove-btn';
+      rm.textContent = '\u00D7 Remove';
+      rm.title = 'Remove this slide effect overlay';
+      rm.onclick = e => {
+        e.preventDefault();
+        e.stopPropagation();
+        const layer = bar.closest('.kk-fx-layer');
+        if (layer) layer.remove();
+        else bar.remove();
+        showToast('Removed slide effect.');
+      };
+      bar.appendChild(rm);
+    });
+  }
+
+  function cleanBlankPages() {
+    const pages = Array.from(document.querySelectorAll('#pagesWrapper .doc-page'));
+    if (pages.length <= 1) {
+      showToast('No extra blank pages to remove.');
+      return 0;
+    }
+    let removed = 0;
+    pages.forEach((p, idx) => {
+      if (idx === 0) return; // keep at least page 1
+      const hasMedia = p.querySelector('img, svg, canvas, table, .kk-fx-layer, .kk-free-drag');
+      const txt = (p.innerText || '').replace(/Page\s*\d+\s*of\s*\d+/gi, '').replace(/^\d+$/, '').trim();
+      if (!hasMedia && txt.length === 0) {
+        p.remove();
+        removed++;
+      }
+    });
+    showToast(removed ? `\u{1F9F9} Removed ${removed} blank page${removed === 1 ? '' : 's'}!` : 'No blank pages found.');
+    return removed;
+  }
+
+  function dockCleanBlankPagesButton() {
+    const strip = document.querySelector('.kk-pdfpro-strip');
+    if (!strip || strip.querySelector('[data-kk-clean-blank]')) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'kk-pdfpro-pill';
+    btn.dataset.kkCleanBlank = '1';
+    btn.textContent = '\u{1F9F9} Clean Blank Pages';
+    btn.title = 'Remove empty blank pages from imported Word or PDF documents';
+    btn.onclick = e => { e.preventDefault(); e.stopPropagation(); cleanBlankPages(); };
+    strip.appendChild(btn);
+  }
+
+  // =========================================================================
+  // 5. DIRECT AI-TO-DOCUMENT PASTE + CONTEXT-AWARE COPILOT + OLLAMA HELPER
   // =========================================================================
   function getActiveEditablePage() {
-    const active = document.querySelector('.doc-page.active [contenteditable="true"]') ||
+    return document.querySelector('.doc-page.active [contenteditable="true"]') ||
       document.querySelector('.doc-page [contenteditable="true"]') ||
       document.querySelector('.doc-page.active') ||
       document.querySelector('.doc-page');
-    return active;
   }
 
   function escapeHtml(s) {
@@ -382,7 +502,9 @@
   }
 
   function enhanceAiCopilotPanel() {
-    // Find the Kaakitham AI Copilot action row ("Apply Here", "Open Full", "Copilot"...)
+    const isPpt = !!(document.querySelector('#pagesWrapper .doc-page.ppt-slide') ||
+      document.querySelector('#kkt-ppt-root:not([style*="display: none"])'));
+
     const buttons = Array.from(document.querySelectorAll('button'));
     const applyBtn = buttons.find(b => (b.textContent || '').trim() === 'Apply Here');
     if (applyBtn && applyBtn.parentElement && !applyBtn.parentElement.querySelector('[data-kk-paste-btn]')) {
@@ -407,36 +529,69 @@
       };
       applyBtn.insertAdjacentElement('afterend', pasteBtn);
     }
-  }
 
-  // Upgrade KaakithamAiBridge modal (if loaded) to also have "Insert into Document" on bot replies
-  function enhanceAiBridgeReplies() {
-    const log = document.getElementById('kk-ab-log');
-    if (!log) return;
-    log.querySelectorAll('.kk-ab-msg.bot').forEach(msg => {
-      if (msg.dataset.kkInsertWired) return;
-      msg.dataset.kkInsertWired = '1';
-      const txt = msg.textContent || '';
-      if (txt.length < 25 || txt.startsWith('\u2705 Launched') || txt.startsWith('\u26A0') || txt.startsWith('\u274C')) return;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.textContent = '\u{1F4C4} Insert into Kaakitham Page';
-      btn.style.cssText = 'display:block;margin-top:8px;padding:5px 10px;border-radius:7px;border:none;background:#4f46e5;color:#fff;font-size:11px;font-weight:700;cursor:pointer;';
-      btn.onclick = () => insertTextIntoKaakitham(txt);
-      msg.appendChild(btn);
+    // Context-aware labels in Word/PDF mode ("+ New Slide" -> "+ New Page")
+    buttons.forEach(b => {
+      const t = (b.textContent || '').trim();
+      if (!isPpt && t === '+ New Slide') b.textContent = '+ New Page';
+      else if (isPpt && t === '+ New Page') b.textContent = '+ New Slide';
     });
   }
 
+  function enhanceAiBridgeModal() {
+    // 1. Add "Insert into Kaakitham Page" button on AI chat replies
+    const log = document.getElementById('kk-ab-log');
+    if (log) {
+      log.querySelectorAll('.kk-ab-msg.bot').forEach(msg => {
+        if (msg.dataset.kkInsertWired) return;
+        msg.dataset.kkInsertWired = '1';
+        const txt = msg.textContent || '';
+        if (txt.length < 25 || txt.startsWith('\u2705 Launched') || txt.startsWith('\u26A0') || txt.startsWith('\u274C')) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = '\u{1F4C4} Insert into Kaakitham Page';
+        btn.style.cssText = 'display:block;margin-top:8px;padding:5px 10px;border-radius:7px;border:none;background:#4f46e5;color:#fff;font-size:11px;font-weight:700;cursor:pointer;';
+        btn.onclick = () => insertTextIntoKaakitham(txt);
+        msg.appendChild(btn);
+      });
+    }
+
+    // 2. Helpful 1-click Groq switch if Ollama fails to fetch
+    const st = document.querySelector('#kk-aibridge-modal .kk-ab-status');
+    if (st && st.textContent.includes('Failed to fetch') && !st.querySelector('[data-kk-switch-groq]')) {
+      const helper = document.createElement('div');
+      helper.style.cssText = 'margin-top:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:500;';
+      helper.innerHTML = `<span>Ollama isn't running locally yet.</span>`;
+      const gBtn = document.createElement('button');
+      gBtn.type = 'button';
+      gBtn.dataset.kkSwitchGroq = '1';
+      gBtn.textContent = '\u26A1 Switch to Free Groq Cloud';
+      gBtn.style.cssText = 'border:none;background:#4f46e5;color:#fff;padding:4px 9px;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;';
+      gBtn.onclick = () => {
+        const groqTab = Array.from(document.querySelectorAll('#kk-aibridge-modal .kk-ab-pbtn'))
+          .find(b => b.textContent.includes('Groq'));
+        if (groqTab) groqTab.click();
+      };
+      helper.appendChild(gBtn);
+      st.appendChild(helper);
+    }
+  }
+
   // =========================================================================
-  // 4. INIT
+  // 6. INIT
   // =========================================================================
   function init() {
     injectStyles();
     watchInsertedSignatures();
     enhanceAiCopilotPanel();
+    enhanceFxSlideBars();
+    dockCleanBlankPagesButton();
+
     const obs = new MutationObserver(() => {
       enhanceAiCopilotPanel();
-      enhanceAiBridgeReplies();
+      enhanceAiBridgeModal();
+      enhanceFxSlideBars();
+      dockCleanBlankPagesButton();
     });
     if (document.body) obs.observe(document.body, { childList: true, subtree: true });
   }
@@ -449,6 +604,7 @@
 
   global.KaakithamUxFixes = {
     makeFreeDraggable,
-    insertTextIntoKaakitham
+    insertTextIntoKaakitham,
+    cleanBlankPages
   };
 })(window);
