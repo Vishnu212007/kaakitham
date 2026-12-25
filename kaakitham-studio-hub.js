@@ -26,6 +26,8 @@
   let dockTimer = null;
 
   const TOOLS = [
+    { group: 'Create',          icon: '🤖', label: 'AI Prompt → Full Deck',   desc: 'Generate animated decks via Ollama, Groq/OpenRouter or Offline', run: () => global.KaakithamAIDeck?.openDeck() },
+    { group: 'Create',          icon: '✨',    label: 'AI Upgrade Boring Slide',    desc: 'Convert plain slide bullets into Ribbons, KPIs or Roadmaps',    run: () => global.KaakithamAIDeck?.openUpgrade() },
     { group: 'Create',          icon: '✨', label: 'Slide Effects & Templates', desc: 'Honeycomb, Flashlight, Notebook, Airplane & Slidesgo', run: () => global.KaakithamSlideEffects?.open(1) },
     { group: 'Create',          icon: '🧊', label: '3D Text-Through-Subject',   desc: 'Split-depth 3D subject popping through giant text',   run: () => global.Kaakitham3DTricks?.open3DDepth() },
     { group: 'Create',          icon: '🎀', label: 'Animated Ribbon Cards',     desc: 'Numbered chevron ribbons with drop-down reveal cards', run: () => global.Kaakitham3DTricks?.openRibbonCards() },

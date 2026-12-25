@@ -61,7 +61,8 @@ const CORE_ASSETS = [
   './kaakitham-studio-hub.js',
   './kaakitham-platform-opt.css',
   './kaakitham-3d-tricks.js',
-  './kaakitham-cinema-tricks.js'
+  './kaakitham-cinema-tricks.js',
+  './kaakitham-ai-deck.js'
 ];
 
 const CDN_HOSTS = new Set([
