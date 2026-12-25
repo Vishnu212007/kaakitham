@@ -42,6 +42,7 @@
     { group: 'PDF Pro', icon: '\u{1F4DD}', label: 'Auto-Fill PDF Forms', desc: 'Highlight & fill interactive PDF form fields with 1-click flatten', run: () => global.KaakithamPdfNav?.openForms() },
 
     // CREATE
+    { group: 'Create', icon: '\u{1F525}', label: 'Video Text & Merge Shapes', desc: 'MS PPT Subtract text-mask video cutout, Merge Shapes & Playback sidebar', run: () => global.KaakithamPptMaskStudio?.open('videotext') },
     { group: 'Create', icon: '\u{1F916}', label: 'AI Prompt \u2192 Full Deck', desc: 'Generate an animated PPT deck via Ollama, Groq, OpenRouter or Offline', run: () => global.KaakithamAiDeck?.open('prompt') },
     { group: 'Create', icon: '\u2728', label: 'AI Upgrade Boring Slide', desc: 'Transform plain text on your active slide into a modern visual layout', run: () => global.KaakithamAiDeck?.open('upgrade') },
     { group: 'Create', icon: '\u{1F511}', label: 'AI Model Setup & Commands', desc: 'Connect Ollama, Groq, Gemini or OpenRouter keys & run commands', run: () => global.KaakithamAiBridge?.openCopilot() },
