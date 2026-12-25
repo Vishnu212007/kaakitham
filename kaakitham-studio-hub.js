@@ -27,6 +27,30 @@
 
   const TOOLS = [
     {
+      id: 'pdf-headers',
+      group: 'PDF Pro',
+      icon: '\u{1F522}',
+      title: 'Headers & Page Numbers',
+      desc: 'Add Page 1 of N, headers, footers & custom page ranges',
+      action: () => window.KaakithamPdfPolish && window.KaakithamPdfPolish.openHeaders()
+    },
+    {
+      id: 'pdf-bates',
+      group: 'PDF Pro',
+      icon: '\u{1F3F7}\uFE0F',
+      title: 'Bates Numbering',
+      desc: 'Stamp sequential legal Bates IDs (e.g. KAAK-0001) on pages',
+      action: () => window.KaakithamPdfPolish && window.KaakithamPdfPolish.openBates()
+    },
+    {
+      id: 'pdf-flatten',
+      group: 'PDF Pro',
+      icon: '\u{1F5DC}\uFE0F',
+      title: '1-Click Flatten PDF',
+      desc: 'Lock fillable forms, stamps & layers into a print-safe PDF',
+      action: () => window.KaakithamPdfPolish && window.KaakithamPdfPolish.openFlatten()
+    },
+    {
       id: 'pdf-redact',
       group: 'PDF Pro',
       icon: '\u{1F512}',
