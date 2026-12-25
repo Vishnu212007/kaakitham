@@ -27,6 +27,22 @@
 
   const TOOLS = [
     {
+      id: 'pdf-bookmarks',
+      group: 'PDF Pro',
+      icon: '\u{1F516}',
+      title: 'PDF Bookmarks & Outline',
+      desc: 'Browse PDF outline tree, auto-detect headings & jump to pages',
+      action: () => window.KaakithamPdfNav && window.KaakithamPdfNav.openBookmarks()
+    },
+    {
+      id: 'pdf-forms',
+      group: 'PDF Pro',
+      icon: '\u{1F4DD}',
+      title: 'Auto-Fill PDF Forms',
+      desc: 'Highlight & fill interactive PDF form fields with 1-click flatten',
+      action: () => window.KaakithamPdfNav && window.KaakithamPdfNav.openForms()
+    },
+    {
       id: 'pdf-ocr',
       group: 'PDF Pro',
       icon: '\u{1F50D}',

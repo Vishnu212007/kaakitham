@@ -2,6 +2,7 @@ const STATIC_CACHE = 'kaakitham-static-v186';
 const RUNTIME_CACHE = 'kaakitham-runtime-v186';
 
 const CORE_ASSETS = [
+  './kaakitham-pdf-nav.js',
   './kaakitham-pdf-ocr.js',
   './kaakitham-pdf-polish.js',
   './kaakitham-pdf-redact-compare.js',
