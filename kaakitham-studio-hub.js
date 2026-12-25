@@ -27,6 +27,14 @@
 
   const TOOLS = [
     {
+      id: 'pdf-ocr',
+      group: 'PDF Pro',
+      icon: '\u{1F50D}',
+      title: 'Offline PDF & Image OCR',
+      desc: 'Extract English, Tamil & Hindi text, drag-area OCR, or build Searchable PDF',
+      action: () => window.KaakithamPdfOcr && window.KaakithamPdfOcr.openFull()
+    },
+    {
       id: 'pdf-headers',
       group: 'PDF Pro',
       icon: '\u{1F522}',
