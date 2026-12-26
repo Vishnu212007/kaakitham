@@ -340,7 +340,7 @@
   const detCtx = detCanvas.getContext('2d', { willReadFrequently: true });
 
   function detectDocumentQuad(srcCanvas) {
-    const W = 120;
+    const W = 128;
     const scale = W / srcCanvas.width;
     const H = Math.max(64, Math.round(srcCanvas.height * scale));
     if (detCanvas.width !== W || detCanvas.height !== H) {
@@ -350,97 +350,243 @@
     detCtx.drawImage(srcCanvas, 0, 0, W, H);
     const data = detCtx.getImageData(0, 0, W, H).data;
 
-    // 1. Sample outer border ring (6% margin) to model background color (e.g. bedsheet/desk)
-    let bgR = 0, bgG = 0, bgB = 0, bgCnt = 0;
-    const bx = Math.max(3, Math.round(W * 0.06));
-    const by = Math.max(3, Math.round(H * 0.06));
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
+    // 1. Build multi-color background palette from outer 7% border ring
+    //    (handles patterned bedsheets, wood grain, laptop edges, multi-tone desks)
+    const bx = Math.max(3, Math.round(W * 0.07));
+    const by = Math.max(3, Math.round(H * 0.07));
+    const bgClusters = [];
+
+    for (let y = 0; y < H; y += 2) {
+      for (let x = 0; x < W; x += 2) {
         if (x < bx || x >= W - bx || y < by || y >= H - by) {
-          const p = (y * W + x) * 4;
-          bgR += data[p]; bgG += data[p + 1]; bgB += data[p + 2];
-          bgCnt++;
+          const idx = (y * W + x) * 4;
+          const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+          let matched = false;
+          for (let k = 0; k < bgClusters.length; k++) {
+            const c = bgClusters[k];
+            if (Math.abs(r - c.r) + Math.abs(g - c.g) + Math.abs(b - c.b) < 42) {
+              const n = c.count + 1;
+              c.r = (c.r * c.count + r) / n;
+              c.g = (c.g * c.count + g) / n;
+              c.b = (c.b * c.count + b) / n;
+              c.count = n;
+              matched = true;
+              break;
+            }
+          }
+          if (!matched && bgClusters.length < 18) {
+            bgClusters.push({ r, g, b, count: 1 });
+          }
         }
       }
     }
-    bgR /= bgCnt; bgG /= bgCnt; bgB /= bgCnt;
 
-    // Compute border color variance (high on patterned bedsheets)
-    let bgVar = 0;
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        if (x < bx || x >= W - bx || y < by || y >= H - by) {
-          const p = (y * W + x) * 4;
-          const dr = data[p] - bgR, dg = data[p + 1] - bgG, db = data[p + 2] - bgB;
-          bgVar += Math.abs(dr) + Math.abs(dg) + Math.abs(db);
-        }
-      }
-    }
-    const bgSpread = bgVar / bgCnt;
-    // Dynamic foreground contrast threshold
-    const colorThresh = Math.max(58, Math.min(165, bgSpread * 1.75 + 28));
+    const totalBg = bgClusters.reduce((s, c) => s + c.count, 0) || 1;
+    const sigBg = bgClusters.filter((c) => c.count >= Math.max(2, totalBg * 0.015));
+    const palette = sigBg.length ? sigBg : bgClusters;
 
-    // 2. Build foreground binary mask inside safe inner region
-    const mask = new Uint8Array(W * H);
-    const padX = Math.round(W * 0.05);
-    const padY = Math.round(H * 0.05);
+    // 2. Compute per-pixel minimum distance to ANY border color cluster
+    const padX = Math.max(2, Math.round(W * 0.04));
+    const padY = Math.max(2, Math.round(H * 0.04));
+    const distMap = new Float32Array(W * H);
+    let maxDist = 0;
+
     for (let y = padY; y < H - padY; y++) {
       for (let x = padX; x < W - padX; x++) {
-        const p = (y * W + x) * 4;
-        const r = data[p], g = data[p + 1], b = data[p + 2];
+        const idx = (y * W + x) * 4;
+        const r = data[idx], g = data[idx + 1], b = data[idx + 2];
         const sat = Math.max(r, g, b) - Math.min(r, g, b);
-        const bgSat = Math.max(bgR, bgG, bgB) - Math.min(bgR, bgG, bgB);
-        const dist = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB) + Math.abs(sat - bgSat) * 0.85;
-        if (dist > colorThresh) mask[y * W + x] = 1;
+        let minD = 9999;
+        for (let k = 0; k < palette.length; k++) {
+          const c = palette[k];
+          const cSat = Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b);
+          const d = Math.abs(r - c.r) + Math.abs(g - c.g) + Math.abs(b - c.b) + Math.abs(sat - cSat) * 0.65;
+          if (d < minD) minD = d;
+        }
+        distMap[y * W + x] = minD;
+        if (minD > maxDist) maxDist = minD;
       }
     }
 
-    // 3. Find largest center-weighted connected component via fast BFS
-    const visited = new Uint8Array(W * H);
-    let bestScore = 0;
-    let bestPixels = null;
-    const queue = new Int32Array(W * H);
-    const cx0 = W * 0.5, cy0 = H * 0.5;
+    // Geometry helpers: Convex Hull -> 4-corner Quad simplification + angle/solidity validation
+    function convexHull(points) {
+      if (points.length <= 3) return points.slice();
+      const pts = points.slice().sort((a, b) => a.x - b.x || a.y - b.y);
+      const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+      const lower = [];
+      for (let i = 0; i < pts.length; i++) {
+        while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], pts[i]) <= 0) lower.pop();
+        lower.push(pts[i]);
+      }
+      const upper = [];
+      for (let i = pts.length - 1; i >= 0; i--) {
+        while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], pts[i]) <= 0) upper.pop();
+        upper.push(pts[i]);
+      }
+      lower.pop();
+      upper.pop();
+      return lower.concat(upper);
+    }
 
-    for (let y = padY; y < H - padY; y++) {
-      for (let x = padX; x < W - padX; x++) {
-        const start = y * W + x;
-        if (!mask[start] || visited[start]) continue;
-
-        let head = 0, tail = 0;
-        queue[tail++] = start;
-        visited[start] = 1;
-        let sumX = 0, sumY = 0;
-        const comp = [];
-
-        while (head < tail) {
-          const cur = queue[head++];
-          const cx = cur % W;
-          const cy = (cur - cx) / W;
-          comp.push(cur);
-          sumX += cx;
-          sumY += cy;
-
-          const n1 = cur - 1, n2 = cur + 1, n3 = cur - W, n4 = cur + W;
-          if (cx > padX && mask[n1] && !visited[n1]) { visited[n1] = 1; queue[tail++] = n1; }
-          if (cx < W - padX - 1 && mask[n2] && !visited[n2]) { visited[n2] = 1; queue[tail++] = n2; }
-          if (cy > padY && mask[n3] && !visited[n3]) { visited[n3] = 1; queue[tail++] = n3; }
-          if (cy < H - padY - 1 && mask[n4] && !visited[n4]) { visited[n4] = 1; queue[tail++] = n4; }
+    function simplifyHullToQuad(hull) {
+      if (hull.length < 4) return null;
+      const poly = hull.slice();
+      const triArea = (a, b, c) => Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) * 0.5;
+      while (poly.length > 4) {
+        let minLoss = Infinity, removeIdx = 0;
+        const n = poly.length;
+        for (let i = 0; i < n; i++) {
+          const loss = triArea(poly[(i - 1 + n) % n], poly[i], poly[(i + 1) % n]);
+          if (loss < minLoss) { minLoss = loss; removeIdx = i; }
         }
+        poly.splice(removeIdx, 1);
+      }
+      return poly;
+    }
 
-        const areaFrac = comp.length / (W * H);
-        if (areaFrac < 0.045 || areaFrac > 0.88) continue;
+    function orderQuad(pts) {
+      const cx = (pts[0].x + pts[1].x + pts[2].x + pts[3].x) / 4;
+      const cy = (pts[0].y + pts[1].y + pts[2].y + pts[3].y) / 4;
+      const sorted = pts.slice().sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx));
+      let tlIdx = 0, minSum = Infinity;
+      for (let i = 0; i < 4; i++) {
+        const s = sorted[i].x + sorted[i].y;
+        if (s < minSum) { minSum = s; tlIdx = i; }
+      }
+      return [
+        sorted[tlIdx],
+        sorted[(tlIdx + 1) % 4],
+        sorted[(tlIdx + 2) % 4],
+        sorted[(tlIdx + 3) % 4]
+      ];
+    }
 
-        const meanX = sumX / comp.length;
-        const meanY = sumY / comp.length;
-        const centerDist = Math.hypot((meanX - cx0) / W, (meanY - cy0) / H);
-        // Prefer large, centered objects (like a document/card held in view)
-        const score = areaFrac * Math.max(0.25, 1.25 - centerDist * 1.4);
-        if (score > bestScore) {
-          bestScore = score;
-          bestPixels = comp;
+    function quadArea(q) {
+      return 0.5 * Math.abs(
+        q[0].x * q[1].y - q[1].x * q[0].y +
+        q[1].x * q[2].y - q[2].x * q[1].y +
+        q[2].x * q[3].y - q[3].x * q[2].y +
+        q[3].x * q[0].y - q[0].x * q[3].y
+      );
+    }
+
+    function quadAnglesValid(q) {
+      for (let i = 0; i < 4; i++) {
+        const prev = q[(i + 3) % 4], cur = q[i], next = q[(i + 1) % 4];
+        const v1x = prev.x - cur.x, v1y = prev.y - cur.y;
+        const v2x = next.x - cur.x, v2y = next.y - cur.y;
+        const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
+        if (l1 < 8 || l2 < 8) return false;
+        const cosA = (v1x * v2x + v1y * v2y) / (l1 * l2);
+        const deg = Math.acos(Math.max(-1, Math.min(1, cosA))) * (180 / Math.PI);
+        if (deg < 55 || deg > 125) return false;
+      }
+      return true;
+    }
+
+    // 3. Multi-threshold foreground segmentation + morphological opening + strict solidity filter
+    const thresholds = [
+      Math.max(66, maxDist * 0.44),
+      Math.max(50, maxDist * 0.30)
+    ];
+
+    let bestCandidate = null;
+    const cx0 = W * 0.5, cy0 = H * 0.5;
+    const queue = new Int32Array(W * H);
+
+    for (let tIdx = 0; tIdx < thresholds.length; tIdx++) {
+      const thresh = thresholds[tIdx];
+      const rawMask = new Uint8Array(W * H);
+      for (let y = padY; y < H - padY; y++) {
+        for (let x = padX; x < W - padX; x++) {
+          if (distMap[y * W + x] > thresh) rawMask[y * W + x] = 1;
         }
       }
+
+      // Morphological Opening (erode then dilate) to break thin pattern bridges
+      const eroded = new Uint8Array(W * H);
+      for (let y = padY + 1; y < H - padY - 1; y++) {
+        for (let x = padX + 1; x < W - padX - 1; x++) {
+          const idx = y * W + x;
+          if (rawMask[idx] && rawMask[idx - 1] && rawMask[idx + 1] && rawMask[idx - W] && rawMask[idx + W]) {
+            eroded[idx] = 1;
+          }
+        }
+      }
+      const mask = new Uint8Array(W * H);
+      for (let y = padY + 1; y < H - padY - 1; y++) {
+        for (let x = padX + 1; x < W - padX - 1; x++) {
+          const idx = y * W + x;
+          if (eroded[idx] || eroded[idx - 1] || eroded[idx + 1] || eroded[idx - W] || eroded[idx + W]) {
+            mask[idx] = 1;
+          }
+        }
+      }
+
+      const visited = new Uint8Array(W * H);
+      for (let y = padY; y < H - padY; y++) {
+        for (let x = padX; x < W - padX; x++) {
+          const start = y * W + x;
+          if (!mask[start] || visited[start]) continue;
+
+          let head = 0, tail = 0;
+          queue[tail++] = start;
+          visited[start] = 1;
+          let sumX = 0, sumY = 0, count = 0;
+          const borderPts = [];
+
+          while (head < tail) {
+            const cur = queue[head++];
+            const cx = cur % W;
+            const cy = (cur - cx) / W;
+            sumX += cx; sumY += cy; count++;
+
+            const n1 = cur - 1, n2 = cur + 1, n3 = cur - W, n4 = cur + W;
+            const m1 = cx > padX && mask[n1];
+            const m2 = cx < W - padX - 1 && mask[n2];
+            const m3 = cy > padY && mask[n3];
+            const m4 = cy < H - padY - 1 && mask[n4];
+            if (!m1 || !m2 || !m3 || !m4) borderPts.push({ x: cx, y: cy });
+
+            if (m1 && !visited[n1]) { visited[n1] = 1; queue[tail++] = n1; }
+            if (m2 && !visited[n2]) { visited[n2] = 1; queue[tail++] = n2; }
+            if (m3 && !visited[n3]) { visited[n3] = 1; queue[tail++] = n3; }
+            if (m4 && !visited[n4]) { visited[n4] = 1; queue[tail++] = n4; }
+          }
+
+          const areaFrac = count / (W * H);
+          if (areaFrac < 0.035 || areaFrac > 0.85) continue;
+
+          const hull = convexHull(borderPts);
+          const rawQuad = simplifyHullToQuad(hull);
+          if (!rawQuad) continue;
+
+          const q = orderQuad(rawQuad);
+          if (!quadAnglesValid(q)) continue;
+
+          const qArea = quadArea(q);
+          if (qArea < 1) continue;
+          const rawSolidity = count / qArea;
+          if (rawSolidity < 0.72 || rawSolidity > 1.32) continue;
+
+          const normSol = Math.min(1, rawSolidity);
+          const meanX = sumX / count, meanY = sumY / count;
+          const centerDist = Math.hypot((meanX - cx0) / W, (meanY - cy0) / H);
+          const score = areaFrac * (normSol * normSol) * Math.max(0.2, 1.3 - centerDist * 1.6);
+
+          if (!bestCandidate || score > bestCandidate.score) {
+            // Gently expand 1.5% outward from centroid so rounded corners never clip document edges
+            const qcx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4;
+            const qcy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
+            const pts = q.map((pt) => ({
+              x: Math.max(0.01, Math.min(0.99, (qcx + (pt.x - qcx) * 1.02) / W)),
+              y: Math.max(0.01, Math.min(0.99, (qcy + (pt.y - qcy) * 1.02) / H))
+            }));
+            bestCandidate = { score, solidity: normSol, pts };
+          }
+        }
+      }
+      if (bestCandidate && bestCandidate.solidity >= 0.82) break;
     }
 
     const fallback = [
@@ -450,30 +596,8 @@
       { x: 0.16, y: 0.82 }
     ];
 
-    if (!bestPixels) return { found: false, pts: fallback };
-
-    // 4. Extract tight 4 corners from the winning foreground object
-    let tl = null, tr = null, br = null, bl = null;
-    let minSum = Infinity, maxSum = -Infinity, minDiff = Infinity, maxDiff = -Infinity;
-    for (let i = 0; i < bestPixels.length; i++) {
-      const idx = bestPixels[i];
-      const x = idx % W;
-      const y = (idx - x) / W;
-      const s = x + y;
-      const d = x - y;
-      if (s < minSum) { minSum = s; tl = { x, y }; }
-      if (s > maxSum) { maxSum = s; br = { x, y }; }
-      if (d > maxDiff) { maxDiff = d; tr = { x, y }; }
-      if (d < minDiff) { minDiff = d; bl = { x, y }; }
-    }
-
-    const pts = [
-      { x: tl.x / W, y: tl.y / H },
-      { x: tr.x / W, y: tr.y / H },
-      { x: br.x / W, y: br.y / H },
-      { x: bl.x / W, y: bl.y / H }
-    ];
-    return { found: true, pts };
+    if (!bestCandidate) return { found: false, pts: fallback };
+    return { found: true, pts: bestCandidate.pts };
   }
 
   function solveHomography(srcPts, dstPts) {
@@ -856,8 +980,8 @@
                 smoothPts[i].x = smoothPts[i].x * 0.72 + res.pts[i].x * 0.28;
                 smoothPts[i].y = smoothPts[i].y * 0.72 + res.pts[i].y * 0.28;
               }
-              if (maxMove < 0.065) stableFrames++;
-              else stableFrames = Math.max(0, stableFrames - 1);
+              if (maxMove < 0.038) stableFrames++;
+              else stableFrames = Math.max(0, stableFrames - 2);
             }
 
             const vAspect = video.videoWidth / video.videoHeight;
@@ -887,8 +1011,8 @@
               oCtx.stroke();
             });
 
-            if (autoCapture && stableFrames >= 2) {
-              const prog = Math.min(1, (stableFrames - 1) / 4);
+            if (autoCapture && stableFrames >= 3) {
+              const prog = Math.min(1, (stableFrames - 2) / 4);
               setShutterProgress(prog);
               statusEl.textContent = 'Capturing... hold steady';
               if (prog >= 1) {
