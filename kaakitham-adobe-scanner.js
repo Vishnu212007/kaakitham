@@ -1,5 +1,5 @@
 /*!
- * Kaakitham Adobe-Style Smart Document Scanner Pro (kaakitham-adobe-scanner.js v3.2 (HD Photo + 2-Sided ID Card + Book Split + Digitize OCR & AI Mode))
+ * Kaakitham Adobe-Style Smart Document Scanner Pro (kaakitham-adobe-scanner.js v3.3 (5-Point Off-Center Lock + Zero-Restart Modes + 12MP HD + OCR))
  * Offline-first full-screen mobile & desktop document scanner inspired by Adobe Scan:
  *   - Foreground-vs-Background Color+Edge Segmentation (locks tightly onto documents/cards even on patterned surfaces!)
  *   - Full-screen dark viewfinder with Scan | AI Mode toggle (Summarize / Ask AI) + Document/Whiteboard/Book/ID Card modes
@@ -635,36 +635,53 @@
       if (!merged) bgPalette.push({ r, g, b, n: 1 });
     }
 
-    // 2. Sample central 16% x 16% seed patch to learn the document's dominant median color
-    const cx0 = Math.floor(W * 0.5), cy0 = Math.floor(H * 0.5);
-    const rx = Math.max(4, Math.round(W * 0.08)), ry = Math.max(4, Math.round(H * 0.08));
-    const fR = [], fG = [], fB = [];
-    for (let y = cy0 - ry; y <= cy0 + ry; y += 2) {
-      for (let x = cx0 - rx; x <= cx0 + rx; x += 2) {
-        const idx = (y * W + x) * 4;
-        fR.push(data[idx]); fG.push(data[idx + 1]); fB.push(data[idx + 2]);
+    // 2. Evaluate 5-point inner seed grid (center + up/down/left/right) so off-center documents never drop lock!
+    const seedPoints = [
+      { fx: 0.50, fy: 0.50, w: 1.15 },
+      { fx: 0.50, fy: 0.37, w: 1.04 },
+      { fx: 0.50, fy: 0.63, w: 1.00 },
+      { fx: 0.38, fy: 0.50, w: 1.00 },
+      { fx: 0.62, fy: 0.50, w: 1.00 }
+    ];
+    const rx = Math.max(4, Math.round(W * 0.06)), ry = Math.max(4, Math.round(H * 0.06));
+    let bestSeed = null;
+
+    for (let s = 0; s < seedPoints.length; s++) {
+      const sp = seedPoints[s];
+      const sx = Math.floor(W * sp.fx), sy = Math.floor(H * sp.fy);
+      const sR = [], sG = [], sB = [];
+      for (let y = sy - ry; y <= sy + ry; y += 2) {
+        for (let x = sx - rx; x <= sx + rx; x += 2) {
+          const idx = (y * W + x) * 4;
+          sR.push(data[idx]); sG.push(data[idx + 1]); sB.push(data[idx + 2]);
+        }
+      }
+      sR.sort((a, b) => a - b); sG.sort((a, b) => a - b); sB.sort((a, b) => a - b);
+      const m = Math.floor(sR.length / 2);
+      const mr = sR[m], mg = sG[m], mb = sB[m];
+
+      let bgD = 9999;
+      for (let k = 0; k < bgPalette.length; k++) {
+        const c = bgPalette[k];
+        const d = colorDist(mr, mg, mb, c.r, c.g, c.b);
+        if (d < bgD) bgD = d;
+      }
+      if (bgD < 26) continue;
+
+      const dList = [];
+      for (let i = 0; i < sR.length; i++) dList.push(colorDist(sR[i], sG[i], sB[i], mr, mg, mb));
+      dList.sort((a, b) => a - b);
+      const spread = dList[Math.floor(dList.length * 0.75)] || 10;
+      const seedScore = (bgD * sp.w) / (1 + spread * 0.045);
+
+      if (!bestSeed || seedScore > bestSeed.score) {
+        bestSeed = { cx0: sx, cy0: sy, fgR: mr, fgG: mg, fgB: mb, centerBgDist: bgD, fgSpread: spread, score: seedScore };
       }
     }
-    fR.sort((a, b) => a - b); fG.sort((a, b) => a - b); fB.sort((a, b) => a - b);
-    const mid = Math.floor(fR.length / 2);
-    const fgR = fR[mid], fgG = fG[mid], fgB = fB[mid];
 
-    // If center matches background (empty bedsheet/table), stop immediately -> no false quad!
-    let centerBgDist = 9999;
-    for (let k = 0; k < bgPalette.length; k++) {
-      const c = bgPalette[k];
-      const d = colorDist(fgR, fgG, fgB, c.r, c.g, c.b);
-      if (d < centerBgDist) centerBgDist = d;
-    }
-    if (centerBgDist < 28) return { found: false, pts: fallback };
-
-    const fgDists = [];
-    for (let i = 0; i < fR.length; i++) {
-      fgDists.push(colorDist(fR[i], fG[i], fB[i], fgR, fgG, fgB));
-    }
-    fgDists.sort((a, b) => a - b);
-    const fgSpread = fgDists[Math.floor(fgDists.length * 0.75)] || 10;
-    const fgMaxTol = Math.max(38, Math.min(95, Math.max(fgSpread * 3.2, centerBgDist * 0.58)));
+    if (!bestSeed) return { found: false, pts: fallback };
+    const { cx0, cy0, fgR, fgG, fgB, centerBgDist, fgSpread } = bestSeed;
+    const fgMaxTol = Math.max(40, Math.min(98, Math.max(fgSpread * 3.2, centerBgDist * 0.60)));
 
     // 3. Center-seeded foreground mask: pixel must be closer to center document color than to ANY border color
     const padX = Math.max(2, Math.round(W * 0.03));
@@ -1191,7 +1208,7 @@
       <div class="kk-as-top">
         <button type="button" class="kk-as-icon-btn" id="kkAsClose" title="Close">\u2715</button>
         <div class="kk-as-title">Kaakitham Scan ${todayStr}</div>
-        <span class="kk-as-hd-badge" id="kkAsHdBadge">HD</span>
+        <span class="kk-as-hd-badge" id="kkAsHdBadge">v3.3 HD</span>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlash" title="Flash / Torch">\u26A1</button>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlip" title="Flip Camera">\u21C4</button>
       </div>
@@ -1232,8 +1249,20 @@
     ov.querySelector('#kkAsClose').onclick = close;
     ov.querySelector('#kkAsFlip').onclick = () => { facingMode = facingMode === 'environment' ? 'user' : 'environment'; renderCameraView(); };
     ov.querySelector('#kkAsAutoBtn').onclick = (e) => { autoCapture = !autoCapture; e.currentTarget.classList.toggle('active', autoCapture); const sw = ov.querySelector('#kkAsShutter'); if (sw) sw.classList.toggle('is-auto', autoCapture); stableFrames = 0; setShutterProgress(0); };
+    const modesBar = ov.querySelector('#kkAsModes');
+    const syncModesBar = () => {
+      if (!modesBar) return;
+      modesBar.innerHTML = scanTab === 'ai'
+        ? `<button type="button" class="kk-as-mode-pill ${aiAction === 'summarize' ? 'active' : ''}" data-ai="summarize">Summarize</button><button type="button" class="kk-as-mode-pill ${aiAction === 'ask' ? 'active' : ''}" data-ai="ask">Ask AI</button>`
+        : MODES.map((m) => `<button type="button" class="kk-as-mode-pill ${m === activeMode ? 'active' : ''}" data-mode="${m}">${m}</button>`).join('');
+    };
     ov.querySelectorAll('.kk-as-seg-btn').forEach((b) => {
-      b.onclick = () => { scanTab = b.dataset.tab; renderCameraView(); };
+      b.onclick = () => {
+        if (scanTab === b.dataset.tab) return;
+        scanTab = b.dataset.tab;
+        ov.querySelectorAll('.kk-as-seg-btn').forEach((x) => x.classList.toggle('active', x.dataset.tab === scanTab));
+        syncModesBar();
+      };
     });
     ov.querySelector('#kkAsModes').onclick = (e) => {
       const btn = e.target.closest('[data-mode], [data-ai]');
@@ -1450,8 +1479,8 @@
               const mp = pc && pc.imageWidth && pc.imageHeight
                 ? Math.round((pc.imageWidth.max * pc.imageHeight.max) / 1000000)
                 : 0;
-              hdBadge.textContent = mp >= 2 ? `${mp}MP HD` : 'HD PHOTO';
-            }).catch(() => { if (hdBadge) hdBadge.textContent = 'HD PHOTO'; });
+              hdBadge.textContent = mp >= 2 ? `${mp}MP v3.3` : 'v3.3 HD';
+            }).catch(() => { if (hdBadge) hdBadge.textContent = 'v3.3 HD'; });
           }
         } catch (_) { imageCapture = null; }
       } else if (hdBadge && video.videoWidth) {

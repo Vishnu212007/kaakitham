@@ -1,4 +1,4 @@
-const STATIC_CACHE = 'kaakitham-static-v186-mmy4iwcfl';
+const STATIC_CACHE = 'kaakitham-static-v186-v33gk86';
 const RUNTIME_CACHE = 'kaakitham-runtime-v186';
 
 const CORE_ASSETS = [
