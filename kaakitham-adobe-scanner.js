@@ -1,5 +1,5 @@
 /*!
- * Kaakitham Adobe-Style Smart Document Scanner Pro (kaakitham-adobe-scanner.js v3.3 (5-Point Off-Center Lock + Zero-Restart Modes + 12MP HD + OCR))
+ * Kaakitham Adobe-Style Smart Document Scanner Pro (kaakitham-adobe-scanner.js v3.4 (Natural Color Balance + Confidence-Filtered OCR + 12MP HD))
  * Offline-first full-screen mobile & desktop document scanner inspired by Adobe Scan:
  *   - Foreground-vs-Background Color+Edge Segmentation (locks tightly onto documents/cards even on patterned surfaces!)
  *   - Full-screen dark viewfinder with Scan | AI Mode toggle (Summarize / Ask AI) + Document/Whiteboard/Book/ID Card modes
@@ -1005,68 +1005,99 @@
       }
       unsharpMask(d, 0.45);
     } else if (filterId === 'clean') {
-      // Whiteboard / Clean Doc: aggressive shadow flattening + bright white paper + vivid ink
+      // Whiteboard / Clean Doc: whiten neutral paper aggressively while keeping colored ink/cards natural
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
           const i = (y * w + x) * 4;
-          const loc = Math.max(55, sampleIllum(x, y));
-          const gain = Math.min(1.95, 240 / loc);
-          let r = Math.min(255, d[i] * gain);
-          let g = Math.min(255, d[i + 1] * gain);
-          let b = Math.min(255, d[i + 2] * gain);
+          const r0 = d[i], g0 = d[i + 1], b0 = d[i + 2];
+          const max0 = Math.max(r0, g0, b0), min0 = Math.min(r0, g0, b0);
+          const sat0 = max0 > 0 ? (max0 - min0) / max0 : 0;
+          const loc = Math.max(60, sampleIllum(x, y));
+          // Neutral paper gets full shadow leveling; saturated color ink/cards stay rich & unclipped
+          const rawGain = 236 / loc;
+          const gain = sat0 < 0.16
+            ? Math.min(1.85, rawGain)
+            : Math.min(1.18, 0.85 + rawGain * 0.22);
+          let r = Math.min(255, r0 * gain);
+          let g = Math.min(255, g0 * gain);
+          let b = Math.min(255, b0 * gain);
           const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-          const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
-          const sat = maxC > 0 ? (maxC - minC) / maxC : 0;
-          if (lum > 188 && sat < 0.24) {
-            const boost = Math.min(1, (lum - 188) / 48);
+          if (lum > 192 && sat0 < 0.16) {
+            const boost = Math.min(1, (lum - 192) / 44);
             r += (255 - r) * boost; g += (255 - g) * boost; b += (255 - b) * boost;
           } else {
-            r = (r - 128) * 1.20 + 134;
-            g = (g - 128) * 1.20 + 134;
-            b = (b - 128) * 1.20 + 134;
+            r = (r - 128) * 1.12 + 131;
+            g = (g - 128) * 1.12 + 131;
+            b = (b - 128) * 1.12 + 131;
           }
           d[i] = r < 0 ? 0 : r > 255 ? 255 : Math.round(r);
           d[i + 1] = g < 0 ? 0 : g > 255 ? 255 : Math.round(g);
           d[i + 2] = b < 0 ? 0 : b > 255 ? 255 : Math.round(b);
         }
       }
-      unsharpMask(d, 0.55);
+      unsharpMask(d, 0.52);
     } else {
-      // Auto Color (Adobe Scan signature look): Shadow leveling + percentile stretch + crisp sharpen
-      const hist = new Int32Array(256);
-      const targetBright = Math.min(238, Math.max(198, iRef * 1.22));
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          const i = (y * w + x) * 4;
-          const loc = Math.max(55, sampleIllum(x, y));
-          const gain = Math.max(0.92, Math.min(1.68, targetBright / loc));
-          const r = Math.min(255, d[i] * gain);
-          const g = Math.min(255, d[i + 1] * gain);
-          const b = Math.min(255, d[i + 2] * gain);
-          d[i] = r; d[i + 1] = g; d[i + 2] = b;
-          const lv = Math.min(255, Math.max(0, Math.round(0.299 * r + 0.587 * g + 0.114 * b)));
-          hist[lv]++;
+      // Auto Color (Adaptive): Paper-optimized leveling for white docs; natural vivid balance for colored cards/photos
+      let satSum = 0, satSamples = 0;
+      for (let i = 0; i < d.length; i += 32) {
+        const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+        satSum += mx > 0 ? (mx - mn) / mx : 0;
+        satSamples++;
+      }
+      const avgSat = satSum / Math.max(1, satSamples);
+      const isColorObject = avgSat > 0.24;
+
+      if (isColorObject) {
+        // Gentle illumination leveling + natural contrast + crisp sharpen (zero neon cyan clipping!)
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const i = (y * w + x) * 4;
+            const loc = Math.max(60, sampleIllum(x, y));
+            const gain = Math.max(0.95, Math.min(1.26, (iRef * 1.08) / loc));
+            for (let c = 0; c < 3; c++) {
+              let v = d[i + c] * gain;
+              v = (v - 128) * 1.10 + 132;
+              d[i + c] = v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
+            }
+          }
         }
+        unsharpMask(d, 0.42);
+      } else {
+        // White paper document: full shadow removal + 2%-98% levels stretch + sharp text
+        const hist = new Int32Array(256);
+        const targetBright = Math.min(238, Math.max(198, iRef * 1.22));
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const i = (y * w + x) * 4;
+            const loc = Math.max(55, sampleIllum(x, y));
+            const gain = Math.max(0.92, Math.min(1.65, targetBright / loc));
+            const r = Math.min(255, d[i] * gain);
+            const g = Math.min(255, d[i + 1] * gain);
+            const b = Math.min(255, d[i + 2] * gain);
+            d[i] = r; d[i + 1] = g; d[i + 2] = b;
+            const lv = Math.min(255, Math.max(0, Math.round(0.299 * r + 0.587 * g + 0.114 * b)));
+            hist[lv]++;
+          }
+        }
+        let acc = 0, lo = 0, hi = 255;
+        const loCut = nPx * 0.02, hiCut = nPx * 0.98;
+        for (let v = 0; v < 256; v++) {
+          acc += hist[v];
+          if (acc <= loCut) lo = v;
+          if (acc <= hiCut) hi = v;
+        }
+        const span = Math.max(60, hi - lo);
+        const scaleL = 236 / span;
+        for (let i = 0; i < d.length; i += 4) {
+          const r = (d[i] - lo) * scaleL + 10;
+          const g = (d[i + 1] - lo) * scaleL + 10;
+          const b = (d[i + 2] - lo) * scaleL + 10;
+          d[i] = r < 0 ? 0 : r > 255 ? 255 : Math.round(r);
+          d[i + 1] = g < 0 ? 0 : g > 255 ? 255 : Math.round(g);
+          d[i + 2] = b < 0 ? 0 : b > 255 ? 255 : Math.round(b);
+        }
+        unsharpMask(d, 0.48);
       }
-      // Compute 2nd and 98th luminance percentiles for gentle auto-levels
-      let acc = 0, lo = 0, hi = 255;
-      const loCut = nPx * 0.02, hiCut = nPx * 0.98;
-      for (let v = 0; v < 256; v++) {
-        acc += hist[v];
-        if (acc <= loCut) lo = v;
-        if (acc <= hiCut) hi = v;
-      }
-      const span = Math.max(55, hi - lo);
-      const scaleL = 236 / span;
-      for (let i = 0; i < d.length; i += 4) {
-        const r = (d[i] - lo) * scaleL + 10;
-        const g = (d[i + 1] - lo) * scaleL + 10;
-        const b = (d[i + 2] - lo) * scaleL + 10;
-        d[i] = r < 0 ? 0 : r > 255 ? 255 : Math.round(r);
-        d[i + 1] = g < 0 ? 0 : g > 255 ? 255 : Math.round(g);
-        d[i + 2] = b < 0 ? 0 : b > 255 ? 255 : Math.round(b);
-      }
-      unsharpMask(d, 0.48);
     }
 
     ctx.putImageData(img, 0, 0);
@@ -1208,7 +1239,7 @@
       <div class="kk-as-top">
         <button type="button" class="kk-as-icon-btn" id="kkAsClose" title="Close">\u2715</button>
         <div class="kk-as-title">Kaakitham Scan ${todayStr}</div>
-        <span class="kk-as-hd-badge" id="kkAsHdBadge">v3.3 HD</span>
+        <span class="kk-as-hd-badge" id="kkAsHdBadge">v3.4 HD</span>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlash" title="Flash / Torch">\u26A1</button>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlip" title="Flip Camera">\u21C4</button>
       </div>
@@ -1479,8 +1510,8 @@
               const mp = pc && pc.imageWidth && pc.imageHeight
                 ? Math.round((pc.imageWidth.max * pc.imageHeight.max) / 1000000)
                 : 0;
-              hdBadge.textContent = mp >= 2 ? `${mp}MP v3.3` : 'v3.3 HD';
-            }).catch(() => { if (hdBadge) hdBadge.textContent = 'v3.3 HD'; });
+              hdBadge.textContent = mp >= 2 ? `${mp}MP v3.4` : 'v3.4 HD';
+            }).catch(() => { if (hdBadge) hdBadge.textContent = 'v3.4 HD'; });
           }
         } catch (_) { imageCapture = null; }
       } else if (hdBadge && video.videoWidth) {
@@ -2072,10 +2103,24 @@
           }
         }
       });
-      const text = ((result && result.data && result.data.text) || '').trim();
+      let text = '';
+      const words = (result && result.data && Array.isArray(result.data.words)) ? result.data.words : null;
+      if (words && words.length) {
+        const goodWords = words
+          .filter((w) => w && typeof w.confidence === 'number' && w.confidence >= 58)
+          .map((w) => (w.text || '').trim())
+          .filter((t) => t.length >= 2 || /^[aAI0-9]$/.test(t));
+        if (goodWords.length >= 2) {
+          text = goodWords.join(' ').replace(/\s+([.,;:!?])/g, '$1').trim();
+        }
+      } else {
+        const rawT = ((result && result.data && result.data.text) || '').trim();
+        const avgConf = result && result.data && typeof result.data.confidence === 'number' ? result.data.confidence : 0;
+        if (avgConf >= 58 && rawT.length >= 4) text = rawT;
+      }
       pg.ocrText = text;
-      txtEl.value = text || '(No text detected on this page)';
-      titleEl.textContent = text ? `\u2728 Digitized (${text.split(/\s+/).length} words)` : '\u2728 Digitize Complete';
+      txtEl.value = text || 'No clear readable text detected on this scan.';
+      titleEl.textContent = text ? `\u2728 Digitized (${text.split(/\s+/).length} words)` : '\u2728 No Clear Text Found';
       if (showSummary && text) {
         sumEl.style.display = 'block';
         sumEl.innerHTML = '<strong>Quick Summary:</strong><br>' + buildOfflineSummary(text).replace(/\n/g, '<br>');
