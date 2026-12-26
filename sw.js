@@ -1,5 +1,5 @@
-const STATIC_CACHE = 'kaakitham-v2-7-exactids-my4p4cgj';
-const RUNTIME_CACHE = 'kaakitham-v2-7-exactids-my4p4cgj';
+const STATIC_CACHE = 'kaakitham-v1-3-0';
+const RUNTIME_CACHE = 'kaakitham-v1-3-0';
 
 const CORE_ASSETS = [
   './kaakitham-ppt-smartart.js',
@@ -159,7 +159,7 @@ self.addEventListener("fetch", (event) => { /* v88 localhost bypass */ if (self.
 });
 
 self.addEventListener('sync', (event) => {
-  if (event.tag === 'kaakitham-v2-7-exactids-my4p4cgj') {
+  if (event.tag === 'kaakitham-v1-3-0') {
     event.waitUntil(
       caches.open(STATIC_CACHE).then((cache) =>
         Promise.allSettled(CORE_ASSETS.map((url) => fetch(url).then((res) => (res && res.ok ? cache.put(url, res) : null)).catch(() => null)))
@@ -169,7 +169,7 @@ self.addEventListener('sync', (event) => {
 });
 
 self.addEventListener('periodicsync', (event) => {
-  if (event.tag === 'kaakitham-v2-7-exactids-my4p4cgj') {
+  if (event.tag === 'kaakitham-v1-3-0') {
     event.waitUntil(
       caches.open(STATIC_CACHE).then((cache) =>
         Promise.allSettled(CORE_ASSETS.map((url) => fetch(url, { cache: 'no-cache' }).then((res) => (res && res.ok ? cache.put(url, res) : null)).catch(() => null)))
