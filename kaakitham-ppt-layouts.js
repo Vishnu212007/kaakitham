@@ -817,7 +817,32 @@
     } catch (_) {}
   }
 
+  
+  /* kk-dedup-ribbon: hide duplicate compact strip when full MS PPT ribbon row is visible */
+  function dedupPptRibbonRows() {
+    try {
+      const rib = document.getElementById('editRibbon');
+      if (!rib) return;
+      const isPpt = isPptModeActive();
+      const panels = Array.from(rib.children).filter(el => el.nodeType === 1 && !el.matches('style, script'));
+      const hasRichRow = isPpt && /CLIPBOARD|ILLUSTRATIONS|TRANSITION TO THIS SLIDE|START SLIDE SHOW|THEMES|ADVANCED ANIMATION/.test(rib.textContent || '');
+      panels.forEach(p => {
+        const txt = (p.textContent || '').trim();
+        const isOldCompactRow =
+          (txt.includes('Brush Masks') && txt.includes('Cinema Present')) ||
+          (txt.includes('Title & Content') && txt.includes('Reset Slide') && !txt.includes('CLIPBOARD')) ||
+          (txt.includes('Clean') && txt.includes('Midnight') && txt.includes('Slide Master') && !txt.includes('VARIANTS')) ||
+          (txt.includes('Apply to All Slides') && txt.includes('Morph') && !txt.includes('TRANSITION TO THIS SLIDE')) ||
+          (txt.includes('Stagger Bullets') && !txt.includes('ADVANCED ANIMATION'));
+        if (isOldCompactRow) {
+          p.style.display = hasRichRow ? 'none' : '';
+        }
+      });
+    } catch (_) {}
+  }
+
   function dockTriggers() {
+    dedupPptRibbonRows();
     fixRightSidebarPdfLeak();
     const isPpt = isPptModeActive();
     if (!isPpt) return;
