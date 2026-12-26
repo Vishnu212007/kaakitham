@@ -601,7 +601,7 @@
         hubBtn.type = 'button';
         hubBtn.className = 'kk-hub-btn';
         hubBtn.setAttribute('data-kk-hub-trigger', '1');
-        hubBtn.textContent = '\u2728 Pro Studio \u25BE';
+        hubBtn.textContent = '\u2728 Studio \u25BE';
         hubBtn.title = 'Open all Kaakitham PDF Pro, PPT, AI & Export tools';
         hubBtn.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); toggleMenu(); });
 

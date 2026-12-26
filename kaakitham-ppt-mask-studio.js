@@ -1491,7 +1491,7 @@
           });
           anchor.insertAdjacentElement('afterend', topBtn);
         }
-        topBtn.style.display = isPpt ? 'inline-flex' : 'none';
+        topBtn.style.display = 'none';
       }
 
       // B. Right Sidebar Card — STRICTLY verify it is on the right side of viewport (rect.left > 55% width)
