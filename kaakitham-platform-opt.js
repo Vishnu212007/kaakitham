@@ -146,7 +146,9 @@
 
   function rescalePresentSlide() {
     const ov = document.getElementById('kkt-ppt-present');
-    document.body.classList.toggle('kk-present-open', !!ov);
+    const legacyPres = document.querySelector('#presentationOverlay, .presentation-overlay, #slideshowOverlay');
+    const legacyOpen = !!(legacyPres && window.getComputedStyle(legacyPres).display !== 'none');
+    document.body.classList.toggle('kk-present-open', !!ov || legacyOpen);
     if (!ov) {
       presentRotated = false;
       if (presentStageObs) { presentStageObs.disconnect(); presentStageObs = null; }
@@ -204,6 +206,26 @@
   }
 
   function bindPptPresentEnhancer() {
+    // Route top-bar Play/Present button directly to PPT Workspace v8 startPresent() when active
+    document.addEventListener("click", (e) => {
+      const pptRoot = document.getElementById("kkt-ppt-root");
+      if (!pptRoot || pptRoot.style.display === "none" || pptRoot.offsetParent === null) return;
+      const btn = e.target && e.target.closest && e.target.closest("button");
+      if (!btn || btn.closest("#kkt-ppt-root") || btn.closest("#kkt-ppt-present")) return;
+      const title = ((btn.title || "") + " " + (btn.getAttribute("aria-label") || "") + " " + (btn.textContent || "")).toLowerCase();
+      const isTopPlay = /present|slideshow|from beginning|from current/.test(title) || btn.id === "presentBtn" || btn.id === "pptPresentBtn";
+      if (isTopPlay) {
+        const v8Btn = Array.from(pptRoot.querySelectorAll(".kkt-ppt-bar button")).find((b) => /^present$/i.test((b.textContent || "").trim()));
+        if (v8Btn) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          v8Btn.click();
+          setTimeout(rescalePresentSlide, 80);
+          setTimeout(rescalePresentSlide, 260);
+        }
+      }
+    }, true);
+
     let sx = 0, sy = 0, active = false;
 
     document.addEventListener('touchstart', (e) => {
