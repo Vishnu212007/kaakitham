@@ -1,8 +1,8 @@
 /*!
- * Kaakitham Cross-Platform & Mobile-First Optimization Stylesheet (v2.0)
+ * Kaakitham Cross-Platform & Mobile-First Optimization Stylesheet (v2.1)
  * Targets: Android (Chrome/Samsung Internet), iOS/iPadOS Safari, Windows (Edge/Chrome/Firefox), macOS
- * Covers: Core Studio, Compress/Combine/ZIP, Word/PDF Editor, PPT Workspace v8, MS PPT Ribbon,
- *         AI Copilot, Studio Hub, and all Phase A/B/C & Pro Studio Modals.
+ * Covers: Core Studio, Compress/Combine/ZIP, Word/PDF Editor, PPT Workspace v8, PPT Present Mode,
+ *         MS PPT Ribbon, AI Copilot, Studio Hub, and all Phase A/B/C & Pro Studio Modals.
  * Desktop layout (> 768px) is completely preserved.
  */
 
@@ -71,6 +71,79 @@ html, body {
 }
 
 /* =========================================================================
+   1B. PPT FULLSCREEN PRESENT MODE FIX (ALL SCREENS — ZERO CLIPPING!)
+   Fixes flex-shrink horizontal clipping on portrait phones & fullscreen resize
+   ========================================================================= */
+#kkt-ppt-present {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: var(--kk-vh) !important;
+  background: #0b0f19 !important;
+  z-index: 99999 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  overflow: hidden !important;
+  touch-action: pan-y;
+}
+
+#kkt-ppt-present .kkt-ppt-present-stage {
+  position: relative !important;
+  width: 100% !important;
+  height: 100% !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+}
+
+#kkt-ppt-present .kkt-ppt-present-stage > * {
+  flex-shrink: 0 !important;
+  flex-grow: 0 !important;
+  max-width: none !important;
+  max-height: none !important;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55) !important;
+  transform-origin: center center !important;
+  transition: transform 0.22s ease;
+}
+
+#kkt-ppt-present .kkt-ppt-present-hud {
+  position: fixed !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  bottom: calc(14px + var(--kk-safe-bottom)) !important;
+  z-index: 100001 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  max-width: calc(100vw - 16px) !important;
+  padding: 6px 10px !important;
+  border-radius: 999px !important;
+  background: rgba(15, 23, 42, 0.9) !important;
+  border: 1px solid rgba(148, 163, 184, 0.28) !important;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  white-space: nowrap !important;
+}
+
+#kkt-ppt-present .kkt-ppt-present-hud button {
+  padding: 7px 11px !important;
+  font-size: 12.5px !important;
+  border-radius: 999px !important;
+  white-space: nowrap !important;
+}
+
+/* Hide background FABs while PPT Present is open */
+body.kk-present-open #kk-mob-quick-fab,
+body.kk-present-open #kk-mob-quick-sheet,
+body.kk-present-open .kk-mob-ai-fab {
+  display: none !important;
+}
+
+/* =========================================================================
    2. WINDOWS DESKTOP SCROLLBARS
    ========================================================================= */
 html[data-kk-os="windows"] ::-webkit-scrollbar {
@@ -126,11 +199,8 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
 
 /* =========================================================================
    4. PHONE-FIRST WORKSPACE OPTIMIZATION (<= 768px)
-   Fixes: cramped top chrome, narrow PPT sidebar, overlapping floating pills,
-          AI Copilot keyboard squish, overflowing Studio modals & wide A4 pages
    ========================================================================= */
 @media (max-width: 768px) {
-  /* 4A. Compact Top Header & Single-Row Horizontal Toolbars */
   header,
   .top-bar,
   .app-header {
@@ -149,7 +219,6 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
   }
   .kk-pdfpro-strip::-webkit-scrollbar { display: none; }
 
-  /* 4B. Prevent Floating Buttons from Overlapping Bottom Content (Compress / Combine / Home) */
   main,
   #welcomeView,
   #compressView,
@@ -161,7 +230,6 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     padding-bottom: calc(84px + var(--kk-safe-bottom)) !important;
   }
 
-  /* Compact AI Copilot FAB & tucked secondary floating pills (tagged by kaakitham-platform-opt.js) */
   .kk-mob-hidden-pill {
     display: none !important;
   }
@@ -177,12 +245,10 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     z-index: 950 !important;
   }
 
-  /* Lift AI FAB above the bottom slide strip when PPT workspace is active */
   body.kk-mob-ppt-active .kk-mob-ai-fab {
     bottom: calc(92px + var(--kk-safe-bottom)) !important;
   }
 
-  /* 4C. Mobile Quick-Tools Mini Toggle (holds Magic Tidy / Deck Doctor / Zoom cleanly) */
   #kk-mob-quick-fab {
     position: fixed;
     left: 12px;
@@ -229,9 +295,7 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     border: 1px solid #e2e8f0;
     box-shadow: 0 12px 32px rgba(15, 23, 42, 0.22);
   }
-  #kk-mob-quick-sheet.open {
-    display: flex;
-  }
+  #kk-mob-quick-sheet.open { display: flex; }
   body.kk-mob-ppt-active #kk-mob-quick-sheet {
     bottom: calc(136px + var(--kk-safe-bottom));
   }
@@ -248,7 +312,7 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     cursor: pointer;
   }
 
-  /* 4D. PPT WORKSPACE ON PHONES — Full-Width Canvas + Bottom Horizontal Slide Strip! */
+  /* PPT WORKSPACE ON PHONES — Full-Width Canvas + Bottom Horizontal Slide Strip */
   #kkt-ppt-root .kkt-ppt-bar {
     flex-wrap: nowrap !important;
     overflow-x: auto !important;
@@ -259,9 +323,7 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     min-height: 36px !important;
   }
   #kkt-ppt-root .kkt-ppt-bar::-webkit-scrollbar { display: none; }
-  #kkt-ppt-root .kkt-ppt-file {
-    display: none !important;
-  }
+  #kkt-ppt-root .kkt-ppt-file { display: none !important; }
   #kkt-ppt-root .kkt-ppt-btn {
     flex-shrink: 0 !important;
     white-space: nowrap !important;
@@ -270,7 +332,6 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     min-height: 30px !important;
   }
 
-  /* Flip left slide sidebar to a sleek horizontal strip at the bottom (PowerPoint/Google Slides Mobile style) */
   #kkt-ppt-root .kkt-ppt-main,
   #kkt-ppt-root.kkt-ppt-docked .kkt-ppt-main {
     flex-direction: column-reverse !important;
@@ -316,30 +377,23 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     overflow: hidden !important;
     text-overflow: ellipsis !important;
   }
-  #kkt-ppt-root .kkt-ppt-thumb-actions {
-    display: none !important;
-  }
+  #kkt-ppt-root .kkt-ppt-thumb-actions { display: none !important; }
 
   #kkt-ppt-root .kkt-ppt-scroll {
     width: 100% !important;
     flex: 1 1 auto !important;
     padding: 10px 6px !important;
   }
-  #kkt-ppt-root .kkt-ppt-stage {
-    padding: 4px !important;
-  }
+  #kkt-ppt-root .kkt-ppt-stage { padding: 4px !important; }
 
-  /* Also hide host left sidebar in PPT mode on phones so canvas gets 100% width */
   body.kk-mob-ppt-active #slideSidebar,
   body.kk-mob-ppt-active .slide-sidebar,
   body.kk-mob-ppt-active #kkt-ppt-host-thumbs {
     display: none !important;
   }
 
-  /* 4E. Compact & Collapsible MS PowerPoint Ribbon (#kk-ms-ppt-ribbon) */
-  #kk-ms-ppt-ribbon {
-    position: relative !important;
-  }
+  /* Compact & Collapsible MS PowerPoint Ribbon */
+  #kk-ms-ppt-ribbon { position: relative !important; }
   #kk-ms-ppt-ribbon .kk-msr-tabs {
     flex-wrap: nowrap !important;
     overflow-x: auto !important;
@@ -362,9 +416,7 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     padding: 4px 6px !important;
     gap: 6px !important;
   }
-  #kk-ms-ppt-ribbon .kk-msr-glabel {
-    display: none !important;
-  }
+  #kk-ms-ppt-ribbon .kk-msr-glabel { display: none !important; }
   #kk-ms-ppt-ribbon .kk-msr-btn {
     padding: 5px 8px !important;
     font-size: 11.5px !important;
@@ -395,18 +447,10 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     cursor: pointer;
   }
 
-  /* 4F. Word & PDF Editor on Phones: Hide Desktop Ruler & Fit Pages to Viewport */
-  .ruler,
-  #ruler,
-  #pageRuler,
-  .doc-ruler,
-  .kk-ruler {
-    display: none !important;
-  }
+  /* Word & PDF Editor on Phones */
+  .ruler, #ruler, #pageRuler, .doc-ruler, .kk-ruler { display: none !important; }
 
-  #pagesWrapper,
-  .pages-wrapper,
-  .editor-canvas {
+  #pagesWrapper, .pages-wrapper, .editor-canvas {
     padding: 10px 6px calc(84px + var(--kk-safe-bottom)) 6px !important;
     overflow-x: auto !important;
     -webkit-overflow-scrolling: touch;
@@ -420,7 +464,7 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     box-sizing: border-box !important;
   }
 
-  /* 4G. Studio Hub Menu (#kk-hub-menu) as Mobile Bottom Sheet */
+  /* Studio Hub Menu as Mobile Bottom Sheet */
   #kk-hub-menu {
     position: fixed !important;
     left: 8px !important;
@@ -435,7 +479,6 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     z-index: 9999 !important;
   }
 
-  /* 4H. AI Copilot Full-Width Mobile Sheet (Respects On-Screen Keyboard via --kk-vh) */
   .kk-mob-copilot-panel {
     position: fixed !important;
     inset: 0 !important;
@@ -447,7 +490,6 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     z-index: 10000 !important;
   }
 
-  /* 4I. Studio Modals, Popups & Phase A/B/C Dialogs Full-Width Stacking */
   .kk-msr-popup {
     position: fixed !important;
     left: 8px !important;
@@ -471,9 +513,7 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     border-radius: 14px !important;
   }
 
-  /* Non-blocking Toast Notifications */
-  .kk-hub-toast,
-  #kk-pm-toast {
+  .kk-hub-toast, #kk-pm-toast {
     pointer-events: none !important;
     max-width: calc(100vw - 24px) !important;
     font-size: 12px !important;
@@ -484,43 +524,26 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
    5. RESPONSIVE STACKING FOR PHONES & COMPACT TABLETS (<= 860px)
    ========================================================================= */
 @media (max-width: 860px) {
-  #kk-fx-overlay,
-  #kk-info-overlay,
-  #kk-vid-modal-overlay,
-  #kk-th-overlay,
-  #kk-wm-overlay,
-  #kk-tts-overlay,
-  #kk-dg-overlay {
+  #kk-fx-overlay, #kk-info-overlay, #kk-vid-modal-overlay,
+  #kk-th-overlay, #kk-wm-overlay, #kk-tts-overlay, #kk-dg-overlay {
     padding: calc(8px + var(--kk-safe-top)) 8px calc(8px + var(--kk-safe-bottom)) 8px !important;
   }
 
-  .kk-fx-modal,
-  .kk-info-modal,
-  .kk-th-modal,
-  .kk-wm-modal,
-  .kk-tts-modal,
-  .kk-dg-modal {
+  .kk-fx-modal, .kk-info-modal, .kk-th-modal,
+  .kk-wm-modal, .kk-tts-modal, .kk-dg-modal {
     width: 100vw !important;
     height: calc(var(--kk-vh) - 16px - var(--kk-safe-top) - var(--kk-safe-bottom)) !important;
     max-height: none !important;
     border-radius: 12px !important;
   }
 
-  .kk-fx-body,
-  .kk-info-body,
-  .kk-th-body,
-  .kk-wm-pane.active,
-  .kk-tts-body {
+  .kk-fx-body, .kk-info-body, .kk-th-body, .kk-wm-pane.active, .kk-tts-body {
     flex-direction: column !important;
     overflow-y: auto !important;
     -webkit-overflow-scrolling: touch;
   }
 
-  .kk-fx-side,
-  .kk-info-side,
-  .kk-th-right,
-  .kk-wm-side,
-  .kk-tts-left {
+  .kk-fx-side, .kk-info-side, .kk-th-right, .kk-wm-side, .kk-tts-left {
     width: 100% !important;
     max-width: 100% !important;
     border-left: none !important;
@@ -530,34 +553,15 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     overflow-y: visible !important;
   }
 
-  .kk-tts-left textarea {
-    min-height: 140px !important;
-  }
-
-  .kk-fx-stage-col,
-  .kk-info-stage-col,
-  .kk-wm-stage-col,
-  .kk-tts-right,
-  .kk-dg-stage {
+  .kk-tts-left textarea { min-height: 140px !important; }
+  .kk-fx-stage-col, .kk-info-stage-col, .kk-wm-stage-col, .kk-tts-right, .kk-dg-stage {
     flex: none !important;
     padding: 12px !important;
   }
-
-  #kkWmCanvas {
-    max-height: 36vh !important;
-  }
-
-  .kk-th-grid {
-    grid-template-columns: repeat(2, 1fr) !important;
-  }
-
-  .kk-vid-grid {
-    grid-template-columns: 1fr !important;
-  }
-
-  .kk-pres-nav-zone {
-    display: none !important;
-  }
+  #kkWmCanvas { max-height: 36vh !important; }
+  .kk-th-grid { grid-template-columns: repeat(2, 1fr) !important; }
+  .kk-vid-grid { grid-template-columns: 1fr !important; }
+  .kk-pres-nav-zone { display: none !important; }
 
   #kk-pres-grid {
     padding: calc(16px + var(--kk-safe-top)) 14px calc(88px + var(--kk-safe-bottom)) !important;

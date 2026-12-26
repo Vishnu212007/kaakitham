@@ -1,16 +1,14 @@
 /*!
- * Kaakitham Cross-Platform & Mobile-First Runtime Optimizer (v2.0)
+ * Kaakitham Cross-Platform & Mobile-First Runtime Optimizer (v2.1)
  * Targets: Android (Chrome/Samsung), iOS/iPadOS Safari, Windows, macOS
  * Automatically handles:
- *   1. OS, Touch & Phone Viewport Detection (data-kk-os, data-kk-touch, data-kk-mobile).
- *   2. Apple/Android PWA Meta Injection (viewport-fit=cover, apple-mobile-web-app-capable).
- *   3. Dynamic Visual Viewport Sync (--kk-vh synced with mobile virtual keyboard).
- *   4. Phone Floating-Pill Declutter: compacts AI Copilot FAB & tucks Magic Tidy / Deck Doctor /
- *      Zoom pills into a single non-overlapping "Tools" mini-button on phones (<= 768px).
- *   5. Phone PPT Workspace Enhancer: detects active PPT mode, injects Collapse/Expand Ribbon
- *      toggle, adds swipe-left/right slide navigation on the canvas, and auto-refits slide scale.
- *   6. Phone AI Copilot Full-Screen Sheet Adapter (prevents keyboard squish).
- *   7. Cinema Presenter Swipes, Diagram Builder Touch Drag Bridge, and macOS Cmd Shortcuts.
+ *   1. Universal Android / Google Drive File-Type Sniffer (fixes "Unsupported file type"
+ *      when Android Drive/WhatsApp hands over .docx / .pptx / .pdf files without extensions!).
+ *   2. PPT Fullscreen Present Mode Fixer: fixes horizontal clipping on portrait phones,
+ *      re-scales on fullscreen/orientation/resize, adds Rotate 90deg Landscape toggle & swipes!
+ *   3. OS, Touch & Phone Viewport Detection + Dynamic Visual Viewport Sync (--kk-vh).
+ *   4. Phone Floating-Pill Declutter (AI FAB + Tools mini-drawer) & Collapsible PPT Ribbon.
+ *   5. Phone AI Copilot Full-Screen Sheet Adapter, Cinema Presenter Swipes & Diagram Touch Bridge.
  */
 (function (global) {
   'use strict';
@@ -21,7 +19,266 @@
   const isPhoneWidth = () => window.innerWidth <= 768;
 
   // =========================================================================
-  // 1. PLATFORM & DEVICE DETECTION
+  // 1. UNIVERSAL ANDROID / GOOGLE DRIVE FILE EXTENSION & MAGIC-BYTE SNIFFER
+  //    Fixes "Unsupported file type: Document from Vishnu" / "VISHNU S"
+  // =========================================================================
+  const KNOWN_EXT_RE = /\.(docx|doc|pptx|ppt|pdf|xlsx|xls|zip|png|jpe?g|webp|gif|bmp|svg|txt|md|html?|rtf|csv|mp4|webm|mov)$/i;
+
+  const MIME_TO_EXT = {
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+    'application/msword': '.doc',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation': '.pptx',
+    'application/vnd.ms-powerpoint': '.ppt',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+    'application/pdf': '.pdf',
+    'application/zip': '.zip',
+    'image/png': '.png',
+    'image/jpeg': '.jpg',
+    'image/webp': '.webp',
+    'text/plain': '.txt',
+    'text/html': '.html',
+    'application/rtf': '.rtf'
+  };
+
+  const EXT_TO_MIME = {
+    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    '.doc': 'application/msword',
+    '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    '.ppt': 'application/vnd.ms-powerpoint',
+    '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    '.pdf': 'application/pdf',
+    '.zip': 'application/zip',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.txt': 'text/plain',
+    '.html': 'text/html'
+  };
+
+  async function sniffExtensionFromBytes(file) {
+    try {
+      const sliceSize = Math.min(file.size || 0, 131072); // 128 KB
+      if (sliceSize < 4) return null;
+      const buf = await file.slice(0, sliceSize).arrayBuffer();
+      const bytes = new Uint8Array(buf);
+
+      // %PDF-
+      if (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) {
+        return '.pdf';
+      }
+      // PNG
+      if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47) {
+        return '.png';
+      }
+      // JPEG
+      if (bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF) {
+        return '.jpg';
+      }
+      // WEBP (RIFF....WEBP)
+      if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+          bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) {
+        return '.webp';
+      }
+      // OLE2 legacy Office (.doc / .ppt)
+      if (bytes[0] === 0xD0 && bytes[1] === 0xCF && bytes[2] === 0x11 && bytes[3] === 0xE0) {
+        return '.doc';
+      }
+      // ZIP / OOXML (PK\x03\x04) — inspect entry names across header & end-of-central-directory
+      if (bytes[0] === 0x50 && bytes[1] === 0x4B && (bytes[2] === 0x03 || bytes[2] === 0x05)) {
+        const decodeAscii = (arr) => {
+          let s = '';
+          for (let i = 0; i < arr.length; i++) {
+            const c = arr[i];
+            s += (c >= 32 && c <= 126) ? String.fromCharCode(c) : ' ';
+          }
+          return s;
+        };
+        let text = decodeAscii(bytes);
+        // Also scan tail of ZIP (Central Directory has all filenames even if first entries are compressed media)
+        if (file.size > sliceSize) {
+          const tailStart = Math.max(0, file.size - 65536);
+          const tailBuf = await file.slice(tailStart, file.size).arrayBuffer();
+          text += ' ' + decodeAscii(new Uint8Array(tailBuf));
+        }
+        if (text.includes('word/document.xml') || text.includes('word/styles.xml') || text.includes('word/_rels')) {
+          return '.docx';
+        }
+        if (text.includes('ppt/presentation.xml') || text.includes('ppt/slides/')) {
+          return '.pptx';
+        }
+        if (text.includes('xl/workbook.xml') || text.includes('xl/worksheets/')) {
+          return '.xlsx';
+        }
+        return '.zip';
+      }
+      // Plain text / HTML fallback
+      const headStr = new TextDecoder('utf-8', { fatal: false }).decode(bytes.slice(0, 512)).trim();
+      if (/^<!doctype html|^<html/i.test(headStr)) return '.html';
+      if (/^\{\\rtf/i.test(headStr)) return '.rtf';
+    } catch (_) {}
+    return null;
+  }
+
+  async function normalizeAndroidFile(file) {
+    if (!file || KNOWN_EXT_RE.test(file.name || '')) return { file, changed: false };
+
+    let ext = null;
+    const mime = (file.type || '').toLowerCase().split(';')[0].trim();
+    if (mime && MIME_TO_EXT[mime] && mime !== 'application/zip') {
+      ext = MIME_TO_EXT[mime];
+    }
+    if (!ext) {
+      ext = await sniffExtensionFromBytes(file);
+    }
+    if (!ext) return { file, changed: false };
+
+    const cleanBase = (file.name || 'document').replace(/[.\s]+$/, '') || 'document';
+    const newName = cleanBase + ext;
+    const newMime = EXT_TO_MIME[ext] || file.type || 'application/octet-stream';
+    const wrapped = new File([file], newName, { type: newMime, lastModified: file.lastModified || Date.now() });
+    console.info(`[KaakithamPlatformOpt] Normalized extensionless file "${file.name}" -> "${newName}" (${newMime})`);
+    return { file: wrapped, changed: true };
+  }
+
+  function bindUniversalFileSniffer() {
+    document.addEventListener('change', (e) => {
+      const input = e.target;
+      if (!input || input.tagName !== 'INPUT' || input.type !== 'file') return;
+      if (input.dataset.kkSniffBypass === '1') {
+        delete input.dataset.kkSniffBypass;
+        return;
+      }
+      const files = input.files ? Array.from(input.files) : [];
+      if (!files.length) return;
+
+      const needsSniff = files.some((f) => !KNOWN_EXT_RE.test(f.name || ''));
+      if (!needsSniff) return;
+
+      // Pause this change event while we inspect magic bytes, then re-fire cleanly
+      e.stopImmediatePropagation();
+      e.preventDefault();
+
+      Promise.all(files.map(normalizeAndroidFile)).then((results) => {
+        try {
+          const dt = new DataTransfer();
+          results.forEach((r) => dt.items.add(r.file));
+          input.files = dt.files;
+        } catch (err) {
+          console.warn('[KaakithamPlatformOpt] DataTransfer fallback:', err);
+        }
+        input.dataset.kkSniffBypass = '1';
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    }, true);
+  }
+
+  // =========================================================================
+  // 2. PPT FULLSCREEN PRESENT MODE FIXER (ZERO CLIPPING + ROTATE 90° + SWIPE)
+  // =========================================================================
+  let presentRotated = false;
+
+  function rescalePresentSlide() {
+    const ov = document.getElementById('kkt-ppt-present');
+    document.body.classList.toggle('kk-present-open', !!ov);
+    if (!ov) {
+      presentRotated = false;
+      return;
+    }
+
+    const stage = ov.querySelector('.kkt-ppt-present-stage');
+    const slide = stage && stage.firstElementChild;
+    if (!stage || !slide) return;
+
+    const vw = (window.visualViewport && window.visualViewport.width) || window.innerWidth;
+    const vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+
+    const natW = parseFloat(slide.style.width) || slide.offsetWidth || 960;
+    const natH = parseFloat(slide.style.height) || slide.offsetHeight || 540;
+
+    // Leave clean room for HUD pill at bottom
+    const padX = presentRotated ? 68 : 14;
+    const padY = presentRotated ? 14 : 76;
+    const availW = Math.max(180, vw - padX);
+    const availH = Math.max(180, vh - padY);
+
+    let scale;
+    if (presentRotated) {
+      // Slide rotated 90deg: natW spans availH, natH spans availW
+      scale = Math.min(availH / natW, availW / natH);
+      slide.style.transform = `rotate(90deg) scale(${scale.toFixed(4)})`;
+    } else {
+      scale = Math.min(availW / natW, availH / natH);
+      slide.style.transform = `scale(${scale.toFixed(4)})`;
+    }
+    slide.style.transformOrigin = 'center center';
+    slide.style.flexShrink = '0';
+    slide.style.maxWidth = 'none';
+    slide.style.maxHeight = 'none';
+
+    // Inject Rotate 90deg button into HUD for phones/tablets
+    const hud = ov.querySelector('.kkt-ppt-present-hud');
+    if (hud && !hud.querySelector('#kk-present-rotate-btn')) {
+      const rotBtn = document.createElement('button');
+      rotBtn.id = 'kk-present-rotate-btn';
+      rotBtn.type = 'button';
+      rotBtn.title = 'Rotate 90\u00B0 for Fullscreen Landscape';
+      rotBtn.textContent = '\u27F3 Rotate';
+      rotBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        presentRotated = !presentRotated;
+        rotBtn.style.background = presentRotated ? '#2563eb' : '';
+        rotBtn.style.color = presentRotated ? '#fff' : '';
+        rescalePresentSlide();
+      });
+      hud.appendChild(rotBtn);
+    }
+  }
+
+  function bindPptPresentEnhancer() {
+    let sx = 0, sy = 0, active = false;
+
+    document.addEventListener('touchstart', (e) => {
+      const ov = document.getElementById('kkt-ppt-present');
+      if (!ov || e.touches.length !== 1) return;
+      if (e.target.closest('.kkt-ppt-present-hud')) return;
+      sx = e.touches[0].clientX;
+      sy = e.touches[0].clientY;
+      active = true;
+    }, { passive: true });
+
+    document.addEventListener('touchend', (e) => {
+      if (!active) return;
+      active = false;
+      const ov = document.getElementById('kkt-ppt-present');
+      if (!ov) return;
+      const t = e.changedTouches[0];
+      if (!t) return;
+      const dx = t.clientX - sx;
+      const dy = t.clientY - sy;
+      // When rotated 90deg, swipe up/down navigates slides; normally swipe left/right
+      const primary = presentRotated ? dy : dx;
+      const cross = presentRotated ? dx : dy;
+      if (Math.abs(primary) > 48 && Math.abs(primary) > Math.abs(cross) * 1.4) {
+        const btns = Array.from(ov.querySelectorAll('.kkt-ppt-present-hud button'));
+        const target = primary < 0
+          ? btns.find((b) => /next/i.test(b.textContent || ''))
+          : btns.find((b) => /prev/i.test(b.textContent || ''));
+        if (target) target.click();
+      }
+    }, { passive: true });
+
+    document.addEventListener('fullscreenchange', () => {
+      setTimeout(rescalePresentSlide, 80);
+      setTimeout(rescalePresentSlide, 260);
+    });
+    window.addEventListener('orientationchange', () => {
+      setTimeout(rescalePresentSlide, 140);
+      setTimeout(rescalePresentSlide, 380);
+    });
+  }
+
+  // =========================================================================
+  // 3. PLATFORM & DEVICE DETECTION
   // =========================================================================
   function detectPlatform() {
     const ua = navigator.userAgent || '';
@@ -46,9 +303,6 @@
     return { os, isTouch };
   }
 
-  // =========================================================================
-  // 2. APPLE & ANDROID VIEWPORT / PWA META OPTIMIZATION
-  // =========================================================================
   function ensureMobileMetaTags() {
     const vp = document.querySelector('meta[name="viewport"]');
     if (vp) {
@@ -57,7 +311,6 @@
         vp.setAttribute('content', content + ', viewport-fit=cover');
       }
     }
-
     const addMeta = (name, content) => {
       if (!document.querySelector(`meta[name="${name}"]`)) {
         const m = document.createElement('meta');
@@ -66,16 +319,12 @@
         document.head.appendChild(m);
       }
     };
-
     addMeta('apple-mobile-web-app-capable', 'yes');
     addMeta('apple-mobile-web-app-status-bar-style', 'black-translucent');
     addMeta('mobile-web-app-capable', 'yes');
     addMeta('format-detection', 'telephone=no');
   }
 
-  // =========================================================================
-  // 3. VISUAL VIEWPORT SYNC (ANDROID / iOS KEYBOARD & BROWSER BARS)
-  // =========================================================================
   function syncViewportHeight() {
     const h = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
     document.documentElement.style.setProperty('--kk-vh', Math.round(h) + 'px');
@@ -122,7 +371,6 @@
       });
     }
 
-    // Rebuild sheet buttons from hidden floating pills
     sheet.innerHTML = '';
     const seen = new Set();
     hiddenPills.forEach((pill) => {
@@ -148,10 +396,9 @@
     const mobile = isPhoneWidth();
     hiddenPills = [];
 
-    // Scan fixed bottom buttons/pills across the page
     const candidates = document.querySelectorAll('button, [role="button"]');
     candidates.forEach((el) => {
-      if (el.id === 'kk-mob-quick-fab' || el.closest('#kk-mob-quick-sheet')) return;
+      if (el.id === 'kk-mob-quick-fab' || el.closest('#kk-mob-quick-sheet') || el.closest('#kkt-ppt-present') || el.closest('#kk-adobe-scan-ov')) return;
       const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
       if (!txt || txt.length > 32) return;
 
@@ -198,7 +445,6 @@
 
     document.body.classList.toggle('kk-mob-ppt-active', pptActive && isPhoneWidth());
 
-    // Inject Collapse/Expand Ribbon toggle on #kk-ms-ppt-ribbon for phones
     const ribbon = document.getElementById('kk-ms-ppt-ribbon');
     if (ribbon && isPhoneWidth()) {
       let btn = document.getElementById('kk-mob-ribbon-toggle');
@@ -215,7 +461,6 @@
         });
         ribbon.appendChild(btn);
       }
-      // Start with ribbon collapsed on phones when entering PPT mode so slide gets max height
       if (pptActive && !wasActive && !ribbon.dataset.kkMobInit) {
         ribbon.dataset.kkMobInit = '1';
         ribbon.classList.add('kk-mob-ribbon-collapsed');
@@ -223,7 +468,6 @@
       }
     }
 
-    // Trigger slide auto-fit resize when entering PPT mode on mobile
     if (pptActive && !wasActive && isPhoneWidth()) {
       setTimeout(() => window.dispatchEvent(new Event('resize')), 120);
       setTimeout(() => window.dispatchEvent(new Event('resize')), 380);
@@ -275,7 +519,7 @@
       if (el.children.length < 2) continue;
       const cs = window.getComputedStyle(el);
       if (cs.position !== 'fixed') continue;
-      if (el.id === 'kk-hub-menu' || el.id === 'kk-mob-quick-sheet') continue;
+      if (el.id === 'kk-hub-menu' || el.id === 'kk-mob-quick-sheet' || el.id === 'kkt-ppt-present' || el.id === 'kk-adobe-scan-ov') continue;
       const txt = el.textContent || '';
       if (txt.includes('Kaakitham AI Copilot') && txt.includes('Smart Local')) {
         el.classList.toggle('kk-mob-copilot-panel', mobile);
@@ -285,11 +529,10 @@
   }
 
   // =========================================================================
-  // 7. TOUCH SWIPE GESTURES FOR CINEMA PRESENTER (iOS / iPadOS / ANDROID)
+  // 7. CINEMA PRESENTER SWIPES, DIAGRAM TOUCH BRIDGE & PLATFORM SHORTCUTS
   // =========================================================================
   function bindPresenterSwipes() {
     let startX = 0, startY = 0, active = false;
-
     document.addEventListener('touchstart', (e) => {
       const pres = document.getElementById('kk-pres-overlay');
       if (!pres || !pres.classList.contains('open')) return;
@@ -299,7 +542,6 @@
       startY = e.touches[0].clientY;
       active = true;
     }, { passive: true });
-
     document.addEventListener('touchend', (e) => {
       if (!active) return;
       active = false;
@@ -309,46 +551,32 @@
       if (!t) return;
       const dx = t.clientX - startX;
       const dy = t.clientY - startY;
-
       if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-        const btn = dx < 0
-          ? document.getElementById('kkPresNext')
-          : document.getElementById('kkPresPrev');
+        const btn = dx < 0 ? document.getElementById('kkPresNext') : document.getElementById('kkPresPrev');
         if (btn) btn.click();
       }
     }, { passive: true });
   }
 
-  // =========================================================================
-  // 8. TOUCH & APPLE PENCIL DRAG BRIDGE FOR DIAGRAM BUILDER (#kkDgSvg)
-  // =========================================================================
   function bindDiagramTouchBridge() {
     const fireMouse = (type, touch, target) => {
       if (!touch || !target) return;
-      const ev = new MouseEvent(type, {
-        bubbles: true,
-        cancelable: true,
-        clientX: touch.clientX,
-        clientY: touch.clientY,
-        button: 0
-      });
-      target.dispatchEvent(ev);
+      target.dispatchEvent(new MouseEvent(type, {
+        bubbles: true, cancelable: true, clientX: touch.clientX, clientY: touch.clientY, button: 0
+      }));
     };
-
     document.addEventListener('touchstart', (e) => {
       const svg = e.target && e.target.closest && e.target.closest('#kkDgSvg');
       if (!svg || e.touches.length !== 1) return;
       e.preventDefault();
       fireMouse('mousedown', e.touches[0], e.target);
     }, { passive: false });
-
     document.addEventListener('touchmove', (e) => {
       const svg = e.target && e.target.closest && e.target.closest('#kkDgSvg');
       if (!svg || e.touches.length !== 1) return;
       e.preventDefault();
       fireMouse('mousemove', e.touches[0], svg);
     }, { passive: false });
-
     document.addEventListener('touchend', (e) => {
       const svg = e.target && e.target.closest && e.target.closest('#kkDgSvg');
       if (!svg) return;
@@ -356,9 +584,6 @@
     }, { passive: true });
   }
 
-  // =========================================================================
-  // 9. macOS Cmd SHORTCUTS & MOBILE VIDEO FALLBACK GUIDANCE
-  // =========================================================================
   function bindPlatformShortcuts(info) {
     if (info.os === 'macos') {
       document.addEventListener('keydown', (e) => {
@@ -368,7 +593,6 @@
         }
       });
     }
-
     if (info.os === 'ios' || info.os === 'android') {
       const obs = new MutationObserver(() => {
         const note = document.querySelector('#kk-vid-modal-overlay .kk-vid-note');
@@ -384,7 +608,7 @@
   }
 
   // =========================================================================
-  // 10. THROTTLED DOM WATCHER & INIT
+  // 8. THROTTLED DOM WATCHER & INIT
   // =========================================================================
   let rafPending = false;
   function scheduleMobileSync() {
@@ -392,6 +616,7 @@
     rafPending = true;
     requestAnimationFrame(() => {
       rafPending = false;
+      rescalePresentSlide();
       syncPptMobileState();
       optimizeFloatingPillsForPhone();
       adaptAiCopilotForPhone();
@@ -402,13 +627,18 @@
     const info = detectPlatform();
     ensureMobileMetaTags();
     syncViewportHeight();
+    bindUniversalFileSniffer();
+    bindPptPresentEnhancer();
 
     window.addEventListener('resize', () => {
       syncViewportHeight();
       scheduleMobileSync();
     });
     if (window.visualViewport) {
-      window.visualViewport.addEventListener('resize', syncViewportHeight);
+      window.visualViewport.addEventListener('resize', () => {
+        syncViewportHeight();
+        rescalePresentSlide();
+      });
     }
 
     bindPresenterSwipes();
@@ -423,13 +653,15 @@
     const domObs = new MutationObserver(scheduleMobileSync);
     domObs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
 
-    console.info(`[KaakithamPlatformOpt v2] Optimized for ${info.os.toUpperCase()} (touch=${info.isTouch}, mobile=${isPhoneWidth()}).`);
+    console.info(`[KaakithamPlatformOpt v2.1] Active (${info.os.toUpperCase()}, mobile=${isPhoneWidth()}): Drive File Sniffer + PPT Present Fix + Mobile UI.`);
   }
 
   global.KaakithamPlatformOpt = {
     detect: detectPlatform,
     syncViewport: syncViewportHeight,
-    syncMobile: scheduleMobileSync
+    syncMobile: scheduleMobileSync,
+    rescalePresent: rescalePresentSlide,
+    normalizeFile: normalizeAndroidFile
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

@@ -68,6 +68,7 @@ const CORE_ASSETS = [
   './kaakitham-text-to-slides.js',
   './kaakitham-diagram-builder.js',
   './kaakitham-platform-opt.js',
+  './kaakitham-adobe-scanner.js',
   './kaakitham-studio-hub.js',
   './kaakitham-platform-opt.css',
   './kaakitham-3d-tricks.js',
