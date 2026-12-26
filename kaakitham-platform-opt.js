@@ -1,15 +1,17 @@
 /*!
- * Kaakitham Cross-Platform & Mobile-First Runtime Optimizer (v2.2 — Zero-Lag 60fps Edition)
+ * Kaakitham Cross-Platform & Mobile-First Runtime Optimizer (v2.4 — Word + PDF Pro Touch Edition)
  * Targets: Android (Chrome/Samsung), iOS/iPadOS Safari, Windows, macOS
  * Performance Architecture:
  *   - Scans ONLY direct children of document.body (no full-DOM div/getComputedStyle reflows)
  *   - Debounced 350ms childList-only observer (never watches style/class mutations)
- *   - Diff-checked quick-tools drawer (zero redundant innerHTML rebuilds)
+ *   - Event-driven floating Word formatting bar (focusin/focusout + visualViewport)
  * Features:
  *   1. Universal Android / Google Drive File-Type Sniffer (MIME + magic bytes + ZIP OOXML)
  *   2. PPT Fullscreen Present Mode Fixer (zero clipping, Rotate 90deg, swipe navigation)
- *   3. Phone Floating-Pill Declutter (AI FAB + Tools mini-drawer) & Collapsible PPT Ribbon
- *   4. Phone AI Copilot Full-Screen Sheet Adapter, Cinema Presenter Swipes & Diagram Touch Bridge
+ *   3. Native Android Back (<) Step-by-Step Navigation (word bar, scanner, modals, PPT, home)
+ *   4. Floating Keyboard-Aware Mobile Word Formatting Bar (B/I/U/S/H1-H2/Lists/Align/Highlight/Undo/Redo)
+ *   5. Phone Floating-Pill Declutter (AI FAB + Tools mini-drawer) & Collapsible PPT Ribbon
+ *   6. Phone AI Copilot Full-Screen Sheet Adapter, Cinema Presenter Swipes & Diagram Touch Bridge
  */
 (function (global) {
   'use strict';
@@ -206,7 +208,6 @@
   }
 
   function bindPptPresentEnhancer() {
-    // Route top-bar Play/Present button directly to PPT Workspace v8 startPresent() when active
     document.addEventListener("click", (e) => {
       const pptRoot = document.getElementById("kkt-ppt-root");
       if (!pptRoot || pptRoot.style.display === "none" || pptRoot.offsetParent === null) return;
@@ -266,7 +267,191 @@
     });
   }
 
-  
+  // =========================================================================
+  // 2A. FLOATING KEYBOARD-AWARE MOBILE WORD FORMATTING BAR (ZERO-LAG)
+  // =========================================================================
+  let activeWordEditable = null;
+  let wordBarEl = null;
+  let wordBarRaf = 0;
+  let alignStep = 0;
+  let headingStep = 0;
+  const ALIGN_CMDS = ['justifyLeft', 'justifyCenter', 'justifyRight'];
+  const HEADING_TAGS = ['H1', 'H2', 'P'];
+
+  function isWordEditableTarget(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.closest('#kkt-ppt-root, #kk-adobe-scan-ov, #kk-hub-menu, .kk-mob-copilot-panel, #kk-mob-word-bar')) return false;
+    if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') return false;
+    const ce = el.closest('[contenteditable="true"], .page-content');
+    if (!ce) return false;
+    if (ce.closest('.ppt-slide, #kkt-ppt-root')) return false;
+    return !!(ce.closest('.doc-page, #pagesWrapper, .pages-wrapper, .editor-canvas') || ce.classList.contains('page-content'));
+  }
+
+  function positionWordBar() {
+    if (!wordBarEl || !wordBarEl.classList.contains('open')) return;
+    const vv = window.visualViewport;
+    if (vv) {
+      const barH = wordBarEl.offsetHeight || 46;
+      const topPos = Math.max(0, Math.round(vv.offsetTop + vv.height - barH));
+      wordBarEl.style.top = topPos + 'px';
+      wordBarEl.style.bottom = 'auto';
+    } else {
+      wordBarEl.style.top = 'auto';
+      wordBarEl.style.bottom = 'var(--kk-safe-bottom)';
+    }
+  }
+
+  function syncKeyboardOpenClass() {
+    if (!isPhoneWidth()) {
+      document.body.classList.remove('kk-mob-kb-open');
+      return;
+    }
+    const vv = window.visualViewport;
+    const kbHeight = vv ? (window.innerHeight - vv.height) : 0;
+    const wordOpen = !!(wordBarEl && wordBarEl.classList.contains('open'));
+    document.body.classList.toggle('kk-mob-kb-open', wordOpen || kbHeight > 140);
+  }
+
+  function updateWordBarStates() {
+    if (!wordBarEl || !wordBarEl.classList.contains('open')) return;
+    const btns = wordBarEl.querySelectorAll('[data-state-cmd]');
+    for (let i = 0; i < btns.length; i++) {
+      const b = btns[i];
+      const cmd = b.getAttribute('data-state-cmd');
+      let on = false;
+      try { on = !!document.queryCommandState(cmd); } catch (_) {}
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+
+  function hideWordBar() {
+    activeWordEditable = null;
+    if (wordBarEl) wordBarEl.classList.remove('open');
+    syncKeyboardOpenClass();
+  }
+
+  function ensureWordBar() {
+    if (wordBarEl) return wordBarEl;
+    const bar = document.createElement('div');
+    bar.id = 'kk-mob-word-bar';
+    bar.setAttribute('role', 'toolbar');
+    bar.setAttribute('aria-label', 'Mobile Word Formatting');
+
+    const actions = [
+      { label: '\u21B6', title: 'Undo', cmd: 'undo' },
+      { label: '\u21B7', title: 'Redo', cmd: 'redo' },
+      { sep: true },
+      { label: 'B', title: 'Bold', cmd: 'bold', state: 'bold' },
+      { label: 'I', title: 'Italic', cmd: 'italic', state: 'italic', style: 'font-style:italic;' },
+      { label: 'U', title: 'Underline', cmd: 'underline', state: 'underline', style: 'text-decoration:underline;' },
+      { label: 'S', title: 'Strikethrough', cmd: 'strikeThrough', state: 'strikeThrough', style: 'text-decoration:line-through;' },
+      { sep: true },
+      { label: 'H', title: 'Cycle Heading (H1/H2/P)', action: 'heading' },
+      { label: '\u2022 List', title: 'Bulleted List', cmd: 'insertUnorderedList', state: 'insertUnorderedList' },
+      { label: '1. List', title: 'Numbered List', cmd: 'insertOrderedList', state: 'insertOrderedList' },
+      { label: '\u2261', title: 'Cycle Alignment', action: 'align' },
+      { label: '\uD83D\uDD8D', title: 'Highlight Yellow', action: 'hilite' },
+      { label: '\u2715', title: 'Clear Formatting', cmd: 'removeFormat' },
+      { label: '\u2328', title: 'Hide Keyboard', action: 'done', cls: 'kk-wb-done' }
+    ];
+
+    actions.forEach((a) => {
+      if (a.sep) {
+        const s = document.createElement('span');
+        s.className = 'kk-wb-sep';
+        bar.appendChild(s);
+        return;
+      }
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.tabIndex = -1;
+      btn.className = 'kk-wb-btn' + (a.cls ? ' ' + a.cls : '');
+      btn.textContent = a.label;
+      btn.title = a.title;
+      if (a.style) btn.setAttribute('style', a.style);
+      if (a.state) btn.setAttribute('data-state-cmd', a.state);
+
+      // Keep soft keyboard & text selection intact while allowing smooth horizontal scroll
+      btn.addEventListener('mousedown', (e) => e.preventDefault());
+
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (a.action === 'done') {
+          if (activeWordEditable && activeWordEditable.blur) activeWordEditable.blur();
+          if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+          hideWordBar();
+          return;
+        }
+        try {
+          if (a.cmd) {
+            document.execCommand(a.cmd, false, null);
+          } else if (a.action === 'heading') {
+            const tag = HEADING_TAGS[headingStep % HEADING_TAGS.length];
+            headingStep++;
+            document.execCommand('formatBlock', false, tag);
+            btn.textContent = tag === 'P' ? 'H' : tag;
+          } else if (a.action === 'align') {
+            alignStep = (alignStep + 1) % ALIGN_CMDS.length;
+            document.execCommand(ALIGN_CMDS[alignStep], false, null);
+          } else if (a.action === 'hilite') {
+            const cur = (document.queryCommandValue('hiliteColor') || '').toLowerCase();
+            const isYellow = cur.includes('254') || cur.includes('fef08a') || cur.includes('yellow');
+            document.execCommand('hiliteColor', false, isYellow ? 'transparent' : '#fef08a');
+          }
+        } catch (_) {}
+        updateWordBarStates();
+      });
+
+      bar.appendChild(btn);
+    });
+
+    document.body.appendChild(bar);
+    wordBarEl = bar;
+    return bar;
+  }
+
+  function bindMobileWordBar() {
+    document.addEventListener('focusin', (e) => {
+      if (!isPhoneWidth()) return;
+      if (isWordEditableTarget(e.target)) {
+        activeWordEditable = e.target.closest('[contenteditable="true"], .page-content') || e.target;
+        const bar = ensureWordBar();
+        bar.classList.add('open');
+        positionWordBar();
+        syncKeyboardOpenClass();
+        updateWordBarStates();
+      }
+    });
+
+    document.addEventListener('focusout', (e) => {
+      if (!wordBarEl || !wordBarEl.classList.contains('open')) return;
+      const next = e.relatedTarget;
+      if (next && (wordBarEl.contains(next) || isWordEditableTarget(next))) return;
+      setTimeout(() => {
+        const ae = document.activeElement;
+        if (!ae || (!wordBarEl.contains(ae) && !isWordEditableTarget(ae))) {
+          hideWordBar();
+        }
+      }, 120);
+    });
+
+    document.addEventListener('selectionchange', () => {
+      if (!wordBarEl || !wordBarEl.classList.contains('open')) return;
+      if (wordBarRaf) return;
+      wordBarRaf = requestAnimationFrame(() => {
+        wordBarRaf = 0;
+        updateWordBarStates();
+      });
+    });
+
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('scroll', positionWordBar);
+    }
+  }
+
   // =========================================================================
   // 2B. NATIVE ANDROID BACK BUTTON (<) STEP-BY-STEP NAVIGATION
   //     Prevents phone Back (<) from exiting Kaakitham; steps back cleanly!
@@ -296,6 +481,14 @@
   }
 
   function handleHardwareBack() {
+    // 0. Floating Word Formatting Bar / Active Mobile Keyboard
+    if (wordBarEl && wordBarEl.classList.contains('open')) {
+      if (activeWordEditable && activeWordEditable.blur) activeWordEditable.blur();
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      hideWordBar();
+      return true;
+    }
+
     // 1. Adobe Document Scanner step-back (crop -> review -> camera -> close)
     if (global.KaakithamAdobeScanner && global.KaakithamAdobeScanner.handleBack && global.KaakithamAdobeScanner.handleBack()) {
       return true;
@@ -336,12 +529,13 @@
       return true;
     }
 
-    // 5. Open Studio Modals / Popups
+    // 5. Open Studio, PDF Pro & QR Modals / Popups
     const openModalSelectors = [
       "#kk-fx-overlay.open", "#kk-info-overlay.open", "#kk-vid-modal-overlay.open",
       "#kk-th-overlay.open", "#kk-wm-overlay.open", "#kk-tts-overlay.open",
       "#kk-dg-overlay.open", "#kk-proj-overlay.open", "#kk-ppt-mask-pane",
-      ".kk-msr-popup"
+      ".kk-msr-popup", "#kk-qr-overlay.open", ".kk-pdfpro-overlay.open",
+      "[id^='kk-pdfpro-'].open", ".kk-pdfpro-modal.open"
     ];
     for (let i = 0; i < openModalSelectors.length; i++) {
       const m = document.querySelector(openModalSelectors[i]);
@@ -355,7 +549,7 @@
     // 6. AI Copilot Drawer
     const copilot = document.querySelector(".kk-mob-copilot-panel");
     if (copilot && window.getComputedStyle(copilot).display !== "none") {
-      const closeBtn = Array.from(copilot.querySelectorAll("button")).find((b) => /^[x×✕]$/i.test((b.textContent || "").trim()));
+      const closeBtn = Array.from(copilot.querySelectorAll("button")).find((b) => /^[x\u00D7\u2715]$/i.test((b.textContent || "").trim()));
       if (closeBtn) { closeBtn.click(); return true; }
     }
 
@@ -382,7 +576,6 @@
 
   function bindAndroidBackNavigation() {
     pushBackTrap();
-    // Re-arm trap on first user tap so browsers allow history.pushState cleanly
     document.addEventListener("pointerdown", () => pushBackTrap(), { once: true, passive: true });
 
     window.addEventListener("popstate", () => {
@@ -391,7 +584,6 @@
         pushBackTrap();
         return;
       }
-      // On Home screen: double-back within 2.2s to actually exit
       const now = Date.now();
       if (now - lastBackToastAt < 2200) {
         history.back();
@@ -446,6 +638,11 @@
     const h = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
     document.documentElement.style.setProperty('--kk-vh', Math.round(h) + 'px');
     document.documentElement.setAttribute('data-kk-mobile', isPhoneWidth() ? '1' : '0');
+    if (!isPhoneWidth()) hideWordBar();
+    else {
+      positionWordBar();
+      syncKeyboardOpenClass();
+    }
   }
 
   // =========================================================================
@@ -507,7 +704,7 @@
       });
     }
 
-    if (sig === lastDrawerSig) return; // Zero DOM churn when unchanged!
+    if (sig === lastDrawerSig) return;
     lastDrawerSig = sig;
     sheet.innerHTML = '';
     entries.forEach(({ label, pill }) => {
@@ -526,14 +723,20 @@
     const mobile = isPhoneWidth();
     hiddenPills = [];
 
-    // Scan ONLY direct children of document.body (~15 elements instead of 2,500+ divs!)
     const children = document.body.children;
     for (let i = 0; i < children.length; i++) {
       const el = children[i];
       const id = el.id || '';
-      if (id === 'kk-mob-quick-fab' || id === 'kk-mob-quick-sheet' || id === 'kkt-ppt-present' || id === 'kk-adobe-scan-ov' || id === 'kk-hub-menu') continue;
+      if (
+        id === 'kk-mob-quick-fab' ||
+        id === 'kk-mob-quick-sheet' ||
+        id === 'kk-mob-word-bar' ||
+        id === 'kkt-ppt-present' ||
+        id === 'kk-adobe-scan-ov' ||
+        id === 'kk-hub-menu' ||
+        id === 'kk-back-toast'
+      ) continue;
 
-      // Fast check for AI Copilot drawer (only check fixed top-level containers)
       if (el.tagName === 'DIV' || el.tagName === 'ASIDE' || el.tagName === 'SECTION') {
         const inlinePos = el.style && el.style.position;
         if (inlinePos === 'fixed' || el.classList.contains('kk-mob-copilot-panel')) {
@@ -545,7 +748,6 @@
         }
       }
 
-      // Check direct floating buttons OR fixed pill containers on body
       const btns = el.tagName === 'BUTTON' ? [el] : (el.childElementCount <= 8 ? el.querySelectorAll('button') : []);
       for (let j = 0; j < btns.length; j++) {
         const b = btns[j];
@@ -737,6 +939,7 @@
     syncViewportHeight();
     bindUniversalFileSniffer();
     bindPptPresentEnhancer();
+    bindMobileWordBar();
     bindAndroidBackNavigation();
 
     window.addEventListener('resize', () => {
@@ -766,7 +969,13 @@
         const added = muts[i].addedNodes;
         for (let j = 0; j < added.length; j++) {
           const n = added[j];
-          if (n.nodeType === 1 && n.id !== 'kk-mob-quick-fab' && n.id !== 'kk-mob-quick-sheet') {
+          if (
+            n.nodeType === 1 &&
+            n.id !== 'kk-mob-quick-fab' &&
+            n.id !== 'kk-mob-quick-sheet' &&
+            n.id !== 'kk-mob-word-bar' &&
+            n.id !== 'kk-back-toast'
+          ) {
             relevant = true;
             if (n.id === 'kkt-ppt-present') {
               requestAnimationFrame(rescalePresentSlide);
@@ -779,7 +988,7 @@
     });
     bodyObs.observe(document.body, { childList: true, subtree: false });
 
-    console.info(`[KaakithamPlatformOpt v2.2 Zero-Lag] Active (${info.os.toUpperCase()}, mobile=${isPhoneWidth()}).`);
+    console.info(`[KaakithamPlatformOpt v2.4 Word+PDF Touch] Active (${info.os.toUpperCase()}, mobile=${isPhoneWidth()}).`);
   }
 
   global.KaakithamPlatformOpt = {
@@ -787,7 +996,8 @@
     syncViewport: syncViewportHeight,
     syncMobile: () => scheduleMobileSync(true),
     rescalePresent: rescalePresentSlide,
-    normalizeFile: normalizeAndroidFile
+    normalizeFile: normalizeAndroidFile,
+    hideWordBar: hideWordBar
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
