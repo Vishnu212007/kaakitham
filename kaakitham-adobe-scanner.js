@@ -342,7 +342,7 @@
   // 2. DOCUMENT EDGE DETECTION & PROJECTIVE HOMOGRAPHY MATH
   // =========================================================================
   function detectDocumentQuad(srcCanvas) {
-    const W = 220;
+    const W = 128;
     const scale = W / srcCanvas.width;
     const H = Math.max(80, Math.round(srcCanvas.height * scale));
     const tmp = document.createElement('canvas');
@@ -367,13 +367,13 @@
         const idx = y * W + x;
         const gx = -gray[idx - W - 1] + gray[idx - W + 1] - 2 * gray[idx - 1] + 2 * gray[idx + 1] - gray[idx + W - 1] + gray[idx + W + 1];
         const gy = -gray[idx - W - 1] - 2 * gray[idx - W] - gray[idx - W + 1] + gray[idx + W - 1] + 2 * gray[idx + W] + gray[idx + W + 1];
-        const m = Math.sqrt(gx * gx + gy * gy);
+        const m = Math.abs(gx) + Math.abs(gy);
         edge[idx] = m;
         sumEdge += m;
       }
     }
     const meanEdge = sumEdge / (W * H);
-    const thresh = Math.max(48, meanEdge * 2.35);
+    const thresh = Math.max(60, meanEdge * 2.45);
 
     // Find extreme convex corners among strong edge pixels inside safe border
     const marginX = Math.round(W * 0.06);
@@ -403,7 +403,7 @@
       { x: 0.14, y: 0.84 }
     ];
 
-    if (!tl || !tr || !br || !bl || strongCount < 140) {
+    if (!tl || !tr || !br || !bl || strongCount < 55) {
       return { found: false, pts: fallback };
     }
 
@@ -476,7 +476,7 @@
 
     let outW = Math.round(Math.max(wTop, wBot));
     let outH = Math.round(Math.max(hLeft, hRight));
-    const maxDim = 1600;
+    const maxDim = 1280;
     if (Math.max(outW, outH) > maxDim) {
       const r = maxDim / Math.max(outW, outH);
       outW = Math.round(outW * r);
@@ -692,7 +692,7 @@
   let stableFrames = 0;
 
   function stopCamera() {
-    if (detectTimer) { clearInterval(detectTimer); detectTimer = null; }
+    if (detectTimer) { clearTimeout(detectTimer); detectTimer = null; }
     if (stream) {
       stream.getTracks().forEach((t) => t.stop());
       stream = null;
@@ -855,7 +855,8 @@
 
       // Live edge-detection loop (~180ms)
       const probe = document.createElement('canvas');
-      detectTimer = setInterval(() => {
+      const runDetectStep = () => {
+        detectTimer = null;
         if (!ov || view !== 'camera' || !video.videoWidth) return;
         const rect = overlay.getBoundingClientRect();
         if (overlay.width !== Math.round(rect.width) || overlay.height !== Math.round(rect.height)) {
@@ -936,7 +937,9 @@
           setShutterProgress(0);
           statusEl.textContent = 'Looking for document';
         }
-      }, 180);
+        if (ov && view === 'camera') detectTimer = setTimeout(runDetectStep, 260);
+      };
+      detectTimer = setTimeout(runDetectStep, 260);
     } catch (err) {
       statusEl.textContent = 'Camera unavailable — tap Gallery (\u{1F5BC}) to scan a photo';
     }
@@ -947,7 +950,7 @@
     const defaultFilter = activeMode === 'Whiteboard' ? 'clean' : 'auto';
     const warped = warpPerspective(rawCanvas, pts);
     const rendered = applyFilter(warped, defaultFilter);
-    const pageObj = { rawCanvas, pts, filter: defaultFilter, rotation: 0, rendered };
+    const pageObj = { rawCanvas, pts, filter: defaultFilter, rotation: 0, warped, rendered };
 
     if (activePageIdx >= 0 && activePageIdx < pages.length && pages[activePageIdx].__retake) {
       pages[activePageIdx] = pageObj;
@@ -1227,6 +1230,7 @@
       pg.pts = pts.map((p) => ({ ...p }));
       let warped = warpPerspective(pg.rawCanvas, pg.pts);
       for (let r = 0; r < (pg.rotation % 4); r++) warped = rotateCanvas90(warped);
+      pg.warped = warped;
       pg.rendered = applyFilter(warped, pg.filter);
       view = 'review';
       renderView();
@@ -1276,15 +1280,19 @@
       const btn = e.target.closest('[data-filter]');
       if (!btn) return;
       pg.filter = btn.dataset.filter;
-      let warped = warpPerspective(pg.rawCanvas, pg.pts);
-      for (let r = 0; r < (pg.rotation % 4); r++) warped = rotateCanvas90(warped);
-      pg.rendered = applyFilter(warped, pg.filter);
+      if (!pg.warped) {
+        let w = warpPerspective(pg.rawCanvas, pg.pts);
+        for (let r = 0; r < (pg.rotation % 4); r++) w = rotateCanvas90(w);
+        pg.warped = w;
+      }
+      pg.rendered = applyFilter(pg.warped, pg.filter);
       renderReviewView();
     };
 
     ov.querySelector('#kkAsGoCrop').onclick = () => { view = 'crop'; renderView(); };
     ov.querySelector('#kkAsRotate').onclick = () => {
       pg.rotation = (pg.rotation + 1) % 4;
+      if (pg.warped) pg.warped = rotateCanvas90(pg.warped);
       pg.rendered = rotateCanvas90(pg.rendered);
       renderReviewView();
     };
