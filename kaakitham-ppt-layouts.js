@@ -719,8 +719,8 @@
       <div class="kk-lyt-hd">
         <span>Office Theme</span>
         <div class="kk-lyt-mode-pills">
-          <button type="button" class="kk-lyt-mode-pill ${dropdownMode === 'new' ? 'active' : ''}" data-m="new">New Slide</button>
-          <button type="button" class="kk-lyt-mode-pill ${dropdownMode === 'change' ? 'active' : ''}" data-m="change">Change Layout</button>
+          <button type="button" class="kk-lyt-mode-pill ${dropdownMode === 'new' ? 'active' : ''}" data-m="new">+ Insert</button>
+          <button type="button" class="kk-lyt-mode-pill ${dropdownMode === 'change' ? 'active' : ''}" data-m="change">Apply</button>
         </div>
       </div>
       <div class="kk-lyt-grid">
@@ -822,21 +822,8 @@
     const isPpt = isPptModeActive();
     if (!isPpt) return;
 
-    // 1. Dock a "Layouts ▾" button right next to "+ Add" in the left SLIDES panel
-    const addBtn = findNativeAddSlideBtn();
-    if (addBtn && addBtn.parentElement && !addBtn.parentElement.querySelector('[data-kk-lyt-side]')) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'kk-lyt-trigger';
-      btn.setAttribute('data-kk-lyt-side', '1');
-      btn.textContent = 'Layouts \u25BE';
-      btn.title = 'Choose MS PowerPoint Office Theme Slide Layout';
-      btn.addEventListener('click', (e) => {
-        e.preventDefault(); e.stopPropagation();
-        openLayoutDropdown(btn, 'new');
-      });
-      addBtn.insertAdjacentElement('afterend', btn);
-    }
+    // 1. Keep left SLIDES header clean (remove any old side button)
+    document.querySelectorAll('[data-kk-lyt-side]').forEach(el => el.remove());
 
     // 2. Hook existing "New Slide" button inside #editRibbon so clicking it opens the 9-Layout dropdown
     document.querySelectorAll('button').forEach(b => {
@@ -857,6 +844,28 @@
 
   function init() {
     injectStyles();
+    /* kk-newslide-capture: hook ribbon "New Slide" & "Layout" directly */
+    document.addEventListener('click', (e) => {
+      if (!isPptModeActive()) return;
+      if (e.target.closest('#kk-lyt-dropdown')) return;
+      const btn = e.target.closest('button, [role="button"], .ribbon-btn, .ppt-ribbon-btn');
+      if (!btn) return;
+      const r = btn.getBoundingClientRect();
+      if (r.width === 0 || r.top < 40 || r.top > 260) return;
+      const clean = (btn.textContent || '').replace(/[\s\u25BE\u25BC]+/g, ' ').replace(/^[^a-zA-Z]+/, '').trim();
+      if (/^New Slide$/i.test(clean)) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        openLayoutDropdown(btn, 'new');
+      } else if (/^Layout$/i.test(clean)) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        openLayoutDropdown(btn, 'change');
+      }
+    }, true);
+
     dockTriggers();
 
     document.addEventListener('click', (e) => {
