@@ -1,8 +1,8 @@
 /*!
- * Kaakitham Cross-Platform & Mobile-First Optimization Stylesheet (v2.2)
+ * Kaakitham Cross-Platform & Mobile-First Optimization Stylesheet (v2.3)
  * Targets: Android (Chrome/Samsung Internet), iOS/iPadOS Safari, Windows (Edge/Chrome/Firefox), macOS
- * Covers: Core Studio, Word Floating Keyboard Bar, PDF Pro Touch Ergonomics, Compress/Combine/ZIP,
- *         PPT Workspace v8, PPT Present Mode, MS PPT Ribbon, AI Copilot, Studio Hub, and Pro Modals.
+ * Covers: Core Studio, Word Floating Keyboard Bar, PDF Pro Touch Ergonomics, Modal Auto-Hide FABs,
+ *         Compress/Combine/ZIP, PPT Workspace v8, PPT Present Mode, MS PPT Ribbon, AI Copilot, Hub.
  * Desktop layout (> 768px) is completely preserved.
  */
 
@@ -136,13 +136,16 @@ html, body {
   white-space: nowrap !important;
 }
 
-/* Hide background FABs while PPT Present or Soft Keyboard is open */
+/* Hide background FABs while PPT Present, Soft Keyboard, or ANY Modal is open */
 body.kk-present-open #kk-mob-quick-fab,
 body.kk-present-open #kk-mob-quick-sheet,
 body.kk-present-open .kk-mob-ai-fab,
 body.kk-mob-kb-open #kk-mob-quick-fab,
 body.kk-mob-kb-open #kk-mob-quick-sheet,
-body.kk-mob-kb-open .kk-mob-ai-fab {
+body.kk-mob-kb-open .kk-mob-ai-fab,
+body.kk-mob-modal-open #kk-mob-quick-fab,
+body.kk-mob-modal-open #kk-mob-quick-sheet,
+body.kk-mob-modal-open .kk-mob-ai-fab {
   display: none !important;
 }
 
@@ -278,6 +281,7 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     display: none !important;
   }
 
+  /* Floating AI & Tools FABs — lifted above bottom status bar in Word/PDF editor! */
   .kk-mob-ai-fab {
     bottom: calc(14px + var(--kk-safe-bottom)) !important;
     right: 12px !important;
@@ -289,6 +293,9 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     z-index: 950 !important;
   }
 
+  body.kk-mob-editor-active .kk-mob-ai-fab {
+    bottom: calc(46px + var(--kk-safe-bottom)) !important;
+  }
   body.kk-mob-ppt-active .kk-mob-ai-fab {
     bottom: calc(92px + var(--kk-safe-bottom)) !important;
   }
@@ -320,6 +327,9 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     color: #f8fafc;
     border-color: rgba(148, 163, 184, 0.3);
   }
+  body.kk-mob-editor-active #kk-mob-quick-fab {
+    bottom: calc(46px + var(--kk-safe-bottom));
+  }
   body.kk-mob-ppt-active #kk-mob-quick-fab {
     bottom: calc(92px + var(--kk-safe-bottom));
   }
@@ -340,6 +350,9 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     box-shadow: 0 12px 32px rgba(15, 23, 42, 0.22);
   }
   #kk-mob-quick-sheet.open { display: flex; }
+  body.kk-mob-editor-active #kk-mob-quick-sheet {
+    bottom: calc(90px + var(--kk-safe-bottom));
+  }
   body.kk-mob-ppt-active #kk-mob-quick-sheet {
     bottom: calc(136px + var(--kk-safe-bottom));
   }
@@ -584,8 +597,16 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     cursor: pointer;
   }
 
-  /* Word & PDF Editor on Phones — Crisp Fit & Overflow Protection */
-  .ruler, #ruler, #pageRuler, .doc-ruler, .kk-ruler { display: none !important; }
+  /* Word & PDF Editor on Phones — Hide Desktop Ruler + Crisp Fit & Overflow Protection */
+  .ruler,
+  #ruler,
+  #pageRuler,
+  .doc-ruler,
+  .kk-ruler,
+  [id*="ruler" i]:not(body):not(html),
+  [class*="ruler" i]:not(body):not(html) {
+    display: none !important;
+  }
 
   #pagesWrapper, .pages-wrapper, .editor-canvas {
     padding: 10px 6px calc(92px + var(--kk-safe-bottom)) 6px !important;
@@ -630,7 +651,7 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     word-break: break-word;
   }
 
-  /* PDF Pro Modals, Signature Pad & QR Scanner Fit */
+  /* PDF Pro Modals, Template Gallery, Signature Pad & QR Scanner Fit */
   .kk-pdfpro-modal,
   .pdfpro-modal,
   [id^="kk-pdfpro-"] > div,
