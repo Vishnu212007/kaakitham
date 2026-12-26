@@ -1,8 +1,9 @@
 /*!
- * Kaakitham Cross-Platform & Mobile-First Optimization Stylesheet (v2.4)
+ * Kaakitham Cross-Platform & Mobile-First Optimization Stylesheet (v2.5)
  * Targets: Android (Chrome/Samsung Internet), iOS/iPadOS Safari, Windows (Edge/Chrome/Firefox), macOS
- * Covers: Core Studio, Word Floating Keyboard Bar, PDF Pro Touch Ergonomics, Modal Auto-Hide FABs,
- *         Template Gallery Full-Sheet Scroll, Compress/Combine/ZIP, PPT Workspace v8, PPT Present Mode.
+ * Covers: Core Studio (.welcome-studio), Template Gallery (#ktTemplatesModal) Full-Sheet Scroll,
+ *         Word Floating Keyboard Bar, PDF Pro Touch Ergonomics, Modal-Safe FAB Z-Index (40),
+ *         Compress/Combine/ZIP, PPT Workspace v8, PPT Present Mode, MS PPT Ribbon, AI Copilot, Hub.
  * Desktop layout (> 768px) is completely preserved.
  */
 
@@ -250,6 +251,7 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
   }
 
   main,
+  .welcome-studio,
   #welcomeView,
   #compressView,
   #combineView,
@@ -280,7 +282,7 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     display: none !important;
   }
 
-  /* Floating AI & Tools FABs — lifted above bottom status bar in Word/PDF editor! */
+  /* Floating AI & Tools FABs — low z-index (40) so modals NEVER get covered, lifted above status bar! */
   .kk-mob-ai-fab {
     bottom: calc(14px + var(--kk-safe-bottom)) !important;
     right: 12px !important;
@@ -289,7 +291,7 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     font-size: 12.5px !important;
     border-radius: 999px !important;
     box-shadow: 0 6px 18px rgba(79, 70, 229, 0.35) !important;
-    z-index: 950 !important;
+    z-index: 40 !important;
   }
 
   body.kk-mob-editor-active .kk-mob-ai-fab {
@@ -303,7 +305,7 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     position: fixed;
     left: 12px;
     bottom: calc(14px + var(--kk-safe-bottom));
-    z-index: 950;
+    z-index: 40;
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -337,7 +339,7 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     position: fixed;
     left: 12px;
     bottom: calc(58px + var(--kk-safe-bottom));
-    z-index: 960;
+    z-index: 45;
     display: none;
     flex-direction: column;
     gap: 6px;
@@ -368,20 +370,28 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     cursor: pointer;
   }
 
-  /* TEMPLATE GALLERY FULL-SHEET MOBILE SCROLL FIX */
+  /* TEMPLATE GALLERY (#ktTemplatesModal) — FULL-SHEET SMOOTH SCROLL & ABOVE ALL FABS */
+  #ktTemplatesModal,
   .kk-mob-template-modal {
+    z-index: 9995 !important;
     overflow-y: auto !important;
     -webkit-overflow-scrolling: touch !important;
-    padding: 10px 8px calc(24px + var(--kk-safe-bottom)) 8px !important;
     align-items: flex-start !important;
+    padding: 10px 8px calc(28px + var(--kk-safe-bottom)) 8px !important;
+    box-sizing: border-box !important;
   }
-  .kk-mob-template-modal > div {
+  #ktTemplatesModal > *,
+  .kk-mob-template-modal > * {
+    width: 100% !important;
+    max-width: 100% !important;
     max-height: none !important;
     height: auto !important;
     overflow: visible !important;
     margin: 0 auto 24px auto !important;
   }
-  .kk-mob-template-modal > div > div {
+  #ktTemplatesModal > * > *,
+  #ktTemplatesModal [id^="kttT"],
+  .kk-mob-template-modal > * > * {
     max-height: none !important;
     overflow: visible !important;
   }

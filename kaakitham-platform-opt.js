@@ -1,17 +1,17 @@
 /*!
- * Kaakitham Cross-Platform & Mobile-First Runtime Optimizer (v2.6 — Hash Back-Trap + Class-Modal Detection)
+ * Kaakitham Cross-Platform & Mobile-First Runtime Optimizer (v2.7 — Exact Repo Selectors Fix)
  * Targets: Android (Chrome/Samsung), iOS/iPadOS Safari, Windows, macOS
- * Performance Architecture:
- *   - Scans ONLY direct children of document.body (no full-DOM div/getComputedStyle reflows)
- *   - Debounced 350ms childList-only observer (never watches style/class mutations)
- *   - Event-driven floating Word formatting bar (focusin/focusout + visualViewport)
+ * Verified Repo Selectors:
+ *   - Welcome Screen: .welcome-studio
+ *   - Home Button: #navBtnHome
+ *   - Template Gallery Modal: #ktTemplatesModal
  * Features:
  *   1. Universal Android / Google Drive File-Type Sniffer (MIME + magic bytes + ZIP OOXML)
  *   2. PPT Fullscreen Present Mode Fixer (zero clipping, Rotate 90deg, swipe navigation)
- *   3. Hash-Based User-Activated Android Back (<) Trap (#kk-app — works in Samsung Internet from WhatsApp!)
+ *   3. Hash-Based Android Back (<) Trap wired to #ktTemplatesModal, Copilot, .welcome-studio & #navBtnHome
  *   4. Floating Keyboard-Aware Mobile Word Formatting Bar (B/I/U/S/H1-H2/Lists/Align/Highlight/Undo/Redo)
- *   5. Computed-Style Modal Detection (auto-hides Tools/AI FABs on Template Gallery, Hub, Copilot, PDF Pro)
- *   6. Template Gallery Full-Sheet Mobile Scroll Adapter + Collapsible PPT Ribbon + Swipes
+ *   5. Modal-Safe FAB Auto-Hide (#ktTemplatesModal, Hub, Copilot, PDF Pro) & Status-Bar Clearance
+ *   6. Collapsible PPT Ribbon, Cinema Presenter Swipes & Diagram Touch Bridge
  */
 (function (global) {
   'use strict';
@@ -20,6 +20,25 @@
   global.__kaakithamPlatformOptLoaded = true;
 
   const isPhoneWidth = () => window.innerWidth <= 768;
+
+  function getWelcomeEl() {
+    return document.querySelector('.welcome-studio, #welcomeStudio, #welcomeView');
+  }
+
+  function isWelcomeVisible() {
+    const w = getWelcomeEl();
+    if (!w) return false;
+    const cs = window.getComputedStyle(w);
+    return cs.display !== 'none' && cs.visibility !== 'hidden' && w.offsetParent !== null;
+  }
+
+  function getHomeButton() {
+    return (
+      document.getElementById('navBtnHome') ||
+      document.querySelector('[id^="navBtnHome"], #homeBtn, .brand-logo, [title*="Home" i], [title*="Welcome" i]') ||
+      Array.from(document.querySelectorAll('button')).find((b) => /^Welcome Home$/i.test((b.textContent || '').trim()))
+    );
+  }
 
   // =========================================================================
   // 1. UNIVERSAL ANDROID / GOOGLE DRIVE FILE EXTENSION & MAGIC-BYTE SNIFFER
@@ -280,7 +299,7 @@
 
   function isWordEditableTarget(el) {
     if (!el || el.nodeType !== 1) return false;
-    if (el.closest('#kkt-ppt-root, #kk-adobe-scan-ov, #kk-hub-menu, .kk-mob-copilot-panel, #kk-mob-word-bar')) return false;
+    if (el.closest('#kkt-ppt-root, #kk-adobe-scan-ov, #kk-hub-menu, .kk-mob-copilot-panel, #kk-mob-word-bar, #ktTemplatesModal')) return false;
     if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') return false;
     const ce = el.closest('[contenteditable="true"], .page-content');
     if (!ce) return false;
@@ -452,9 +471,9 @@
   }
 
   // =========================================================================
-  // 2B. HASH-BASED USER-ACTIVATED ANDROID BACK BUTTON (<) NAVIGATION
-  //     Pushes #kk-app on real user gestures so Samsung Internet & Chrome
-  //     activate the browser < button and fire popstate instead of exiting!
+  // 2B. EXACT-SELECTOR ANDROID BACK BUTTON (<) NAVIGATION
+  //     Steps cleanly: Word Bar -> Scanner -> Present -> #ktTemplatesModal ->
+  //     Hub/Copilot/Modals -> Built-in Editor (#navBtnHome) -> Double-Back Exit
   // =========================================================================
   let lastBackToastAt = 0;
   let trapSeq = 0;
@@ -511,6 +530,10 @@
   }
 
   function findVisibleBodyModal() {
+    const tplModal = document.getElementById('ktTemplatesModal');
+    if (tplModal && window.getComputedStyle(tplModal).display !== 'none' && tplModal.offsetParent !== null) {
+      return tplModal;
+    }
     const children = document.body.children;
     for (let i = children.length - 1; i >= 0; i--) {
       if (isElementVisibleFixedModal(children[i])) return children[i];
@@ -573,7 +596,15 @@
       return true;
     }
 
-    // 4. Mobile Quick-Tools Sheet or Studio Hub Menu
+    // 4. Template Gallery Modal (#ktTemplatesModal)
+    const tplModal = document.getElementById("ktTemplatesModal");
+    if (tplModal && window.getComputedStyle(tplModal).display !== "none") {
+      if (!clickModalCloseButton(tplModal)) tplModal.style.display = "none";
+      setTimeout(() => scheduleMobileSync(true), 40);
+      return true;
+    }
+
+    // 5. Mobile Quick-Tools Sheet or Studio Hub Menu
     const qSheet = document.getElementById("kk-mob-quick-sheet");
     if (qSheet && qSheet.classList.contains("open")) {
       qSheet.classList.remove("open");
@@ -587,7 +618,7 @@
       return true;
     }
 
-    // 5. AI Copilot Drawer
+    // 6. AI Copilot Drawer
     const copilot = document.querySelector(".kk-mob-copilot-panel");
     if (copilot && window.getComputedStyle(copilot).display !== "none") {
       if (!clickModalCloseButton(copilot)) {
@@ -597,7 +628,7 @@
       return true;
     }
 
-    // 6. Open Studio, PDF Pro, Template Gallery & Generic Fixed Modals
+    // 7. Open Studio, PDF Pro & Generic Fixed Modals
     const openModalSelectors = [
       "#kk-fx-overlay.open", "#kk-info-overlay.open", "#kk-vid-modal-overlay.open",
       "#kk-th-overlay.open", "#kk-wm-overlay.open", "#kk-tts-overlay.open",
@@ -623,20 +654,19 @@
       return true;
     }
 
-    // 7. Active PPT Workspace -> Exit back to Home
+    // 8. Active PPT Workspace v8 -> Exit back to Home
     const pptRoot = document.getElementById("kkt-ppt-root");
     if (pptRoot && pptRoot.style.display !== "none" && pptRoot.offsetParent !== null) {
       const exitBtn = Array.from(pptRoot.querySelectorAll(".kkt-ppt-bar button")).find((b) => /^exit$/i.test((b.textContent || "").trim()));
       if (exitBtn) { exitBtn.click(); return true; }
     }
 
-    // 8. Active Word / PPT / PDF / Compress / Combine / ZIP -> Return to Welcome Home
-    const welcome = document.getElementById("welcomeView");
-    if (welcome && window.getComputedStyle(welcome).display === "none") {
-      const homeBtn = document.querySelector("#homeBtn, .brand-logo, [title*=Home], [title*=Welcome]") ||
-        Array.from(document.querySelectorAll("button")).find((b) => /^Welcome Home$/i.test((b.textContent || "").trim()));
+    // 9. Active Word / Built-In PPT / PDF / Compress / Combine / ZIP -> Return to Welcome Studio (.welcome-studio)
+    if (!isWelcomeVisible()) {
+      const homeBtn = getHomeButton();
       if (homeBtn) {
         homeBtn.click();
+        setTimeout(() => scheduleMobileSync(true), 80);
         return true;
       }
     }
@@ -645,7 +675,6 @@
   }
 
   function bindAndroidBackNavigation() {
-    // Arm #kk-app on real user gestures so Samsung Internet activates the < back stack!
     document.addEventListener("click", armBackTrap, true);
     document.addEventListener("touchend", armBackTrap, { capture: true, passive: true });
     document.addEventListener("keydown", armBackTrap, true);
@@ -720,7 +749,7 @@
   }
 
   // =========================================================================
-  // 4. ZERO-LAG PHONE FLOATING-PILL DECLUTTER + CLASS-MODAL DETECTION
+  // 4. ZERO-LAG PHONE FLOATING-PILL DECLUTTER + EXACT MODAL DETECTION
   // =========================================================================
   let lastDrawerSig = '';
   let hiddenPills = [];
@@ -798,6 +827,13 @@
     hiddenPills = [];
     let anyModalOpen = false;
 
+    // Direct check for Template Gallery (#ktTemplatesModal)
+    const tplModal = document.getElementById('ktTemplatesModal');
+    if (mobile && tplModal && window.getComputedStyle(tplModal).display !== 'none') {
+      anyModalOpen = true;
+      tplModal.classList.add('kk-mob-template-modal');
+    }
+
     const children = document.body.children;
     for (let i = 0; i < children.length; i++) {
       const el = children[i];
@@ -808,7 +844,8 @@
         id === 'kk-mob-word-bar' ||
         id === 'kkt-ppt-present' ||
         id === 'kk-adobe-scan-ov' ||
-        id === 'kk-back-toast'
+        id === 'kk-back-toast' ||
+        id === 'ktTemplatesModal'
       ) continue;
 
       if (id === 'kk-hub-menu') {
@@ -834,9 +871,6 @@
             const r = el.getBoundingClientRect();
             if (r.width >= window.innerWidth * 0.65 && r.height >= window.innerHeight * 0.35) {
               anyModalOpen = true;
-              if (headTxt.includes('Template Gallery')) {
-                el.classList.add('kk-mob-template-modal');
-              }
             }
           }
         }
@@ -869,21 +903,13 @@
       }
     }
 
-    // Also detect class-based modals nested inside #app or main containers (like Template Gallery!)
-    if (mobile && !anyModalOpen) {
-      const nestedModal = findVisibleBodyModal();
-      if (nestedModal) {
-        anyModalOpen = true;
-        if ((nestedModal.textContent || '').slice(0, 160).includes('Template Gallery')) {
-          nestedModal.classList.add('kk-mob-template-modal');
-        }
-      }
+    if (mobile && !anyModalOpen && findVisibleBodyModal()) {
+      anyModalOpen = true;
     }
 
     document.body.classList.toggle('kk-mob-modal-open', mobile && anyModalOpen);
-    const welcome = document.getElementById('welcomeView');
     const pptActive = document.body.classList.contains('kk-mob-ppt-active');
-    const editorActive = !!(mobile && welcome && window.getComputedStyle(welcome).display === 'none' && !pptActive);
+    const editorActive = !!(mobile && !isWelcomeVisible() && !pptActive);
     document.body.classList.toggle('kk-mob-editor-active', editorActive);
 
     ensureQuickToolsDrawer();
@@ -1103,7 +1129,7 @@
     });
     bodyObs.observe(document.body, { childList: true, subtree: false });
 
-    console.info(`[KaakithamPlatformOpt v2.6 Hash-Back + Class-Modal] Active (${info.os.toUpperCase()}, mobile=${isPhoneWidth()}).`);
+    console.info(`[KaakithamPlatformOpt v2.7 Exact-Selectors] Active (${info.os.toUpperCase()}, mobile=${isPhoneWidth()}).`);
   }
 
   global.KaakithamPlatformOpt = {
