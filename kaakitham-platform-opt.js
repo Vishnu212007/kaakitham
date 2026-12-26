@@ -266,6 +266,143 @@
     });
   }
 
+  
+  // =========================================================================
+  // 2B. NATIVE ANDROID BACK BUTTON (<) STEP-BY-STEP NAVIGATION
+  //     Prevents phone Back (<) from exiting Kaakitham; steps back cleanly!
+  // =========================================================================
+  let lastBackToastAt = 0;
+
+  function showBackToast(msg) {
+    let t = document.getElementById("kk-back-toast");
+    if (!t) {
+      t = document.createElement("div");
+      t.id = "kk-back-toast";
+      t.style.cssText = "position:fixed;left:50%;bottom:calc(74px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:rgba(15,23,42,0.92);color:#fff;padding:8px 16px;border-radius:999px;font-size:12.5px;font-weight:600;z-index:100100;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,0.35);transition:opacity 0.2s;";
+      document.body.appendChild(t);
+    }
+    t.textContent = msg;
+    t.style.opacity = "1";
+    clearTimeout(t.__tm);
+    t.__tm = setTimeout(() => { t.style.opacity = "0"; }, 1800);
+  }
+
+  function pushBackTrap() {
+    try {
+      if (!history.state || !history.state.__kkTrap) {
+        history.pushState({ __kkTrap: true, ts: Date.now() }, "");
+      }
+    } catch (_) {}
+  }
+
+  function handleHardwareBack() {
+    // 1. Adobe Document Scanner step-back (crop -> review -> camera -> close)
+    if (global.KaakithamAdobeScanner && global.KaakithamAdobeScanner.handleBack && global.KaakithamAdobeScanner.handleBack()) {
+      return true;
+    }
+
+    // 2. PPT Workspace v8 Fullscreen Present
+    const pptPres = document.getElementById("kkt-ppt-present");
+    if (pptPres) {
+      const exitB = Array.from(pptPres.querySelectorAll("button")).find((b) => /exit/i.test(b.textContent || ""));
+      if (exitB) exitB.click(); else pptPres.remove();
+      return true;
+    }
+
+    // 3. Cinema Presenter or Legacy Presenter
+    const cinPres = document.getElementById("kk-pres-overlay");
+    if (cinPres && cinPres.classList.contains("open")) {
+      const closeB = cinPres.querySelector("#kkPresClose, .kk-pres-close, button[title*=Exit]");
+      if (closeB) closeB.click(); else cinPres.classList.remove("open");
+      return true;
+    }
+    const legPres = document.querySelector("#presentationOverlay, .presentation-overlay, #slideshowOverlay");
+    if (legPres && window.getComputedStyle(legPres).display !== "none") {
+      const exitB = Array.from(legPres.querySelectorAll("button")).find((b) => /exit|close/i.test(b.textContent || ""));
+      if (exitB) exitB.click(); else legPres.style.display = "none";
+      return true;
+    }
+
+    // 4. Mobile Quick-Tools Sheet or Studio Hub Menu
+    const qSheet = document.getElementById("kk-mob-quick-sheet");
+    if (qSheet && qSheet.classList.contains("open")) {
+      qSheet.classList.remove("open");
+      return true;
+    }
+    const hubMenu = document.getElementById("kk-hub-menu");
+    if (hubMenu && window.getComputedStyle(hubMenu).display !== "none" && hubMenu.offsetParent !== null) {
+      const cb = document.getElementById("kkHubCloseMenu");
+      if (cb) cb.click(); else hubMenu.style.display = "none";
+      return true;
+    }
+
+    // 5. Open Studio Modals / Popups
+    const openModalSelectors = [
+      "#kk-fx-overlay.open", "#kk-info-overlay.open", "#kk-vid-modal-overlay.open",
+      "#kk-th-overlay.open", "#kk-wm-overlay.open", "#kk-tts-overlay.open",
+      "#kk-dg-overlay.open", "#kk-proj-overlay.open", "#kk-ppt-mask-pane",
+      ".kk-msr-popup"
+    ];
+    for (let i = 0; i < openModalSelectors.length; i++) {
+      const m = document.querySelector(openModalSelectors[i]);
+      if (m && window.getComputedStyle(m).display !== "none") {
+        const cb = m.querySelector("[id*=Close], [id*=close], .close, button[title*=Close]");
+        if (cb) cb.click(); else m.remove();
+        return true;
+      }
+    }
+
+    // 6. AI Copilot Drawer
+    const copilot = document.querySelector(".kk-mob-copilot-panel");
+    if (copilot && window.getComputedStyle(copilot).display !== "none") {
+      const closeBtn = Array.from(copilot.querySelectorAll("button")).find((b) => /^[x×✕]$/i.test((b.textContent || "").trim()));
+      if (closeBtn) { closeBtn.click(); return true; }
+    }
+
+    // 7. Active PPT Workspace -> Exit back to Home
+    const pptRoot = document.getElementById("kkt-ppt-root");
+    if (pptRoot && pptRoot.style.display !== "none" && pptRoot.offsetParent !== null) {
+      const exitBtn = Array.from(pptRoot.querySelectorAll(".kkt-ppt-bar button")).find((b) => /^exit$/i.test((b.textContent || "").trim()));
+      if (exitBtn) { exitBtn.click(); return true; }
+    }
+
+    // 8. Active Word / PDF / Compress / Combine / ZIP -> Return to Welcome Home
+    const welcome = document.getElementById("welcomeView");
+    if (welcome && window.getComputedStyle(welcome).display === "none") {
+      const homeBtn = document.querySelector("#homeBtn, .brand-logo, [title*=Home], [title*=Welcome]") ||
+        Array.from(document.querySelectorAll("button")).find((b) => /^Welcome Home$/i.test((b.textContent || "").trim()));
+      if (homeBtn) {
+        homeBtn.click();
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  function bindAndroidBackNavigation() {
+    pushBackTrap();
+    // Re-arm trap on first user tap so browsers allow history.pushState cleanly
+    document.addEventListener("pointerdown", () => pushBackTrap(), { once: true, passive: true });
+
+    window.addEventListener("popstate", () => {
+      const handled = handleHardwareBack();
+      if (handled) {
+        pushBackTrap();
+        return;
+      }
+      // On Home screen: double-back within 2.2s to actually exit
+      const now = Date.now();
+      if (now - lastBackToastAt < 2200) {
+        history.back();
+      } else {
+        lastBackToastAt = now;
+        showBackToast("Press Back again to exit Kaakitham");
+        pushBackTrap();
+      }
+    });
+  }
+
   // =========================================================================
   // 3. PLATFORM & VIEWPORT DETECTION
   // =========================================================================
@@ -600,6 +737,7 @@
     syncViewportHeight();
     bindUniversalFileSniffer();
     bindPptPresentEnhancer();
+    bindAndroidBackNavigation();
 
     window.addEventListener('resize', () => {
       syncViewportHeight();

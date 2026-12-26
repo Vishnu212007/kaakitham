@@ -378,7 +378,7 @@
     }
     const bgSpread = bgVar / bgCnt;
     // Dynamic foreground contrast threshold
-    const colorThresh = Math.max(68, Math.min(185, bgSpread * 1.95 + 32));
+    const colorThresh = Math.max(58, Math.min(165, bgSpread * 1.75 + 28));
 
     // 2. Build foreground binary mask inside safe inner region
     const mask = new Uint8Array(W * H);
@@ -387,7 +387,10 @@
     for (let y = padY; y < H - padY; y++) {
       for (let x = padX; x < W - padX; x++) {
         const p = (y * W + x) * 4;
-        const dist = Math.abs(data[p] - bgR) + Math.abs(data[p + 1] - bgG) + Math.abs(data[p + 2] - bgB);
+        const r = data[p], g = data[p + 1], b = data[p + 2];
+        const sat = Math.max(r, g, b) - Math.min(r, g, b);
+        const bgSat = Math.max(bgR, bgG, bgB) - Math.min(bgR, bgG, bgB);
+        const dist = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB) + Math.abs(sat - bgSat) * 0.85;
         if (dist > colorThresh) mask[y * W + x] = 1;
       }
     }
@@ -670,6 +673,27 @@
   function close() {
     stopCamera();
     if (ov) { ov.remove(); ov = null; }
+  }
+
+  
+  function handleBack() {
+    if (!ov) return false;
+    if (view === "crop") {
+      if (pages.length > 0 && pages[activePageIdx] && pages[activePageIdx].rendered) {
+        view = "review";
+      } else {
+        view = "camera";
+      }
+      renderView();
+      return true;
+    }
+    if (view === "review") {
+      view = "camera";
+      renderView();
+      return true;
+    }
+    close();
+    return true;
   }
 
   function open() {
@@ -1197,7 +1221,7 @@
     }, true);
   }
 
-  global.KaakithamAdobeScanner = { open, close };
+  global.KaakithamAdobeScanner = { open, close, handleBack };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindTriggers);
   else bindTriggers();
