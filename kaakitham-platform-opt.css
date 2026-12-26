@@ -1,8 +1,8 @@
 /*!
- * Kaakitham Cross-Platform & Mobile-First Optimization Stylesheet (v2.3)
+ * Kaakitham Cross-Platform & Mobile-First Optimization Stylesheet (v2.4)
  * Targets: Android (Chrome/Samsung Internet), iOS/iPadOS Safari, Windows (Edge/Chrome/Firefox), macOS
  * Covers: Core Studio, Word Floating Keyboard Bar, PDF Pro Touch Ergonomics, Modal Auto-Hide FABs,
- *         Compress/Combine/ZIP, PPT Workspace v8, PPT Present Mode, MS PPT Ribbon, AI Copilot, Hub.
+ *         Template Gallery Full-Sheet Scroll, Compress/Combine/ZIP, PPT Workspace v8, PPT Present Mode.
  * Desktop layout (> 768px) is completely preserved.
  */
 
@@ -72,7 +72,6 @@ html, body {
 
 /* =========================================================================
    1B. PPT FULLSCREEN PRESENT MODE FIX (ALL SCREENS — ZERO CLIPPING!)
-   Fixes flex-shrink horizontal clipping on portrait phones & fullscreen resize
    ========================================================================= */
 #kkt-ppt-present {
   position: fixed !important;
@@ -369,6 +368,24 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     cursor: pointer;
   }
 
+  /* TEMPLATE GALLERY FULL-SHEET MOBILE SCROLL FIX */
+  .kk-mob-template-modal {
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    padding: 10px 8px calc(24px + var(--kk-safe-bottom)) 8px !important;
+    align-items: flex-start !important;
+  }
+  .kk-mob-template-modal > div {
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    margin: 0 auto 24px auto !important;
+  }
+  .kk-mob-template-modal > div > div {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
   /* FLOATING KEYBOARD-AWARE WORD FORMATTING BAR */
   #kk-mob-word-bar {
     position: fixed;
@@ -651,7 +668,7 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
     word-break: break-word;
   }
 
-  /* PDF Pro Modals, Template Gallery, Signature Pad & QR Scanner Fit */
+  /* PDF Pro Modals, Signature Pad & QR Scanner Fit */
   .kk-pdfpro-modal,
   .pdfpro-modal,
   [id^="kk-pdfpro-"] > div,
