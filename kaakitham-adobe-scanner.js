@@ -1,5 +1,5 @@
 /*!
- * Kaakitham Adobe-Style Smart Document Scanner Pro (kaakitham-adobe-scanner.js v2.0)
+ * Kaakitham Adobe-Style Smart Document Scanner Pro (kaakitham-adobe-scanner.js v3.2 (HD Photo + 2-Sided ID Card + Book Split + Digitize OCR & AI Mode))
  * Offline-first full-screen mobile & desktop document scanner inspired by Adobe Scan:
  *   - Foreground-vs-Background Color+Edge Segmentation (locks tightly onto documents/cards even on patterned surfaces!)
  *   - Full-screen dark viewfinder with Scan | AI Mode toggle (Summarize / Ask AI) + Document/Whiteboard/Book/ID Card modes
@@ -216,9 +216,227 @@
         width: 54px;
         height: 54px;
         border-radius: 50%;
-        background: #ffffff;
+        background: #ffffff !important;
         border: 3px solid #0b0d12;
-        transition: transform 0.12s ease;
+        box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+        transition: transform 0.12s ease, background 0.15s ease;
+      }
+      .kk-as-shutter-wrap.is-auto .kk-as-shutter-core {
+        background: rgba(255, 255, 255, 0.24) !important;
+        box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.55);
+      }
+      .kk-as-pager {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        padding: 6px 14px 2px 14px;
+        background: #0f131b;
+        flex-shrink: 0;
+      }
+      .kk-as-pager-pill {
+        font-size: 12.5px;
+        font-weight: 700;
+        color: #e2e8f0;
+        background: rgba(255, 255, 255, 0.08);
+        padding: 4px 12px;
+        border-radius: 999px;
+      }
+      .kk-as-pager-btn {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        background: rgba(255, 255, 255, 0.08);
+        color: #ffffff;
+        font-size: 13px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+      }
+      .kk-as-share-btn {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        background: rgba(255, 255, 255, 0.09);
+        color: #ffffff;
+        font-size: 17px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .kk-as-hd-badge {
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        padding: 3px 7px;
+        border-radius: 999px;
+        background: rgba(37, 99, 235, 0.25);
+        color: #93c5fd;
+        border: 1px solid rgba(96, 165, 250, 0.45);
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      .kk-as-flash-fx {
+        position: absolute;
+        inset: 0;
+        background: #ffffff;
+        opacity: 0;
+        pointer-events: none;
+        z-index: 30;
+        transition: opacity 0.14s ease-out;
+      }
+      .kk-as-flash-fx.on { opacity: 0.72; transition: none; }
+      .kk-as-focus-ring {
+        position: absolute;
+        width: 58px;
+        height: 58px;
+        border: 2px solid #60a5fa;
+        border-radius: 50%;
+        box-shadow: 0 0 14px rgba(59, 130, 246, 0.65);
+        transform: translate(-50%, -50%) scale(1.25);
+        opacity: 0;
+        pointer-events: none;
+        z-index: 25;
+        transition: transform 0.22s ease-out, opacity 0.22s ease-out;
+      }
+      .kk-as-focus-ring.show { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+      .kk-as-compare-pill {
+        position: absolute;
+        top: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(15, 23, 42, 0.86);
+        color: #f8fafc;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        padding: 4px 12px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 700;
+        pointer-events: none;
+        z-index: 15;
+        opacity: 0;
+        transition: opacity 0.15s ease;
+      }
+      .kk-as-compare-pill.show { opacity: 1; }
+      .kk-as-id-banner {
+        position: absolute;
+        top: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: rgba(37, 99, 235, 0.92);
+        color: #ffffff;
+        padding: 6px 12px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 700;
+        z-index: 26;
+        white-space: nowrap;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+      }
+      .kk-as-id-skip {
+        background: rgba(255, 255, 255, 0.22);
+        color: #fff;
+        border: 1px solid rgba(255, 255, 255, 0.4);
+        border-radius: 999px;
+        padding: 2px 8px;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .kk-as-ocr-sheet {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        max-height: 76%;
+        background: #111827;
+        border-top: 1px solid rgba(96, 165, 250, 0.35);
+        border-radius: 18px 18px 0 0;
+        z-index: 50;
+        display: flex;
+        flex-direction: column;
+        padding: 14px 16px calc(16px + env(safe-area-inset-bottom, 0px)) 16px;
+        gap: 10px;
+        box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.7);
+      }
+      .kk-as-ocr-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 14px;
+        font-weight: 800;
+        color: #f8fafc;
+      }
+      .kk-as-ocr-summary {
+        background: rgba(37, 99, 235, 0.14);
+        border: 1px solid rgba(96, 165, 250, 0.35);
+        border-radius: 10px;
+        padding: 10px 12px;
+        font-size: 12.5px;
+        line-height: 1.45;
+        color: #dbeafe;
+        max-height: 130px;
+        overflow-y: auto;
+      }
+      .kk-as-ocr-text {
+        width: 100%;
+        min-height: 130px;
+        max-height: 220px;
+        background: #0b0f19;
+        color: #f1f5f9;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 10px;
+        padding: 10px 12px;
+        font-size: 13px;
+        line-height: 1.5;
+        resize: vertical;
+        box-sizing: border-box;
+        font-family: inherit;
+      }
+      .kk-as-ocr-actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .kk-as-ocr-actions button {
+        flex: 1 1 auto;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        background: rgba(255, 255, 255, 0.08);
+        color: #fff;
+        font-size: 12.5px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .kk-as-ocr-actions button.primary {
+        background: #2563eb;
+        border-color: #3b82f6;
+      }
+      .kk-as-toast {
+        position: absolute;
+        bottom: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(15, 23, 42, 0.94);
+        color: #f8fafc;
+        border: 1px solid rgba(96, 165, 250, 0.45);
+        padding: 8px 16px;
+        border-radius: 999px;
+        font-size: 12.5px;
+        font-weight: 600;
+        z-index: 40;
+        pointer-events: none;
+        white-space: nowrap;
       }
       .kk-as-shutter-wrap:active .kk-as-shutter-core { transform: scale(0.9); }
       .kk-as-batch-thumb {
@@ -587,8 +805,8 @@
     if (solidity < 0.70 || solidity > 1.35) return { found: false, pts: fallback };
 
     const pts = q.map((pt) => ({
-      x: Math.max(0.01, Math.min(0.99, (qcx + (pt.x - qcx) * 1.02) / W)),
-      y: Math.max(0.01, Math.min(0.99, (qcy + (pt.y - qcy) * 1.02) / H))
+      x: Math.max(0.01, Math.min(0.99, (qcx + (pt.x - qcx) * 0.992) / W)),
+      y: Math.max(0.01, Math.min(0.99, (qcy + (pt.y - qcy) * 0.992) / H))
     }));
     return { found: true, pts };
   }
@@ -625,7 +843,7 @@
     const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
     let outW = Math.round(Math.max(dist(srcPts[0], srcPts[1]), dist(srcPts[3], srcPts[2])));
     let outH = Math.round(Math.max(dist(srcPts[0], srcPts[3]), dist(srcPts[1], srcPts[2])));
-    const maxDim = 1280;
+    const maxDim = 2048;
     if (Math.max(outW, outH) > maxDim) {
       const r = maxDim / Math.max(outW, outH);
       outW = Math.round(outW * r);
@@ -675,48 +893,165 @@
     ctx.drawImage(srcCanvas, 0, 0);
     if (filterId === 'original') return out;
 
-    const img = ctx.getImageData(0, 0, out.width, out.height);
-    const d = img.data, len = d.length;
+    const w = out.width, h = out.height;
+    const img = ctx.getImageData(0, 0, w, h);
+    const d = img.data;
+    const nPx = w * h;
 
-    if (filterId === 'gray') {
-      for (let i = 0; i < len; i += 4) {
-        const g = Math.min(255, Math.max(0, Math.round((0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] - 128) * 1.18 + 134)));
-        d[i] = d[i + 1] = d[i + 2] = g;
+    // Helper: Fast local illumination map (48px downscale + 2-pass blur) for shadow removal
+    function buildIllumMap() {
+      const iw = 48, ih = Math.max(24, Math.round(48 * (h / w)));
+      const ic = document.createElement('canvas');
+      ic.width = iw; ic.height = ih;
+      const ictx = ic.getContext('2d', { willReadFrequently: true });
+      ictx.drawImage(srcCanvas, 0, 0, iw, ih);
+      const id = ictx.getImageData(0, 0, iw, ih).data;
+      let lum = new Float32Array(iw * ih);
+      for (let i = 0; i < iw * ih; i++) {
+        const p = i * 4;
+        lum[i] = 0.299 * id[p] + 0.587 * id[p + 1] + 0.114 * id[p + 2];
       }
-    } else if (filterId === 'bw') {
-      let sum = 0;
-      for (let i = 0; i < len; i += 4) sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-      const cut = Math.max(90, Math.min(185, (sum / (len / 4)) * 0.88));
-      for (let i = 0; i < len; i += 4) {
-        const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-        d[i] = d[i + 1] = d[i + 2] = g > cut ? 255 : Math.max(0, Math.round(g * 0.35));
-      }
-    } else if (filterId === 'clean') {
-      for (let i = 0; i < len; i += 4) {
-        const r = d[i], g = d[i + 1], b = d[i + 2];
-        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
-        const sat = maxC > 0 ? (maxC - minC) / maxC : 0;
-        if (lum > 165 && sat < 0.22) {
-          const boost = Math.min(1, (lum - 165) / 65);
-          d[i] = Math.round(r + (255 - r) * boost);
-          d[i + 1] = Math.round(g + (255 - g) * boost);
-          d[i + 2] = Math.round(b + (255 - b) * boost);
-        } else {
-          d[i] = Math.min(255, Math.max(0, Math.round((r - 128) * 1.18 + 132)));
-          d[i + 1] = Math.min(255, Math.max(0, Math.round((g - 128) * 1.18 + 132)));
-          d[i + 2] = Math.min(255, Math.max(0, Math.round((b - 128) * 1.18 + 132)));
+      // 2-pass 5x5 blur on 48px map
+      for (let pass = 0; pass < 2; pass++) {
+        const next = new Float32Array(iw * ih);
+        for (let y = 0; y < ih; y++) {
+          for (let x = 0; x < iw; x++) {
+            let sum = 0, cnt = 0;
+            for (let dy = -2; dy <= 2; dy++) {
+              const yy = Math.min(ih - 1, Math.max(0, y + dy));
+              for (let dx = -2; dx <= 2; dx++) {
+                const xx = Math.min(iw - 1, Math.max(0, x + dx));
+                sum += lum[yy * iw + xx]; cnt++;
+              }
+            }
+            next[y * iw + x] = sum / cnt;
+          }
         }
+        lum = next;
       }
-    } else {
-      for (let i = 0; i < len; i += 4) {
-        for (let c = 0; c < 3; c++) {
-          let v = Math.pow(d[i + c] / 255, 0.92);
-          v = (v - 0.5) * 1.14 + 0.52;
-          d[i + c] = Math.min(255, Math.max(0, Math.round(v * 255)));
+      // Target bright reference = 88th percentile of illumination map
+      const sorted = Array.from(lum).sort((a, b) => a - b);
+      const ref = Math.max(120, sorted[Math.floor(sorted.length * 0.88)] || 180);
+      return { lum, iw, ih, ref };
+    }
+
+    // Helper: Fast 3x3 Unsharp Mask on RGB buffer
+    function unsharpMask(buf, amount) {
+      const copy = new Uint8ClampedArray(buf);
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const i = (y * w + x) * 4;
+          const up = i - w * 4, dn = i + w * 4, lf = i - 4, rt = i + 4;
+          for (let c = 0; c < 3; c++) {
+            const blur = (copy[i + c] * 4 + copy[up + c] + copy[dn + c] + copy[lf + c] + copy[rt + c]) * 0.125;
+            const sharp = copy[i + c] + (copy[i + c] - blur) * amount;
+            buf[i + c] = sharp < 0 ? 0 : sharp > 255 ? 255 : Math.round(sharp);
+          }
         }
       }
     }
+
+    const illum = buildIllumMap();
+    const { lum: iMap, iw, ih, ref: iRef } = illum;
+    const sampleIllum = (x, y) => {
+      const fx = (x / w) * (iw - 1), fy = (y / h) * (ih - 1);
+      const x0 = Math.floor(fx), y0 = Math.floor(fy);
+      const x1 = Math.min(iw - 1, x0 + 1), y1 = Math.min(ih - 1, y0 + 1);
+      const tx = fx - x0, ty = fy - y0;
+      const top = iMap[y0 * iw + x0] * (1 - tx) + iMap[y0 * iw + x1] * tx;
+      const bot = iMap[y1 * iw + x0] * (1 - tx) + iMap[y1 * iw + x1] * tx;
+      return top * (1 - ty) + bot * ty;
+    };
+
+    if (filterId === 'bw') {
+      // Adaptive local-illumination B&W Crisp (handles shadows cleanly)
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          const loc = Math.max(55, sampleIllum(x, y));
+          const ratio = g / loc;
+          const v = ratio > 0.86 ? 255 : ratio < 0.62 ? 12 : Math.round(((ratio - 0.62) / 0.24) * 243 + 12);
+          d[i] = d[i + 1] = d[i + 2] = v;
+        }
+      }
+    } else if (filterId === 'gray') {
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          const loc = Math.max(50, sampleIllum(x, y));
+          const leveled = Math.min(255, g * Math.min(1.85, 228 / loc));
+          const v = Math.min(255, Math.max(0, Math.round((leveled - 128) * 1.22 + 136)));
+          d[i] = d[i + 1] = d[i + 2] = v;
+        }
+      }
+      unsharpMask(d, 0.45);
+    } else if (filterId === 'clean') {
+      // Whiteboard / Clean Doc: aggressive shadow flattening + bright white paper + vivid ink
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          const loc = Math.max(55, sampleIllum(x, y));
+          const gain = Math.min(1.95, 240 / loc);
+          let r = Math.min(255, d[i] * gain);
+          let g = Math.min(255, d[i + 1] * gain);
+          let b = Math.min(255, d[i + 2] * gain);
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+          const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
+          const sat = maxC > 0 ? (maxC - minC) / maxC : 0;
+          if (lum > 188 && sat < 0.24) {
+            const boost = Math.min(1, (lum - 188) / 48);
+            r += (255 - r) * boost; g += (255 - g) * boost; b += (255 - b) * boost;
+          } else {
+            r = (r - 128) * 1.20 + 134;
+            g = (g - 128) * 1.20 + 134;
+            b = (b - 128) * 1.20 + 134;
+          }
+          d[i] = r < 0 ? 0 : r > 255 ? 255 : Math.round(r);
+          d[i + 1] = g < 0 ? 0 : g > 255 ? 255 : Math.round(g);
+          d[i + 2] = b < 0 ? 0 : b > 255 ? 255 : Math.round(b);
+        }
+      }
+      unsharpMask(d, 0.55);
+    } else {
+      // Auto Color (Adobe Scan signature look): Shadow leveling + percentile stretch + crisp sharpen
+      const hist = new Int32Array(256);
+      const targetBright = Math.min(238, Math.max(198, iRef * 1.22));
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          const loc = Math.max(55, sampleIllum(x, y));
+          const gain = Math.max(0.92, Math.min(1.68, targetBright / loc));
+          const r = Math.min(255, d[i] * gain);
+          const g = Math.min(255, d[i + 1] * gain);
+          const b = Math.min(255, d[i + 2] * gain);
+          d[i] = r; d[i + 1] = g; d[i + 2] = b;
+          const lv = Math.min(255, Math.max(0, Math.round(0.299 * r + 0.587 * g + 0.114 * b)));
+          hist[lv]++;
+        }
+      }
+      // Compute 2nd and 98th luminance percentiles for gentle auto-levels
+      let acc = 0, lo = 0, hi = 255;
+      const loCut = nPx * 0.02, hiCut = nPx * 0.98;
+      for (let v = 0; v < 256; v++) {
+        acc += hist[v];
+        if (acc <= loCut) lo = v;
+        if (acc <= hiCut) hi = v;
+      }
+      const span = Math.max(55, hi - lo);
+      const scaleL = 236 / span;
+      for (let i = 0; i < d.length; i += 4) {
+        const r = (d[i] - lo) * scaleL + 10;
+        const g = (d[i + 1] - lo) * scaleL + 10;
+        const b = (d[i + 2] - lo) * scaleL + 10;
+        d[i] = r < 0 ? 0 : r > 255 ? 255 : Math.round(r);
+        d[i + 1] = g < 0 ? 0 : g > 255 ? 255 : Math.round(g);
+        d[i + 2] = b < 0 ? 0 : b > 255 ? 255 : Math.round(b);
+      }
+      unsharpMask(d, 0.48);
+    }
+
     ctx.putImageData(img, 0, 0);
     return out;
   }
@@ -731,12 +1066,12 @@
     return out;
   }
 
-  async function exportPagesToPdf(scanPages) {
+  async function buildPagesPdfBlob(scanPages) {
     const filename = `Kaakitham_Scan_${new Date().toISOString().slice(0, 10)}.pdf`;
     if (global.PDFLib && global.PDFLib.PDFDocument) {
       const pdfDoc = await global.PDFLib.PDFDocument.create();
       for (const pg of scanPages) {
-        const bytes = await (await fetch(pg.rendered.toDataURL('image/jpeg', 0.90))).arrayBuffer();
+        const bytes = await (await fetch(pg.rendered.toDataURL('image/jpeg', 0.92))).arrayBuffer();
         const img = await pdfDoc.embedJpg(bytes);
         const isLand = pg.rendered.width > pg.rendered.height;
         const pw = isLand ? 841.89 : 595.28, ph = isLand ? 595.28 : 841.89;
@@ -744,8 +1079,7 @@
         const r = Math.min((pw - 24) / img.width, (ph - 24) / img.height);
         page.drawImage(img, { x: (pw - img.width * r) / 2, y: (ph - img.height * r) / 2, width: img.width * r, height: img.height * r });
       }
-      triggerDownload(new Blob([await pdfDoc.save()], { type: 'application/pdf' }), filename);
-      return;
+      return { blob: new Blob([await pdfDoc.save()], { type: 'application/pdf' }), filename };
     }
     const JsPDF = (global.jspdf && global.jspdf.jsPDF) || global.jsPDF;
     if (JsPDF) {
@@ -756,12 +1090,29 @@
         if (idx > 0) doc.addPage('a4', isLand ? 'l' : 'p');
         const pw = doc.internal.pageSize.getWidth(), ph = doc.internal.pageSize.getHeight();
         const r = Math.min((pw - 24) / pg.rendered.width, (ph - 24) / pg.rendered.height);
-        doc.addImage(pg.rendered.toDataURL('image/jpeg', 0.90), 'JPEG', (pw - pg.rendered.width * r) / 2, (ph - pg.rendered.height * r) / 2, pg.rendered.width * r, pg.rendered.height * r);
+        doc.addImage(pg.rendered.toDataURL('image/jpeg', 0.92), 'JPEG', (pw - pg.rendered.width * r) / 2, (ph - pg.rendered.height * r) / 2, pg.rendered.width * r, pg.rendered.height * r);
       });
-      doc.save(filename);
-      return;
+      return { blob: doc.output('blob'), filename };
     }
-    triggerDownload(await new Promise((res) => scanPages[0].rendered.toBlob(res, 'image/jpeg', 0.92)), filename.replace('.pdf', '.jpg'));
+    const jpgBlob = await new Promise((res) => scanPages[0].rendered.toBlob(res, 'image/jpeg', 0.92));
+    return { blob: jpgBlob, filename: filename.replace('.pdf', '.jpg') };
+  }
+
+  async function exportPagesToPdf(scanPages) {
+    const { blob, filename } = await buildPagesPdfBlob(scanPages);
+    triggerDownload(blob, filename);
+  }
+
+  async function sharePagesPdf(scanPages) {
+    const { blob, filename } = await buildPagesPdfBlob(scanPages);
+    const file = new File([blob], filename, { type: blob.type || 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ title: filename, files: [file] });
+        return;
+      } catch (_) {}
+    }
+    triggerDownload(blob, filename);
   }
 
   function triggerDownload(blob, filename) {
@@ -777,7 +1128,8 @@
   // =========================================================================
   let ov = null, stream = null, detectTimer = null;
   let facingMode = 'environment', torchOn = false, autoCapture = true;
-  let activeMode = 'Document', scanTab = 'scan'; // 'scan' | 'ai'
+  let activeMode = 'Document', scanTab = 'scan', aiAction = 'summarize';
+  let pendingIdFront = null;
   let pages = [], activePageIdx = -1, view = 'camera';
   let smoothPts = null, stableFrames = 0;
 
@@ -795,6 +1147,8 @@
   
   function handleBack() {
     if (!ov) return false;
+    const ocrSheet = ov.querySelector('#kkAsOcrSheet');
+    if (ocrSheet) { ocrSheet.remove(); return true; }
     if (view === "crop") {
       if (pages.length > 0 && pages[activePageIdx] && pages[activePageIdx].rendered) {
         view = "review";
@@ -816,7 +1170,7 @@
   function open() {
     injectStyles();
     close();
-    pages = []; activePageIdx = -1; view = 'camera'; smoothPts = null; stableFrames = 0;
+    pages = []; activePageIdx = -1; view = 'camera'; smoothPts = null; stableFrames = 0; pendingIdFront = null;
     ov = document.createElement('div');
     ov.id = 'kk-adobe-scan-ov';
     document.body.appendChild(ov);
@@ -837,12 +1191,16 @@
       <div class="kk-as-top">
         <button type="button" class="kk-as-icon-btn" id="kkAsClose" title="Close">\u2715</button>
         <div class="kk-as-title">Kaakitham Scan ${todayStr}</div>
+        <span class="kk-as-hd-badge" id="kkAsHdBadge">HD</span>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlash" title="Flash / Torch">\u26A1</button>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlip" title="Flip Camera">\u21C4</button>
       </div>
       <div class="kk-as-stage" id="kkAsCamStage">
         <video id="kkAsVideo" playsinline autoplay muted></video>
         <canvas class="kk-as-overlay" id="kkAsDetectCanvas"></canvas>
+        <div class="kk-as-flash-fx" id="kkAsFlashFx"></div>
+        <div class="kk-as-focus-ring" id="kkAsFocusRing"></div>
+        ${pendingIdFront ? `<div class="kk-as-id-banner" id="kkAsIdBanner"><span>Front captured — scan Back side</span><button type="button" class="kk-as-id-skip" id="kkAsIdSkip">1-Sided</button></div>` : ''}
         <div class="kk-as-status-pill" id="kkAsStatus">Starting camera...</div>
         <div class="kk-as-seg-wrap">
           <button type="button" class="kk-as-seg-btn ${scanTab === 'scan' ? 'active' : ''}" data-tab="scan">Scan</button>
@@ -857,7 +1215,7 @@
       <div class="kk-as-cam-bar">
         <button type="button" class="kk-as-icon-btn" id="kkAsGallery" title="Import Photo">\u{1F5BC}</button>
         <button type="button" class="kk-as-icon-btn ${autoCapture ? 'active' : ''}" id="kkAsAutoBtn" title="Toggle Auto-Capture" style="font-size:11px;font-weight:800;">AUTO</button>
-        <div class="kk-as-shutter-wrap" id="kkAsShutter" title="Capture">
+        <div class="kk-as-shutter-wrap ${autoCapture ? 'is-auto' : ''}" id="kkAsShutter" title="Capture">
           <svg class="kk-as-shutter-ring" viewBox="0 0 72 72">
             <circle cx="36" cy="36" r="32" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="4"/>
             <circle id="kkAsProgCircle" cx="36" cy="36" r="32" fill="none" stroke="#3b82f6" stroke-width="4" stroke-linecap="round" stroke-dasharray="201" stroke-dashoffset="201"/>
@@ -873,19 +1231,34 @@
 
     ov.querySelector('#kkAsClose').onclick = close;
     ov.querySelector('#kkAsFlip').onclick = () => { facingMode = facingMode === 'environment' ? 'user' : 'environment'; renderCameraView(); };
-    ov.querySelector('#kkAsAutoBtn').onclick = (e) => { autoCapture = !autoCapture; e.currentTarget.classList.toggle('active', autoCapture); stableFrames = 0; setShutterProgress(0); };
+    ov.querySelector('#kkAsAutoBtn').onclick = (e) => { autoCapture = !autoCapture; e.currentTarget.classList.toggle('active', autoCapture); const sw = ov.querySelector('#kkAsShutter'); if (sw) sw.classList.toggle('is-auto', autoCapture); stableFrames = 0; setShutterProgress(0); };
     ov.querySelectorAll('.kk-as-seg-btn').forEach((b) => {
       b.onclick = () => { scanTab = b.dataset.tab; renderCameraView(); };
     });
     ov.querySelector('#kkAsModes').onclick = (e) => {
       const btn = e.target.closest('[data-mode], [data-ai]');
       if (!btn) return;
-      if (btn.dataset.mode) activeMode = btn.dataset.mode;
+      if (btn.dataset.mode) { activeMode = btn.dataset.mode; pendingIdFront = null; }
+      if (btn.dataset.ai) aiAction = btn.dataset.ai;
       ov.querySelectorAll('.kk-as-mode-pill').forEach((b) => b.classList.toggle('active', b === btn));
+      const idBan = ov.querySelector('#kkAsIdBanner');
+      if (idBan) idBan.remove();
     };
 
     const fileIn = ov.querySelector('#kkAsFileIn');
     ov.querySelector('#kkAsGallery').onclick = () => fileIn.click();
+    const idSkipBtn = ov.querySelector('#kkAsIdSkip');
+    if (idSkipBtn) {
+      idSkipBtn.onclick = () => {
+        if (!pendingIdFront) return;
+        const single = pendingIdFront;
+        pendingIdFront = null;
+        pages.push(single);
+        activePageIdx = pages.length - 1;
+        view = 'review';
+        renderView();
+      };
+    }
     fileIn.onchange = () => {
       const f = fileIn.files && fileIn.files[0];
       if (!f) return;
@@ -912,24 +1285,141 @@
     const overlay = ov.querySelector('#kkAsDetectCanvas');
     const statusEl = ov.querySelector('#kkAsStatus');
     const flashBtn = ov.querySelector('#kkAsFlash');
+    const hdBadge = ov.querySelector('#kkAsHdBadge');
+    const flashFx = ov.querySelector('#kkAsFlashFx');
+    const focusRing = ov.querySelector('#kkAsFocusRing');
+    const camStage = ov.querySelector('#kkAsCamStage');
+
+    let imageCapture = null;
+    let activeTrack = null;
+    let isCapturing = false;
+    let focusTimer = null;
 
     const setShutterProgress = (frac) => {
       const c = ov && ov.querySelector('#kkAsProgCircle');
       if (c) c.style.strokeDashoffset = String(Math.round(201 * (1 - Math.max(0, Math.min(1, frac)))));
     };
 
-    const captureNow = () => {
-      if (!video.videoWidth || !video.videoHeight) return;
+    const triggerShutterFx = () => {
+      try { if (navigator.vibrate) navigator.vibrate(25); } catch (_) {}
+      if (flashFx) {
+        flashFx.classList.add('on');
+        setTimeout(() => { if (flashFx) flashFx.classList.remove('on'); }, 40);
+      }
+    };
+
+    const mapVideoPtsToPhoto = (vPts, vw, vh, pw, ph) => {
+      if (!vPts || !vw || !vh || !pw || !ph) return null;
+      const vAspect = vw / vh, pAspect = pw / ph;
+      let scaleX = 1, scaleY = 1, offX = 0, offY = 0;
+      if (vAspect > pAspect) {
+        scaleY = pAspect / vAspect;
+        offY = (1 - scaleY) / 2;
+      } else if (pAspect > vAspect) {
+        scaleX = vAspect / pAspect;
+        offX = (1 - scaleX) / 2;
+      }
+      return vPts.map((pt) => ({
+        x: Math.max(0.01, Math.min(0.99, offX + pt.x * scaleX)),
+        y: Math.max(0.01, Math.min(0.99, offY + pt.y * scaleY))
+      }));
+    };
+
+    const captureNow = async () => {
+      if (isCapturing || !video.videoWidth || !video.videoHeight) return;
+      isCapturing = true;
+      if (detectTimer) { clearTimeout(detectTimer); detectTimer = null; }
+      triggerShutterFx();
+      statusEl.textContent = 'Capturing HD photo...';
+
+      const snapPts = smoothPts ? smoothPts.map((p) => ({ ...p })) : null;
+      const vw = video.videoWidth, vh = video.videoHeight;
+
+      // 1. Prefer full-resolution hardware still photo via ImageCapture API (8MP-12MP on Android!)
+      if (imageCapture && typeof imageCapture.takePhoto === 'function') {
+        try {
+          const blob = await imageCapture.takePhoto();
+          let bmp = null;
+          let imgEl = null;
+          if (typeof global.createImageBitmap === 'function') {
+            bmp = await global.createImageBitmap(blob);
+          } else {
+            imgEl = await new Promise((resolve, reject) => {
+              const im = new Image();
+              im.onload = () => resolve(im);
+              im.onerror = reject;
+              im.src = URL.createObjectURL(blob);
+            });
+          }
+          const srcObj = bmp || imgEl;
+          const sw = srcObj.width, sh = srcObj.height;
+          // Cap at 2600px max side to keep 300-DPI crispness while staying fast on mobile RAM
+          const ratio = Math.min(1, 2600 / Math.max(sw, sh));
+          const c = document.createElement('canvas');
+          c.width = Math.round(sw * ratio);
+          c.height = Math.round(sh * ratio);
+          c.getContext('2d').drawImage(srcObj, 0, 0, c.width, c.height);
+          if (bmp && bmp.close) bmp.close();
+          if (imgEl && imgEl.src) URL.revokeObjectURL(imgEl.src);
+
+          // Re-run fast quad detection directly on the full-res photo for pixel-exact alignment
+          const hiDet = detectDocumentQuad(c);
+          const finalPts = hiDet.found ? hiDet.pts : mapVideoPtsToPhoto(snapPts, vw, vh, c.width, c.height);
+          isCapturing = false;
+          handleCapturedCanvas(c, finalPts);
+          return;
+        } catch (_) {
+          // Graceful fallback to high-res video frame below
+        }
+      }
+
+      // 2. Fallback: capture highest-res live video frame
       const c = document.createElement('canvas');
-      c.width = video.videoWidth; c.height = video.videoHeight;
+      c.width = vw; c.height = vh;
       c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
-      handleCapturedCanvas(c, smoothPts ? smoothPts.map((p) => ({ ...p })) : null);
+      isCapturing = false;
+      handleCapturedCanvas(c, snapPts);
     };
     ov.querySelector('#kkAsShutter').onclick = captureNow;
 
+    // Tap-to-Focus with animated reticle
+    if (camStage) {
+      camStage.onclick = async (e) => {
+        if (e.target.closest('.kk-as-seg-wrap')) return;
+        const rect = camStage.getBoundingClientRect();
+        const fx = e.clientX - rect.left, fy = e.clientY - rect.top;
+        if (focusRing) {
+          focusRing.style.left = fx + 'px';
+          focusRing.style.top = fy + 'px';
+          focusRing.classList.remove('show');
+          void focusRing.offsetWidth;
+          focusRing.classList.add('show');
+          clearTimeout(focusTimer);
+          focusTimer = setTimeout(() => { if (focusRing) focusRing.classList.remove('show'); }, 850);
+        }
+        if (activeTrack && activeTrack.applyConstraints) {
+          try {
+            const caps = activeTrack.getCapabilities ? activeTrack.getCapabilities() : {};
+            if (caps.focusMode && caps.focusMode.includes('single-shot')) {
+              await activeTrack.applyConstraints({ advanced: [{ focusMode: 'single-shot' }] });
+              setTimeout(() => {
+                if (activeTrack && caps.focusMode.includes('continuous')) {
+                  activeTrack.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+                }
+              }, 700);
+            }
+          } catch (_) {}
+        }
+      };
+    }
+
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: facingMode }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        video: {
+          facingMode: { ideal: facingMode },
+          width: { ideal: 3840 },
+          height: { ideal: 2160 }
+        },
         audio: false
       });
       video.srcObject = stream;
@@ -937,6 +1427,36 @@
       statusEl.textContent = 'Looking for document';
 
       const track = stream.getVideoTracks()[0];
+      activeTrack = track;
+
+      // Enable hardware continuous autofocus & sharpness if supported
+      if (track && track.getCapabilities && track.applyConstraints) {
+        try {
+          const caps = track.getCapabilities();
+          const adv = {};
+          if (caps.focusMode && caps.focusMode.includes('continuous')) adv.focusMode = 'continuous';
+          if (caps.exposureMode && caps.exposureMode.includes('continuous')) adv.exposureMode = 'continuous';
+          if (Object.keys(adv).length) await track.applyConstraints({ advanced: [adv] });
+        } catch (_) {}
+      }
+
+      // Initialize hardware ImageCapture for native still-photo clarity
+      if (track && typeof global.ImageCapture === 'function') {
+        try {
+          imageCapture = new global.ImageCapture(track);
+          if (imageCapture.getPhotoCapabilities) {
+            imageCapture.getPhotoCapabilities().then((pc) => {
+              if (!hdBadge) return;
+              const mp = pc && pc.imageWidth && pc.imageHeight
+                ? Math.round((pc.imageWidth.max * pc.imageHeight.max) / 1000000)
+                : 0;
+              hdBadge.textContent = mp >= 2 ? `${mp}MP HD` : 'HD PHOTO';
+            }).catch(() => { if (hdBadge) hdBadge.textContent = 'HD PHOTO'; });
+          }
+        } catch (_) { imageCapture = null; }
+      } else if (hdBadge && video.videoWidth) {
+        hdBadge.textContent = video.videoWidth >= 1920 ? 'FHD' : `${video.videoHeight}p`;
+      }
       flashBtn.onclick = async () => {
         if (!track || !track.applyConstraints) return;
         try {
@@ -962,6 +1482,17 @@
           const res = detectDocumentQuad(probe);
           const oCtx = overlay.getContext('2d');
           oCtx.clearRect(0, 0, overlay.width, overlay.height);
+          if (activeMode === 'Book' && scanTab === 'scan') {
+            oCtx.save();
+            oCtx.setLineDash([8, 6]);
+            oCtx.strokeStyle = 'rgba(96, 165, 250, 0.85)';
+            oCtx.lineWidth = 2;
+            oCtx.beginPath();
+            oCtx.moveTo(overlay.width / 2, 24);
+            oCtx.lineTo(overlay.width / 2, overlay.height - 56);
+            oCtx.stroke();
+            oCtx.restore();
+          }
 
           if (res.found) {
             if (!smoothPts) {
@@ -991,7 +1522,7 @@
             oCtx.moveTo(mapped[0].x, mapped[0].y);
             for (let i = 1; i < 4; i++) oCtx.lineTo(mapped[i].x, mapped[i].y);
             oCtx.closePath();
-            oCtx.fillStyle = 'rgba(59, 130, 246, 0.14)';
+            oCtx.fillStyle = 'rgba(59, 130, 246, 0.05)';
             oCtx.fill();
             oCtx.lineWidth = 2.5;
             oCtx.strokeStyle = '#3b82f6';
@@ -1034,23 +1565,99 @@
     }
   }
 
+  function composeIdCardA4(frontCanvas, backCanvas) {
+    const a4 = document.createElement('canvas');
+    a4.width = 1240; a4.height = 1754;
+    const ctx = a4.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, a4.width, a4.height);
+
+    const drawCard = (card, centerY) => {
+      const maxW = 920, maxH = 620;
+      const r = Math.min(maxW / card.width, maxH / card.height);
+      const dw = Math.round(card.width * r), dh = Math.round(card.height * r);
+      const dx = Math.round((a4.width - dw) / 2), dy = Math.round(centerY - dh / 2);
+      ctx.save();
+      ctx.shadowColor = 'rgba(15, 23, 42, 0.16)';
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetY = 6;
+      ctx.drawImage(card, dx, dy, dw, dh);
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(dx, dy, dw, dh);
+    };
+    drawCard(frontCanvas, 500);
+    drawCard(backCanvas, 1254);
+    return a4;
+  }
+
+  function splitBookSpread(warpedCanvas) {
+    const halfW = Math.floor(warpedCanvas.width / 2);
+    const h = warpedCanvas.height;
+    const makeHalf = (sx, w) => {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      c.getContext('2d').drawImage(warpedCanvas, sx, 0, w, h, 0, 0, w, h);
+      return c;
+    };
+    return [makeHalf(0, halfW), makeHalf(halfW, warpedCanvas.width - halfW)];
+  }
+
   function handleCapturedCanvas(rawCanvas, initialPts) {
     const pts = initialPts || detectDocumentQuad(rawCanvas).pts;
     const defaultFilter = activeMode === 'Whiteboard' ? 'clean' : 'auto';
     const warped = warpPerspective(rawCanvas, pts);
     const rendered = applyFilter(warped, defaultFilter);
-    const pageObj = { rawCanvas, pts, filter: defaultFilter, rotation: 0, warped, rendered };
+    const isRetake = activePageIdx >= 0 && activePageIdx < pages.length && pages[activePageIdx].__retake;
 
-    if (activePageIdx >= 0 && activePageIdx < pages.length && pages[activePageIdx].__retake) {
+    // 1. 2-Sided ID Card Mode: capture Front first, then composite Front + Back onto one A4 sheet
+    if (activeMode === 'ID Card' && scanTab === 'scan' && !isRetake) {
+      if (!pendingIdFront) {
+        pendingIdFront = { rawCanvas, pts, filter: defaultFilter, rotation: 0, warped, rendered };
+        smoothPts = null; stableFrames = 0;
+        view = 'camera';
+        renderView();
+        return;
+      } else {
+        const mergedWarped = composeIdCardA4(pendingIdFront.warped, warped);
+        const mergedRendered = composeIdCardA4(pendingIdFront.rendered, rendered);
+        pendingIdFront = null;
+        pages.push({ rawCanvas: mergedWarped, pts: [{ x: 0.01, y: 0.01 }, { x: 0.99, y: 0.01 }, { x: 0.99, y: 0.99 }, { x: 0.01, y: 0.99 }], filter: defaultFilter, rotation: 0, warped: mergedWarped, rendered: mergedRendered });
+        activePageIdx = pages.length - 1;
+        view = 'review';
+        renderView();
+        return;
+      }
+    }
+
+    // 2. Book Mode: split wide spread cleanly into Left & Right pages
+    if (activeMode === 'Book' && scanTab === 'scan' && !isRetake) {
+      const [leftW, rightW] = splitBookSpread(warped);
+      const leftPg = { rawCanvas: leftW, pts: [{ x: 0.01, y: 0.01 }, { x: 0.99, y: 0.01 }, { x: 0.99, y: 0.99 }, { x: 0.01, y: 0.99 }], filter: defaultFilter, rotation: 0, warped: leftW, rendered: applyFilter(leftW, defaultFilter) };
+      const rightPg = { rawCanvas: rightW, pts: [{ x: 0.01, y: 0.01 }, { x: 0.99, y: 0.01 }, { x: 0.99, y: 0.99 }, { x: 0.01, y: 0.99 }], filter: defaultFilter, rotation: 0, warped: rightW, rendered: applyFilter(rightW, defaultFilter) };
+      pages.push(leftPg, rightPg);
+      activePageIdx = pages.length - 1;
+      view = 'review';
+      renderView();
+      return;
+    }
+
+    const pageObj = { rawCanvas, pts, filter: defaultFilter, rotation: 0, warped, rendered };
+    if (isRetake) {
       pages[activePageIdx] = pageObj;
     } else {
       pages.push(pageObj);
       activePageIdx = pages.length - 1;
     }
 
-    // If auto-captured cleanly with detected quad, jump straight to Review (Adobe Scan flow!), else Crop
     view = initialPts ? 'review' : 'crop';
     renderView();
+
+    // 3. If captured in AI Mode, automatically run Digitize OCR & Summarize/Ask AI sheet!
+    if (scanTab === 'ai' && view === 'review') {
+      setTimeout(() => runOcrAndShowSheet(pageObj, aiAction === 'summarize'), 180);
+    }
   }
 
   function renderCropView() {
@@ -1127,17 +1734,30 @@
       ctx.lineWidth = 2.5; ctx.strokeStyle = '#3b82f6'; ctx.stroke();
 
       getMidpoints().forEach((m, idx) => {
+        const a = pts[idx], b = pts[(idx + 1) % 4];
+        const ang = Math.atan2((b.y - a.y) * dispH, (b.x - a.x) * dispW);
+        const edgeLen = Math.hypot((b.x - a.x) * dispW, (b.y - a.y) * dispH);
+        const pillW = Math.max(12, Math.min(24, edgeLen * 0.28));
+        const pillH = 6;
         const isSel = activeDrag && activeDrag.type === 'edge' && activeDrag.idx === idx;
-        ctx.beginPath(); ctx.arc(m.x * dispW, m.y * dispH, isSel ? 10 : 7.5, 0, Math.PI * 2);
-        ctx.fillStyle = isSel ? '#ffffff' : 'rgba(59, 130, 246, 0.9)'; ctx.fill();
-        ctx.lineWidth = 2; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+        ctx.save();
+        ctx.translate(m.x * dispW, m.y * dispH);
+        ctx.rotate(ang);
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(-pillW / 2, -pillH / 2, pillW, pillH, 3); else ctx.rect(-pillW / 2, -pillH / 2, pillW, pillH);
+        ctx.fillStyle = isSel ? '#ffffff' : 'rgba(37, 99, 235, 0.92)';
+        ctx.fill();
+        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = isSel ? '#2563eb' : '#ffffff';
+        ctx.stroke();
+        ctx.restore();
       });
 
       pts.forEach((p, idx) => {
         const isSel = activeDrag && activeDrag.type === 'corner' && activeDrag.idx === idx;
-        ctx.beginPath(); ctx.arc(p.x * dispW, p.y * dispH, isSel ? 13 : 10, 0, Math.PI * 2);
-        ctx.fillStyle = isSel ? '#ffffff' : 'rgba(37, 99, 235, 0.85)'; ctx.fill();
-        ctx.lineWidth = 2.5; ctx.strokeStyle = isSel ? '#2563eb' : '#ffffff'; ctx.stroke();
+        ctx.beginPath(); ctx.arc(p.x * dispW, p.y * dispH, isSel ? 11.5 : 8.5, 0, Math.PI * 2);
+        ctx.fillStyle = isSel ? '#ffffff' : 'rgba(37, 99, 235, 0.88)'; ctx.fill();
+        ctx.lineWidth = 2.2; ctx.strokeStyle = isSel ? '#2563eb' : '#ffffff'; ctx.stroke();
       });
     }
 
@@ -1208,9 +1828,13 @@
       drawCrop();
     };
     ov.querySelector('#kkAsStraighten').onclick = () => {
-      const minX = Math.min(pts[0].x, pts[3].x), maxX = Math.max(pts[1].x, pts[2].x);
-      const minY = Math.min(pts[0].y, pts[1].y), maxY = Math.max(pts[2].y, pts[3].y);
-      pts[0] = { x: minX, y: minY }; pts[1] = { x: maxX, y: minY }; pts[2] = { x: maxX, y: maxY }; pts[3] = { x: minX, y: maxY };
+      const cx = (pts[0].x + pts[1].x + pts[2].x + pts[3].x) / 4;
+      const cy = (pts[0].y + pts[1].y + pts[2].y + pts[3].y) / 4;
+      const avgW = (Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) + Math.hypot(pts[2].x - pts[3].x, pts[2].y - pts[3].y)) / 2;
+      const avgH = (Math.hypot(pts[3].x - pts[0].x, pts[3].y - pts[0].y) + Math.hypot(pts[2].x - pts[1].x, pts[2].y - pts[1].y)) / 2;
+      const x0 = clamp(cx - avgW / 2), x1 = clamp(cx + avgW / 2);
+      const y0 = clamp(cy - avgH / 2), y1 = clamp(cy + avgH / 2);
+      pts[0] = { x: x0, y: y0 }; pts[1] = { x: x1, y: y0 }; pts[2] = { x: x1, y: y1 }; pts[3] = { x: x0, y: y1 };
       drawCrop();
     };
     ov.querySelector('#kkAsFullFrame').onclick = () => {
@@ -1235,19 +1859,27 @@
     const pg = pages[activePageIdx];
     if (!pg) { view = 'camera'; renderView(); return; }
 
+    const todayStr = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
     ov.innerHTML = `
       <div class="kk-as-top">
         <button type="button" class="kk-as-icon-btn" id="kkAsRevClose" title="Close">\u2715</button>
-        <div class="kk-as-title">Page ${activePageIdx + 1} of ${pages.length}</div>
-        ${pages.length > 1 ? `<button type="button" class="kk-as-icon-btn" id="kkAsPrevPg" title="Prev">\u25C0</button><button type="button" class="kk-as-icon-btn" id="kkAsNextPg" title="Next">\u25B6</button>` : ''}
+        <div class="kk-as-title">Kaakitham Scan ${todayStr}</div>
+        <div style="width:38px;"></div>
       </div>
       <div class="kk-as-stage" style="padding:14px;">
-        <img id="kkAsPreviewImg" src="${pg.rendered.toDataURL('image/jpeg', 0.92)}" style="max-width:100%;max-height:100%;object-fit:contain;border-radius:6px;box-shadow:0 12px 36px rgba(0,0,0,0.6);" />
+        <div class="kk-as-compare-pill" id="kkAsComparePill">Showing Original</div>
+        <img id="kkAsPreviewImg" src="${pg.rendered.toDataURL('image/jpeg', 0.94)}" title="Hold to compare Original" style="max-width:100%;max-height:100%;object-fit:contain;border-radius:6px;box-shadow:0 12px 36px rgba(0,0,0,0.6);" />
+      </div>
+      <div class="kk-as-pager">
+        ${pages.length > 1 ? `<button type="button" class="kk-as-pager-btn" id="kkAsPrevPg" title="Previous">\u2039</button>` : ''}
+        <span class="kk-as-pager-pill">Page ${activePageIdx + 1} of ${pages.length}</span>
+        ${pages.length > 1 ? `<button type="button" class="kk-as-pager-btn" id="kkAsNextPg" title="Next">\u203A</button>` : ''}
       </div>
       <div class="kk-as-subbar" id="kkAsFilterBar">
         ${FILTERS.map((f) => `<button type="button" class="kk-as-chip ${f.id === pg.filter ? 'active' : ''}" data-filter="${f.id}">${f.label}</button>`).join('')}
       </div>
       <div class="kk-as-tool-strip">
+        <button type="button" class="kk-as-tool-btn" id="kkAsDigitize"><span class="ico">\u2728</span>Digitize</button>
         <button type="button" class="kk-as-tool-btn" id="kkAsGoCrop"><span class="ico">\u2702</span>Crop</button>
         <button type="button" class="kk-as-tool-btn" id="kkAsRotate"><span class="ico">\u27F3</span>Rotate</button>
         <button type="button" class="kk-as-tool-btn" id="kkAsRevRetake"><span class="ico">\u{1F4F7}</span>Retake</button>
@@ -1256,11 +1888,31 @@
       </div>
       <div class="kk-as-bottom-actions">
         <button type="button" class="kk-as-btn" id="kkAsKeepScan">+ Keep scanning</button>
+        <button type="button" class="kk-as-share-btn" id="kkAsSharePdf" title="Share PDF">\u2197</button>
         <button type="button" class="kk-as-btn primary" id="kkAsSavePdf">Save PDF (${pages.length})</button>
       </div>
     `;
 
     ov.querySelector('#kkAsRevClose').onclick = close;
+    const prevImg = ov.querySelector('#kkAsPreviewImg');
+    const cmpPill = ov.querySelector('#kkAsComparePill');
+    if (prevImg && pg.warped && pg.filter !== 'original') {
+      const enhUrl = prevImg.src;
+      let origUrl = null;
+      const showOrig = () => {
+        if (!origUrl) origUrl = pg.warped.toDataURL('image/jpeg', 0.90);
+        prevImg.src = origUrl;
+        if (cmpPill) cmpPill.classList.add('show');
+      };
+      const showEnh = () => {
+        prevImg.src = enhUrl;
+        if (cmpPill) cmpPill.classList.remove('show');
+      };
+      prevImg.addEventListener('pointerdown', showOrig);
+      prevImg.addEventListener('pointerup', showEnh);
+      prevImg.addEventListener('pointerleave', showEnh);
+      prevImg.addEventListener('pointercancel', showEnh);
+    }
     const prevBtn = ov.querySelector('#kkAsPrevPg');
     const nextBtn = ov.querySelector('#kkAsNextPg');
     if (prevBtn) prevBtn.onclick = () => { activePageIdx = (activePageIdx - 1 + pages.length) % pages.length; renderReviewView(); };
@@ -1279,6 +1931,7 @@
       renderReviewView();
     };
 
+    ov.querySelector('#kkAsDigitize').onclick = () => { runOcrAndShowSheet(pg, true); };
     ov.querySelector('#kkAsGoCrop').onclick = () => { view = 'crop'; renderView(); };
     ov.querySelector('#kkAsRotate').onclick = () => {
       pg.rotation = (pg.rotation + 1) % 4;
@@ -1295,11 +1948,131 @@
     };
     ov.querySelector('#kkAsKeepScan').onclick = () => { activePageIdx = -1; view = 'camera'; renderView(); };
     ov.querySelector('#kkAsSavePdf').onclick = async () => { await exportPagesToPdf(pages); };
+    ov.querySelector('#kkAsSharePdf').onclick = async () => { await sharePagesPdf(pages); };
     ov.querySelector('#kkAsAddToDoc').onclick = () => {
       insertScannedPagesIntoKaakitham(pages);
       close();
       if (scanTab === 'ai' && global.KaakithamAiBridge && global.KaakithamAiBridge.openCopilot) {
         setTimeout(() => global.KaakithamAiBridge.openCopilot(), 300);
+      }
+    };
+  }
+
+  function loadTesseractJs() {
+    if (global.Tesseract && global.Tesseract.recognize) return Promise.resolve(global.Tesseract);
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+      s.onload = () => (global.Tesseract ? resolve(global.Tesseract) : reject(new Error('OCR load failed')));
+      s.onerror = () => reject(new Error('Offline or OCR CDN unavailable'));
+      document.head.appendChild(s);
+    });
+  }
+
+  function buildOfflineSummary(rawText) {
+    const clean = (rawText || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return 'No readable text detected. Try Clean Doc filter or brighter lighting.';
+    const sents = clean.split(/(?<=[.!?])\s+/).filter((s) => s.length > 24);
+    if (sents.length <= 3) return clean;
+    const stop = new Set(['the','and','for','that','with','this','from','have','are','was','were','not','but','you','your','can','will','into','about','their','which','when','what','where']);
+    const freq = {};
+    clean.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).forEach((w) => {
+      if (w.length > 3 && !stop.has(w)) freq[w] = (freq[w] || 0) + 1;
+    });
+    const scored = sents.map((s, idx) => {
+      const words = s.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/);
+      const score = words.reduce((acc, w) => acc + (freq[w] || 0), 0) / Math.max(4, words.length);
+      return { s, idx, score };
+    });
+    const top = scored.sort((a, b) => b.score - a.score).slice(0, 3).sort((a, b) => a.idx - b.idx);
+    return top.map((t) => '\u2022 ' + t.s).join('\n');
+  }
+
+  function insertTextIntoKaakithamDoc(text) {
+    const pagesWrap = document.getElementById('pagesWrapper');
+    if (!pagesWrap) return false;
+    const newDocBtn = Array.from(document.querySelectorAll('button')).find((b) => /^\+\s*New Document$/i.test((b.textContent || '').trim()));
+    const welcome = document.getElementById('welcomeView');
+    if (welcome && window.getComputedStyle(welcome).display !== 'none' && newDocBtn) newDocBtn.click();
+    setTimeout(() => {
+      const target = document.querySelector('#pagesWrapper .doc-page:not(.ppt-slide) .page-content, #pagesWrapper .doc-page:not(.ppt-slide)') || pagesWrap;
+      const div = document.createElement('div');
+      div.style.cssText = 'margin:10px 0;line-height:1.6;white-space:pre-wrap;';
+      div.textContent = text;
+      target.appendChild(div);
+    }, 150);
+    return true;
+  }
+
+  async function runOcrAndShowSheet(pg, showSummary) {
+    if (!ov || !pg) return;
+    const existing = ov.querySelector('#kkAsOcrSheet');
+    if (existing) existing.remove();
+
+    const sheet = document.createElement('div');
+    sheet.id = 'kkAsOcrSheet';
+    sheet.className = 'kk-as-ocr-sheet';
+    sheet.innerHTML = `
+      <div class="kk-as-ocr-head">
+        <span id="kkAsOcrTitle">\u2728 Digitizing text...</span>
+        <button type="button" class="kk-as-icon-btn" id="kkAsOcrClose" style="width:30px;height:30px;font-size:13px;">\u2715</button>
+      </div>
+      <div class="kk-as-ocr-summary" id="kkAsOcrSummary" style="display:none;"></div>
+      <textarea class="kk-as-ocr-text" id="kkAsOcrText" placeholder="Extracting text from your scan..."></textarea>
+      <div class="kk-as-ocr-actions">
+        <button type="button" id="kkAsOcrCopy">Copy Text</button>
+        <button type="button" id="kkAsOcrToWord">Insert in Word</button>
+        <button type="button" class="primary" id="kkAsOcrAskAi">\u2728 Ask AI</button>
+      </div>
+    `;
+    ov.appendChild(sheet);
+
+    const titleEl = sheet.querySelector('#kkAsOcrTitle');
+    const sumEl = sheet.querySelector('#kkAsOcrSummary');
+    const txtEl = sheet.querySelector('#kkAsOcrText');
+    sheet.querySelector('#kkAsOcrClose').onclick = () => sheet.remove();
+
+    try {
+      const T = await loadTesseractJs();
+      // Use clean high-contrast version for maximum OCR accuracy
+      const ocrCanvas = pg.filter === 'original' ? applyFilter(pg.warped || pg.rendered, 'clean') : pg.rendered;
+      const result = await T.recognize(ocrCanvas, 'eng', {
+        logger: (m) => {
+          if (m && m.status === 'recognizing text' && typeof m.progress === 'number') {
+            titleEl.textContent = `\u2728 Reading text... ${Math.round(m.progress * 100)}%`;
+          }
+        }
+      });
+      const text = ((result && result.data && result.data.text) || '').trim();
+      pg.ocrText = text;
+      txtEl.value = text || '(No text detected on this page)';
+      titleEl.textContent = text ? `\u2728 Digitized (${text.split(/\s+/).length} words)` : '\u2728 Digitize Complete';
+      if (showSummary && text) {
+        sumEl.style.display = 'block';
+        sumEl.innerHTML = '<strong>Quick Summary:</strong><br>' + buildOfflineSummary(text).replace(/\n/g, '<br>');
+      }
+    } catch (err) {
+      titleEl.textContent = '\u2728 Digitize (OCR Unavailable Offline)';
+      txtEl.value = 'Connect once to load the OCR engine, or type/paste notes here.';
+    }
+
+    sheet.querySelector('#kkAsOcrCopy').onclick = async () => {
+      try { await navigator.clipboard.writeText(txtEl.value); titleEl.textContent = '\u2713 Copied to clipboard'; } catch (_) {}
+    };
+    sheet.querySelector('#kkAsOcrToWord').onclick = () => {
+      if (txtEl.value.trim()) {
+        insertTextIntoKaakithamDoc(txtEl.value.trim());
+        close();
+      }
+    };
+    sheet.querySelector('#kkAsOcrAskAi').onclick = () => {
+      const content = txtEl.value.trim();
+      if (content) {
+        try { navigator.clipboard.writeText(content); } catch (_) {}
+      }
+      close();
+      if (global.KaakithamAiBridge && global.KaakithamAiBridge.openCopilot) {
+        setTimeout(() => global.KaakithamAiBridge.openCopilot(), 250);
       }
     };
   }
