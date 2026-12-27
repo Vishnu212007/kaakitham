@@ -1,5 +1,5 @@
 /*!
- * Kaakitham Adobe-Style Smart Document Scanner Pro (kaakitham-adobe-scanner.js v3.5 (Natural Color Balance + Confidence-Filtered OCR + 12MP HD))
+ * Kaakitham Adobe-Style Smart Document Scanner Pro (kaakitham-adobe-scanner.js v3.6 (Natural Color Balance + Confidence-Filtered OCR + 12MP HD))
  * Offline-first full-screen mobile & desktop document scanner inspired by Adobe Scan:
  *   - Foreground-vs-Background Color+Edge Segmentation (locks tightly onto documents/cards even on patterned surfaces!)
  *   - Full-screen dark viewfinder with Scan | AI Mode toggle (Summarize / Ask AI) + Document/Whiteboard/Book/ID Card modes
@@ -406,6 +406,60 @@
         display: flex;
         gap: 8px;
         flex-wrap: wrap;
+      }
+      .kk-as-ocr-bar-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .kk-as-ocr-lang {
+        background: #0b0f19;
+        color: #f8fafc;
+        border: 1px solid rgba(96, 165, 250, 0.45);
+        border-radius: 8px;
+        padding: 5px 9px;
+        font-size: 12px;
+        font-weight: 700;
+        outline: none;
+      }
+      .kk-as-ocr-pill {
+        font-size: 11px;
+        font-weight: 700;
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: rgba(16, 185, 129, 0.16);
+        color: #6ee7b7;
+        border: 1px solid rgba(16, 185, 129, 0.4);
+      }
+      .kk-as-ocr-pill.loading {
+        background: rgba(59, 130, 246, 0.18);
+        color: #93c5fd;
+        border-color: rgba(96, 165, 250, 0.4);
+      }
+      .kk-as-ocr-mini-btn {
+        margin-left: auto;
+        background: rgba(37, 99, 235, 0.25);
+        color: #dbeafe;
+        border: 1px solid rgba(96, 165, 250, 0.45);
+        border-radius: 8px;
+        padding: 5px 10px;
+        font-size: 11.5px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .kk-as-ocr-progress {
+        width: 100%;
+        height: 5px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.12);
+        overflow: hidden;
+      }
+      .kk-as-ocr-progress-fill {
+        height: 100%;
+        width: 0%;
+        background: linear-gradient(90deg, #3b82f6, #10b981);
+        transition: width 0.18s ease;
       }
       .kk-as-ocr-actions button {
         flex: 1 1 auto;
@@ -821,7 +875,7 @@
     const solidity = count / (qArea || 1);
     if (solidity < 0.70 || solidity > 1.35) return { found: false, pts: fallback };
 
-    // v3.5: Adaptive margin — small cards/IDs (<28% frame area) get a +1.5% outward safety buffer
+    // v3.6: Adaptive margin — small cards/IDs (<28% frame area) get a +1.5% outward safety buffer
     // so edges/text are never clipped; full-page A4 documents keep the crisp 0.992 inward trim.
     const areaRatio = qArea / Math.max(1, W * H);
     const marginScale = areaRatio < 0.28 ? 1.015 : 0.992;
@@ -1129,6 +1183,26 @@
         const pw = isLand ? 841.89 : 595.28, ph = isLand ? 595.28 : 841.89;
         const page = pdfDoc.addPage([pw, ph]);
         const r = Math.min((pw - 24) / img.width, (ph - 24) / img.height);
+        // v3.6: Embed invisible searchable text layer if OCR was run on this page
+        if (pg.ocrText && global.PDFLib.StandardFonts) {
+          try {
+            const safeAscii = pg.ocrText.replace(/[^\x20-\x7E\n]/g, ' ').trim();
+            if (safeAscii) {
+              const font = await pdfDoc.embedFont(global.PDFLib.StandardFonts.Helvetica);
+              const lines = safeAscii.split(/\r?\n/).filter((l) => l.trim()).slice(0, 80);
+              const lineH = Math.max(8, Math.min(14, (ph - 48) / Math.max(1, lines.length)));
+              lines.forEach((ln, li) => {
+                page.drawText(ln.slice(0, 120), {
+                  x: 18,
+                  y: Math.max(14, ph - 24 - (li + 1) * lineH),
+                  size: Math.min(10, lineH * 0.8),
+                  font,
+                  opacity: 0
+                });
+              });
+            }
+          } catch (_) {}
+        }
         page.drawImage(img, { x: (pw - img.width * r) / 2, y: (ph - img.height * r) / 2, width: img.width * r, height: img.height * r });
       }
       return { blob: new Blob([await pdfDoc.save()], { type: 'application/pdf' }), filename };
@@ -1243,7 +1317,7 @@
       <div class="kk-as-top">
         <button type="button" class="kk-as-icon-btn" id="kkAsClose" title="Close">\u2715</button>
         <div class="kk-as-title">Kaakitham Scan ${todayStr}</div>
-        <span class="kk-as-hd-badge" id="kkAsHdBadge">v3.5 HD</span>
+        <span class="kk-as-hd-badge" id="kkAsHdBadge">v3.6 HD</span>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlash" title="Flash / Torch">\u26A1</button>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlip" title="Flip Camera">\u21C4</button>
       </div>
@@ -1514,8 +1588,8 @@
               const mp = pc && pc.imageWidth && pc.imageHeight
                 ? Math.round((pc.imageWidth.max * pc.imageHeight.max) / 1000000)
                 : 0;
-              hdBadge.textContent = mp >= 2 ? `${mp}MP v3.5` : 'v3.5 HD';
-            }).catch(() => { if (hdBadge) hdBadge.textContent = 'v3.5 HD'; });
+              hdBadge.textContent = mp >= 2 ? `${mp}MP v3.6` : 'v3.6 HD';
+            }).catch(() => { if (hdBadge) hdBadge.textContent = 'v3.6 HD'; });
           }
         } catch (_) { imageCapture = null; }
       } else if (hdBadge && video.videoWidth) {
@@ -1943,7 +2017,7 @@
         ${FILTERS.map((f) => `<button type="button" class="kk-as-chip ${f.id === pg.filter ? 'active' : ''}" data-filter="${f.id}">${f.label}</button>`).join('')}
       </div>
       <div class="kk-as-tool-strip">
-        <button type="button" class="kk-as-tool-btn" id="kkAsDigitize"><span class="ico">\u2728</span>Digitize</button>
+        <button type="button" class="kk-as-tool-btn" id="kkAsDigitize"><span class="ico">${pg.ocrText ? '\u2705' : '\uD83D\uDD0D'}</span>OCR Text</button>
         <button type="button" class="kk-as-tool-btn" id="kkAsGoCrop"><span class="ico">\u2702</span>Crop</button>
         <button type="button" class="kk-as-tool-btn" id="kkAsRotate"><span class="ico">\u27F3</span>Rotate</button>
         <button type="button" class="kk-as-tool-btn" id="kkAsRevRetake"><span class="ico">\u{1F4F7}</span>Retake</button>
@@ -2022,8 +2096,31 @@
     };
   }
 
+  // =========================================================================
+  // 4. OFFLINE MULTI-LANGUAGE OCR ENGINE (v3.6 — IndexedDB Cache + Batch + Searchable PDF)
+  // =========================================================================
+  const OCR_LANGS = [
+    { id: 'eng', label: 'English (Offline)' },
+    { id: 'tam+eng', label: 'Tamil + English' },
+    { id: 'hin+eng', label: 'Hindi + English' }
+  ];
+  let activeOcrLang = (function () {
+    try { return localStorage.getItem('kk_ocr_lang') || 'eng'; } catch (_) { return 'eng'; }
+  })();
+  const ocrWorkers = {};
+  let activeOcrLogger = null;
+
+  function isLangCachedOffline(lang) {
+    try { return localStorage.getItem('kk_ocr_cached_' + lang) === '1'; } catch (_) { return false; }
+  }
+  function markLangCachedOffline(lang) {
+    try { localStorage.setItem('kk_ocr_cached_' + lang, '1'); } catch (_) {}
+  }
+
   function loadTesseractJs() {
-    if (global.Tesseract && global.Tesseract.recognize) return Promise.resolve(global.Tesseract);
+    if (global.Tesseract && (global.Tesseract.createWorker || global.Tesseract.recognize)) {
+      return Promise.resolve(global.Tesseract);
+    }
     return new Promise((resolve, reject) => {
       const s = document.createElement('script');
       s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
@@ -2031,6 +2128,98 @@
       s.onerror = () => reject(new Error('Offline or OCR CDN unavailable'));
       document.head.appendChild(s);
     });
+  }
+
+  async function getOcrWorker(lang, onStatus) {
+    const T = await loadTesseractJs();
+    if (ocrWorkers[lang]) return ocrWorkers[lang];
+
+    if (typeof T.createWorker === 'function') {
+      const worker = await T.createWorker(lang, 1, {
+        cacheMethod: 'write',
+        logger: (m) => { if (activeOcrLogger) activeOcrLogger(m); }
+      });
+      ocrWorkers[lang] = worker;
+      markLangCachedOffline(lang);
+      return worker;
+    }
+    // Fallback wrapper if only T.recognize is available
+    return {
+      recognize: (img) => T.recognize(img, lang, {
+        logger: (m) => { if (activeOcrLogger) activeOcrLogger(m); }
+      })
+    };
+  }
+
+  function prepareCanvasForOcr(pg) {
+    const base = pg.filter === 'original' ? applyFilter(pg.warped || pg.rendered, 'clean') : pg.rendered;
+    const maxDim = 2200;
+    const minDim = 1100;
+    let scale = 1;
+    const longest = Math.max(base.width, base.height);
+    if (longest > maxDim) scale = maxDim / longest;
+    else if (longest < minDim && longest > 0) scale = Math.min(2.0, minDim / longest);
+    if (Math.abs(scale - 1) < 0.08) return base;
+    const out = document.createElement('canvas');
+    out.width = Math.round(base.width * scale);
+    out.height = Math.round(base.height * scale);
+    const ctx = out.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(base, 0, 0, out.width, out.height);
+    return out;
+  }
+
+  function extractFormattedOcrText(result, lang) {
+    const data = result && result.data ? result.data : {};
+    const isIndic = /tam|hin/i.test(lang);
+    const minConf = isIndic ? 32 : 44;
+
+    // Preserve real line breaks and paragraphs from result.data.lines
+    if (Array.isArray(data.lines) && data.lines.length) {
+      const cleanLines = [];
+      for (let i = 0; i < data.lines.length; i++) {
+        const ln = data.lines[i];
+        if (!ln || !ln.text) continue;
+        const conf = typeof ln.confidence === 'number' ? ln.confidence : 60;
+        const txt = ln.text.replace(/[\t ]+/g, ' ').replace(/\s+([.,;:!?])/g, '$1').trim();
+        if (!txt) continue;
+        if (conf >= minConf || (txt.length >= 6 && conf >= minConf - 10)) {
+          cleanLines.push(txt);
+        }
+      }
+      if (cleanLines.length) return cleanLines.join('\n');
+    }
+
+    const rawT = (data.text || '').replace(/\n{3,}/g, '\n\n').trim();
+    const avgConf = typeof data.confidence === 'number' ? data.confidence : 0;
+    if (rawT.length >= 3 && avgConf >= minConf) return rawT;
+    return '';
+  }
+
+  async function recognizeSinglePage(pg, lang, onProgress) {
+    activeOcrLogger = (m) => {
+      if (!m || !onProgress) return;
+      if (m.status === 'loading language traineddata') {
+        onProgress('Caching ' + lang.toUpperCase() + ' model (one-time)...', Math.round((m.progress || 0) * 55));
+      } else if (m.status === 'initializing api' || m.status === 'loading tesseract core') {
+        onProgress('Starting offline OCR engine...', 20);
+      } else if (m.status === 'recognizing text') {
+        onProgress('Reading text...', Math.max(25, Math.round((m.progress || 0) * 100)));
+      }
+    };
+    try {
+      const worker = await getOcrWorker(lang);
+      const ocrCanvas = prepareCanvasForOcr(pg);
+      const result = await worker.recognize(ocrCanvas);
+      markLangCachedOffline(lang);
+      const text = extractFormattedOcrText(result, lang);
+      pg.ocrText = text;
+      pg.ocrLang = lang;
+      return text;
+    } finally {
+      activeOcrLogger = null;
+    }
   }
 
   function buildOfflineSummary(rawText) {
@@ -2052,19 +2241,25 @@
     return top.map((t) => '\u2022 ' + t.s).join('\n');
   }
 
+  function ensureWordWorkspaceOpen() {
+    const welcome = document.querySelector('.welcome-studio, #welcomeStudio, #welcomeView');
+    const newDocBtn = Array.from(document.querySelectorAll('button')).find((b) => /^\+?\s*New Document$/i.test((b.textContent || '').trim()));
+    if (welcome && window.getComputedStyle(welcome).display !== 'none' && newDocBtn) {
+      newDocBtn.click();
+    }
+  }
+
   function insertTextIntoKaakithamDoc(text) {
     const pagesWrap = document.getElementById('pagesWrapper');
     if (!pagesWrap) return false;
-    const newDocBtn = Array.from(document.querySelectorAll('button')).find((b) => /^\+\s*New Document$/i.test((b.textContent || '').trim()));
-    const welcome = document.getElementById('welcomeView');
-    if (welcome && window.getComputedStyle(welcome).display !== 'none' && newDocBtn) newDocBtn.click();
+    ensureWordWorkspaceOpen();
     setTimeout(() => {
       const target = document.querySelector('#pagesWrapper .doc-page:not(.ppt-slide) .page-content, #pagesWrapper .doc-page:not(.ppt-slide)') || pagesWrap;
       const div = document.createElement('div');
-      div.style.cssText = 'margin:10px 0;line-height:1.6;white-space:pre-wrap;';
+      div.style.cssText = 'margin:10px 0;line-height:1.65;white-space:pre-wrap;font-size:14px;';
       div.textContent = text;
       target.appendChild(div);
-    }, 150);
+    }, 180);
     return true;
   }
 
@@ -2073,69 +2268,133 @@
     const existing = ov.querySelector('#kkAsOcrSheet');
     if (existing) existing.remove();
 
+    const cached = isLangCachedOffline(activeOcrLang);
     const sheet = document.createElement('div');
     sheet.id = 'kkAsOcrSheet';
     sheet.className = 'kk-as-ocr-sheet';
     sheet.innerHTML = `
       <div class="kk-as-ocr-head">
-        <span id="kkAsOcrTitle">\u2728 Digitizing text...</span>
+        <span id="kkAsOcrTitle">\uD83D\uDD0D Offline OCR</span>
         <button type="button" class="kk-as-icon-btn" id="kkAsOcrClose" style="width:30px;height:30px;font-size:13px;">\u2715</button>
       </div>
+      <div class="kk-as-ocr-bar-row">
+        <select class="kk-as-ocr-lang" id="kkAsOcrLang" aria-label="OCR Language">
+          ${OCR_LANGS.map((l) => `<option value="${l.id}" ${l.id === activeOcrLang ? 'selected' : ''}>${l.label}</option>`).join('')}
+        </select>
+        <span class="kk-as-ocr-pill ${cached ? '' : 'loading'}" id="kkAsOcrPill">${cached ? '\u2713 Offline Ready' : '1st-Time Cache'}</span>
+        ${pages.length > 1 ? `<button type="button" class="kk-as-ocr-mini-btn" id="kkAsOcrAll">Scan All (${pages.length})</button>` : ''}
+      </div>
+      <div class="kk-as-ocr-progress" id="kkAsOcrProgWrap"><div class="kk-as-ocr-progress-fill" id="kkAsOcrProgFill"></div></div>
       <div class="kk-as-ocr-summary" id="kkAsOcrSummary" style="display:none;"></div>
       <textarea class="kk-as-ocr-text" id="kkAsOcrText" placeholder="Extracting text from your scan..."></textarea>
       <div class="kk-as-ocr-actions">
-        <button type="button" id="kkAsOcrCopy">Copy Text</button>
-        <button type="button" id="kkAsOcrToWord">Insert in Word</button>
+        <button type="button" id="kkAsOcrCopy">Copy</button>
+        <button type="button" id="kkAsOcrSaveTxt">Save .txt</button>
+        <button type="button" id="kkAsOcrToWord">Insert Word</button>
         <button type="button" class="primary" id="kkAsOcrAskAi">\u2728 Ask AI</button>
       </div>
     `;
     ov.appendChild(sheet);
 
     const titleEl = sheet.querySelector('#kkAsOcrTitle');
+    const pillEl = sheet.querySelector('#kkAsOcrPill');
+    const progWrap = sheet.querySelector('#kkAsOcrProgWrap');
+    const progFill = sheet.querySelector('#kkAsOcrProgFill');
     const sumEl = sheet.querySelector('#kkAsOcrSummary');
     const txtEl = sheet.querySelector('#kkAsOcrText');
+    const langSel = sheet.querySelector('#kkAsOcrLang');
     sheet.querySelector('#kkAsOcrClose').onclick = () => sheet.remove();
 
-    try {
-      const T = await loadTesseractJs();
-      // Use clean high-contrast version for maximum OCR accuracy
-      const ocrCanvas = pg.filter === 'original' ? applyFilter(pg.warped || pg.rendered, 'clean') : pg.rendered;
-      const result = await T.recognize(ocrCanvas, 'eng', {
-        logger: (m) => {
-          if (m && m.status === 'recognizing text' && typeof m.progress === 'number') {
-            titleEl.textContent = `\u2728 Reading text... ${Math.round(m.progress * 100)}%`;
+    const setProgress = (label, pct) => {
+      if (titleEl) titleEl.textContent = '\u2728 ' + label + (pct > 0 && pct < 100 ? ' ' + pct + '%' : '');
+      if (progWrap) progWrap.style.display = 'block';
+      if (progFill) progFill.style.width = Math.max(4, Math.min(100, pct)) + '%';
+    };
+
+    const runForCurrentPage = async (forceRescan) => {
+      if (!forceRescan && pg.ocrText && pg.ocrLang === activeOcrLang) {
+        if (progWrap) progWrap.style.display = 'none';
+        txtEl.value = pg.ocrText;
+        titleEl.textContent = `\u2705 Extracted (${pg.ocrText.split(/\s+/).filter(Boolean).length} words)`;
+        if (showSummary) {
+          sumEl.style.display = 'block';
+          sumEl.innerHTML = '<strong>Quick Summary:</strong><br>' + buildOfflineSummary(pg.ocrText).replace(/\n/g, '<br>');
+        }
+        return;
+      }
+      sumEl.style.display = 'none';
+      txtEl.value = '';
+      setProgress('Loading offline engine...', 10);
+      try {
+        const text = await recognizeSinglePage(pg, activeOcrLang, setProgress);
+        if (progWrap) progWrap.style.display = 'none';
+        if (pillEl) { pillEl.textContent = '\u2713 Offline Ready'; pillEl.classList.remove('loading'); }
+        txtEl.value = text || 'No clear readable text detected on this scan. Try Clean Doc filter or another language.';
+        const wordCount = text ? text.split(/\s+/).filter(Boolean).length : 0;
+        titleEl.textContent = text ? `\u2705 Extracted (${wordCount} words)` : '\u2728 No Clear Text Found';
+        if (showSummary && text) {
+          sumEl.style.display = 'block';
+          sumEl.innerHTML = '<strong>Quick Summary:</strong><br>' + buildOfflineSummary(text).replace(/\n/g, '<br>');
+        }
+      } catch (err) {
+        if (progWrap) progWrap.style.display = 'none';
+        titleEl.textContent = '\u26A0 OCR Needs 1st-Time Online Cache';
+        txtEl.value = 'Connect once to cache the offline OCR language model (' + activeOcrLang + '). After caching once, OCR works 100% offline.';
+      }
+    };
+
+    langSel.onchange = () => {
+      activeOcrLang = langSel.value;
+      try { localStorage.setItem('kk_ocr_lang', activeOcrLang); } catch (_) {}
+      const isC = isLangCachedOffline(activeOcrLang);
+      if (pillEl) {
+        pillEl.textContent = isC ? '\u2713 Offline Ready' : '1st-Time Cache';
+        pillEl.classList.toggle('loading', !isC);
+      }
+      runForCurrentPage(true);
+    };
+
+    const scanAllBtn = sheet.querySelector('#kkAsOcrAll');
+    if (scanAllBtn) {
+      scanAllBtn.onclick = async () => {
+        scanAllBtn.disabled = true;
+        sumEl.style.display = 'none';
+        const parts = [];
+        try {
+          for (let i = 0; i < pages.length; i++) {
+            const p = pages[i];
+            const text = await recognizeSinglePage(p, activeOcrLang, (lbl, pct) => {
+              const overall = Math.round(((i + pct / 100) / pages.length) * 100);
+              setProgress(`Page ${i + 1}/${pages.length}: ${lbl}`, overall);
+            });
+            parts.push(`=== Page ${i + 1} ===\n${text || '(No readable text)'}`);
           }
+          if (progWrap) progWrap.style.display = 'none';
+          if (pillEl) { pillEl.textContent = '\u2713 Offline Ready'; pillEl.classList.remove('loading'); }
+          const combined = parts.join('\n\n');
+          txtEl.value = combined;
+          titleEl.textContent = `\u2705 All ${pages.length} Pages Extracted`;
+        } catch (_) {
+          if (progWrap) progWrap.style.display = 'none';
+          titleEl.textContent = '\u26A0 Batch OCR Interrupted';
+        } finally {
+          scanAllBtn.disabled = false;
         }
-      });
-      let text = '';
-      const words = (result && result.data && Array.isArray(result.data.words)) ? result.data.words : null;
-      if (words && words.length) {
-        const goodWords = words
-          .filter((w) => w && typeof w.confidence === 'number' && w.confidence >= 58)
-          .map((w) => (w.text || '').trim())
-          .filter((t) => t.length >= 2 || /^[aAI0-9]$/.test(t));
-        if (goodWords.length >= 2) {
-          text = goodWords.join(' ').replace(/\s+([.,;:!?])/g, '$1').trim();
-        }
-      } else {
-        const rawT = ((result && result.data && result.data.text) || '').trim();
-        const avgConf = result && result.data && typeof result.data.confidence === 'number' ? result.data.confidence : 0;
-        if (avgConf >= 58 && rawT.length >= 4) text = rawT;
-      }
-      pg.ocrText = text;
-      txtEl.value = text || 'No clear readable text detected on this scan.';
-      titleEl.textContent = text ? `\u2728 Digitized (${text.split(/\s+/).length} words)` : '\u2728 No Clear Text Found';
-      if (showSummary && text) {
-        sumEl.style.display = 'block';
-        sumEl.innerHTML = '<strong>Quick Summary:</strong><br>' + buildOfflineSummary(text).replace(/\n/g, '<br>');
-      }
-    } catch (err) {
-      titleEl.textContent = '\u2728 Digitize (OCR Unavailable Offline)';
-      txtEl.value = 'Connect once to load the OCR engine, or type/paste notes here.';
+      };
     }
 
     sheet.querySelector('#kkAsOcrCopy').onclick = async () => {
-      try { await navigator.clipboard.writeText(txtEl.value); titleEl.textContent = '\u2713 Copied to clipboard'; } catch (_) {}
+      try {
+        await navigator.clipboard.writeText(txtEl.value);
+        titleEl.textContent = '\u2713 Copied to clipboard';
+      } catch (_) {}
+    };
+    sheet.querySelector('#kkAsOcrSaveTxt').onclick = () => {
+      const content = txtEl.value.trim();
+      if (!content) return;
+      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+      triggerDownload(blob, `Kaakitham_OCR_${new Date().toISOString().slice(0, 10)}.txt`);
+      titleEl.textContent = '\u2713 Saved .txt file';
     };
     sheet.querySelector('#kkAsOcrToWord').onclick = () => {
       if (txtEl.value.trim()) {
@@ -2153,14 +2412,14 @@
         setTimeout(() => global.KaakithamAiBridge.openCopilot(), 250);
       }
     };
+
+    runForCurrentPage(false);
   }
 
   function insertScannedPagesIntoKaakitham(scanPages) {
     const pagesWrap = document.getElementById('pagesWrapper');
     if (pagesWrap) {
-      const newDocBtn = Array.from(document.querySelectorAll('button')).find((b) => /^\+\s*New Document$/i.test((b.textContent || '').trim()));
-      const welcome = document.getElementById('welcomeView');
-      if (welcome && window.getComputedStyle(welcome).display !== 'none' && newDocBtn) newDocBtn.click();
+      ensureWordWorkspaceOpen();
       setTimeout(() => {
         const target = document.querySelector('#pagesWrapper .doc-page:not(.ppt-slide) .page-content, #pagesWrapper .doc-page:not(.ppt-slide)') || pagesWrap;
         scanPages.forEach((pg, i) => {
@@ -2173,7 +2432,7 @@
           wrap.appendChild(img);
           target.appendChild(wrap);
         });
-      }, 150);
+      }, 180);
     } else {
       exportPagesToPdf(scanPages);
     }
