@@ -1,5 +1,5 @@
 /*!
- * Kaakitham Adobe-Style Smart Document Scanner Pro (kaakitham-adobe-scanner.js v3.4 (Natural Color Balance + Confidence-Filtered OCR + 12MP HD))
+ * Kaakitham Adobe-Style Smart Document Scanner Pro (kaakitham-adobe-scanner.js v3.5 (Natural Color Balance + Confidence-Filtered OCR + 12MP HD))
  * Offline-first full-screen mobile & desktop document scanner inspired by Adobe Scan:
  *   - Foreground-vs-Background Color+Edge Segmentation (locks tightly onto documents/cards even on patterned surfaces!)
  *   - Full-screen dark viewfinder with Scan | AI Mode toggle (Summarize / Ask AI) + Document/Whiteboard/Book/ID Card modes
@@ -821,9 +821,13 @@
     const solidity = count / (qArea || 1);
     if (solidity < 0.70 || solidity > 1.35) return { found: false, pts: fallback };
 
+    // v3.5: Adaptive margin — small cards/IDs (<28% frame area) get a +1.5% outward safety buffer
+    // so edges/text are never clipped; full-page A4 documents keep the crisp 0.992 inward trim.
+    const areaRatio = qArea / Math.max(1, W * H);
+    const marginScale = areaRatio < 0.28 ? 1.015 : 0.992;
     const pts = q.map((pt) => ({
-      x: Math.max(0.01, Math.min(0.99, (qcx + (pt.x - qcx) * 0.992) / W)),
-      y: Math.max(0.01, Math.min(0.99, (qcy + (pt.y - qcy) * 0.992) / H))
+      x: Math.max(0.008, Math.min(0.992, (qcx + (pt.x - qcx) * marginScale) / W)),
+      y: Math.max(0.008, Math.min(0.992, (qcy + (pt.y - qcy) * marginScale) / H))
     }));
     return { found: true, pts };
   }
@@ -1239,7 +1243,7 @@
       <div class="kk-as-top">
         <button type="button" class="kk-as-icon-btn" id="kkAsClose" title="Close">\u2715</button>
         <div class="kk-as-title">Kaakitham Scan ${todayStr}</div>
-        <span class="kk-as-hd-badge" id="kkAsHdBadge">v3.4 HD</span>
+        <span class="kk-as-hd-badge" id="kkAsHdBadge">v3.5 HD</span>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlash" title="Flash / Torch">\u26A1</button>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlip" title="Flip Camera">\u21C4</button>
       </div>
@@ -1510,8 +1514,8 @@
               const mp = pc && pc.imageWidth && pc.imageHeight
                 ? Math.round((pc.imageWidth.max * pc.imageHeight.max) / 1000000)
                 : 0;
-              hdBadge.textContent = mp >= 2 ? `${mp}MP v3.4` : 'v3.4 HD';
-            }).catch(() => { if (hdBadge) hdBadge.textContent = 'v3.4 HD'; });
+              hdBadge.textContent = mp >= 2 ? `${mp}MP v3.5` : 'v3.5 HD';
+            }).catch(() => { if (hdBadge) hdBadge.textContent = 'v3.5 HD'; });
           }
         } catch (_) { imageCapture = null; }
       } else if (hdBadge && video.videoWidth) {

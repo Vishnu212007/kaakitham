@@ -1,5 +1,5 @@
 /*!
- * Kaakitham Cross-Platform & Mobile-First Optimization Stylesheet (v2.5)
+ * Kaakitham Cross-Platform & Mobile-First Optimization Stylesheet (v2.6)
  * Targets: Android (Chrome/Samsung Internet), iOS/iPadOS Safari, Windows (Edge/Chrome/Firefox), macOS
  * Covers: Core Studio (.welcome-studio), Template Gallery (#ktTemplatesModal) Full-Sheet Scroll,
  *         Word Floating Keyboard Bar, PDF Pro Touch Ergonomics, Modal-Safe FAB Z-Index (40),
@@ -805,5 +805,152 @@ html[data-kk-os="windows"] ::-webkit-scrollbar-thumb:hover {
   .kk-pres-grid-list {
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) !important;
     gap: 10px !important;
+  }
+}
+
+/* =========================================================================
+   6. v2.6 UPGRADES: MOBILE STATUS BAR, ENCRYPT GUARD, SHARE QR & PPT PRINT
+   ========================================================================= */
+@media (max-width: 768px) {
+  /* Prevent bottom status bar text truncation (e.g., "Pag A4 Portrai") */
+  .status-bar,
+  #statusBar,
+  .doc-status-bar,
+  .editor-status-bar,
+  footer.status-bar,
+  [class*="status-bar" i] {
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    white-space: nowrap !important;
+    gap: 10px !important;
+  }
+  .status-bar::-webkit-scrollbar,
+  #statusBar::-webkit-scrollbar,
+  .doc-status-bar::-webkit-scrollbar,
+  .editor-status-bar::-webkit-scrollbar,
+  footer.status-bar::-webkit-scrollbar,
+  [class*="status-bar" i]::-webkit-scrollbar {
+    display: none;
+  }
+  .status-bar > *,
+  #statusBar > *,
+  .doc-status-bar > *,
+  .editor-status-bar > *,
+  footer.status-bar > *,
+  [class*="status-bar" i] > * {
+    flex-shrink: 0 !important;
+    white-space: nowrap !important;
+  }
+}
+
+/* Encrypt PDF non-PDF file guidance banner */
+.kk-enc-guard-banner {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #78350f;
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 500;
+}
+html.dark .kk-enc-guard-banner,
+body.dark .kk-enc-guard-banner,
+[data-theme="dark"] .kk-enc-guard-banner {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+}
+
+/* Smart QR Native Android Share Button */
+.kk-qr-share-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 14px;
+  margin-left: 8px;
+  border-radius: 10px;
+  border: 1px solid #4f46e5;
+  background: #4f46e5;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  min-height: 38px;
+}
+.kk-qr-share-btn:active {
+  transform: scale(0.97);
+}
+
+/* PPT Workspace v8 Print / Save as PDF — Zero Blank White Pages */
+@media print {
+  @page {
+    size: landscape;
+    margin: 0;
+  }
+  body.kk-printing-ppt {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  body.kk-printing-ppt > *:not(#kkt-ppt-root) {
+    display: none !important;
+  }
+  body.kk-printing-ppt #kkt-ppt-root {
+    position: static !important;
+    inset: auto !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    display: block !important;
+    background: #ffffff !important;
+    z-index: auto !important;
+  }
+  body.kk-printing-ppt #kkt-ppt-root .kkt-ppt-bar,
+  body.kk-printing-ppt #kkt-ppt-root .kkt-ppt-strip,
+  body.kk-printing-ppt #kkt-ppt-root .kkt-ppt-thumb-actions,
+  body.kk-printing-ppt #kk-mob-quick-fab,
+  body.kk-printing-ppt #kk-mob-quick-sheet,
+  body.kk-printing-ppt #kk-mob-word-bar,
+  body.kk-printing-ppt .kk-mob-ai-fab {
+    display: none !important;
+  }
+  body.kk-printing-ppt #kkt-ppt-root .kkt-ppt-main,
+  body.kk-printing-ppt #kkt-ppt-root .kkt-ppt-scroll,
+  body.kk-printing-ppt #kkt-ppt-root .kkt-ppt-stage {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+  }
+  body.kk-printing-ppt #kkt-ppt-root .kkt-ppt-slide,
+  body.kk-printing-ppt #kkt-ppt-root .kkt-ppt-page,
+  body.kk-printing-ppt #kkt-ppt-root .kkt-ppt-stage > div {
+    break-after: page !important;
+    page-break-after: always !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    margin: 0 auto !important;
+    box-shadow: none !important;
+  }
+  body.kk-printing-ppt #kkt-ppt-root .kkt-ppt-slide:last-child,
+  body.kk-printing-ppt #kkt-ppt-root .kkt-ppt-page:last-child,
+  body.kk-printing-ppt #kkt-ppt-root .kkt-ppt-stage > div:last-child {
+    break-after: auto !important;
+    page-break-after: auto !important;
   }
 }

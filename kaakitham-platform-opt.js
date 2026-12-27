@@ -1,5 +1,5 @@
 /*!
- * Kaakitham Cross-Platform & Mobile-First Runtime Optimizer (v2.7 — Exact Repo Selectors Fix)
+ * Kaakitham Cross-Platform & Mobile-First Runtime Optimizer (v2.8 — v1.4.0 Audit Upgrades)
  * Targets: Android (Chrome/Samsung), iOS/iPadOS Safari, Windows, macOS
  * Verified Repo Selectors:
  *   - Welcome Screen: .welcome-studio
@@ -240,8 +240,10 @@
           e.preventDefault();
           e.stopImmediatePropagation();
           v8Btn.click();
-          setTimeout(rescalePresentSlide, 80);
-          setTimeout(rescalePresentSlide, 260);
+          rescalePresentSlide();
+          requestAnimationFrame(rescalePresentSlide);
+          setTimeout(rescalePresentSlide, 16);
+          setTimeout(rescalePresentSlide, 120);
         }
       }
     }, true);
@@ -1049,6 +1051,259 @@
     }
   }
 
+
+  // =========================================================================
+  // 6B. v1.4.0 AUDIT UPGRADES (PPT PRINT, ENCRYPT GUARD, COPILOT, PDF & QR)
+  // =========================================================================
+  function isPptWorkspaceVisible() {
+    const pptRoot = document.getElementById('kkt-ppt-root');
+    return !!(pptRoot && pptRoot.style.display !== 'none' && pptRoot.offsetParent !== null);
+  }
+
+  // P0 #1: PPT Workspace v8 Print / Save as PDF — Switch to All Slides & Eliminate Blank Page
+  function bindPptPrintFix() {
+    let wasSingleMode = false;
+    let restoreTimer = null;
+
+    const findPptBarBtn = (re) => {
+      const root = document.getElementById('kkt-ppt-root');
+      if (!root) return null;
+      return Array.from(root.querySelectorAll('.kkt-ppt-bar button')).find((b) => re.test((b.textContent || '').trim()));
+    };
+
+    const enterPptPrintMode = () => {
+      if (!isPptWorkspaceVisible()) return false;
+      document.body.classList.add('kk-printing-ppt');
+      const singleBtn = findPptBarBtn(/^single$/i);
+      const allBtn = findPptBarBtn(/^all$/i);
+      const singleActive = !!(singleBtn && (
+        singleBtn.classList.contains('active') ||
+        singleBtn.classList.contains('kkt-ppt-btn-active') ||
+        singleBtn.getAttribute('aria-pressed') === 'true'
+      ));
+      const allActive = !!(allBtn && (
+        allBtn.classList.contains('active') ||
+        allBtn.classList.contains('kkt-ppt-btn-active') ||
+        allBtn.getAttribute('aria-pressed') === 'true'
+      ));
+      if (allBtn && (singleActive || !allActive)) {
+        wasSingleMode = true;
+        allBtn.click();
+        return true;
+      }
+      return false;
+    };
+
+    const exitPptPrintMode = () => {
+      if (restoreTimer) { clearTimeout(restoreTimer); restoreTimer = null; }
+      document.body.classList.remove('kk-printing-ppt');
+      if (wasSingleMode) {
+        wasSingleMode = false;
+        const singleBtn = findPptBarBtn(/^single$/i);
+        if (singleBtn) singleBtn.click();
+      }
+    };
+
+    const origPrint = window.print ? window.print.bind(window) : null;
+    if (origPrint && !window.__kkPrintWrapped) {
+      window.__kkPrintWrapped = true;
+      window.print = function () {
+        if (!isPptWorkspaceVisible()) {
+          return origPrint();
+        }
+        const switched = enterPptPrintMode();
+        const run = () => {
+          try { origPrint(); } finally {
+            restoreTimer = setTimeout(exitPptPrintMode, 1500);
+          }
+        };
+        if (switched) {
+          requestAnimationFrame(() => setTimeout(run, 140));
+        } else {
+          run();
+        }
+      };
+    }
+
+    window.addEventListener('beforeprint', () => {
+      if (isPptWorkspaceVisible()) enterPptPrintMode();
+    });
+    window.addEventListener('afterprint', exitPptPrintMode);
+  }
+
+  // P0 #2: Encrypt PDF Modal Non-PDF File Guard (Prevents "No pages found in file" dead-end)
+  function bindEncryptPdfGuard() {
+    document.addEventListener('change', (e) => {
+      const input = e.target;
+      if (!input || input.tagName !== 'INPUT' || input.type !== 'file') return;
+      const files = input.files ? Array.from(input.files) : [];
+      if (!files.length) return;
+
+      const modal = input.closest('[role="dialog"], .modal, [id*="encrypt" i], [class*="encrypt" i], [id*="modal" i], .kk-pdfpro-modal') || input.parentElement;
+      if (!modal) return;
+      const modalText = (modal.textContent || '').slice(0, 400);
+      const isEncryptModal = /encrypts*pdf|password[- ]protects*pdf|locks*pdf/i.test(modalText) || /encrypt/i.test((input.id || '') + ' ' + (modal.id || ''));
+      if (!isEncryptModal) return;
+
+      const existingBanner = modal.querySelector('.kk-enc-guard-banner');
+      const unsupported = files.find((f) => {
+        const name = (f.name || '').toLowerCase();
+        const type = (f.type || '').toLowerCase();
+        const isPdfOrImg = /.(pdf|png|jpe?g|webp)$/.test(name) || type === 'application/pdf' || type.startsWith('image/');
+        return !isPdfOrImg;
+      });
+
+      if (!unsupported) {
+        if (existingBanner) existingBanner.remove();
+        return;
+      }
+
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      try { input.value = ''; } catch (_) {}
+
+      const banner = existingBanner || document.createElement('div');
+      banner.className = 'kk-enc-guard-banner';
+      banner.textContent = `"${unsupported.name}" is not a PDF. Encrypt PDF only locks PDF or image files — open it in Kaakitham and export or Print to PDF first, then encrypt the PDF here.`;
+      if (!existingBanner) {
+        const anchor = input.closest('label') || input;
+        if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(banner, anchor.nextSibling);
+        else modal.appendChild(banner);
+      }
+    }, true);
+  }
+
+  // P0 #3: AI Copilot Polish — Hide Insert on Help Bubbles, Fuzzy 3D Intent, Auto-Close on Navigation
+  function sanitizeCopilotBubbles() {
+    const panels = document.querySelectorAll('.kk-mob-copilot-panel');
+    for (let p = 0; p < panels.length; p++) {
+      const panel = panels[p];
+      if (window.getComputedStyle(panel).display === 'none') continue;
+      const buttons = panel.querySelectorAll('button');
+      for (let i = 0; i < buttons.length; i++) {
+        const b = buttons[i];
+        const label = (b.textContent || '').trim();
+        if (!/^(insert|→s*notes|->s*notes|add to slide|insert into doc)$/i.test(label)) continue;
+        const msgBox = b.closest('[class*="msg"], [class*="bubble"], [class*="message"]') || (b.parentElement && b.parentElement.parentElement);
+        if (!msgBox) continue;
+        const txt = msgBox.textContent || '';
+        if (/Smart Local Commands Ready|Try typing:|Available commands:/i.test(txt)) {
+          b.style.display = 'none';
+        }
+      }
+    }
+  }
+
+  function bindAiCopilotEnhancer() {
+    const NAV_CMD_RE = /(open|go to|switch to|show|new|create)s+(as+|ans+|news+)?(ppt|powerpoint|presentation|deck|slide|word|doc|document|pdf|zip|scanner|home)/i;
+    const FUZZY_3D_RE = /3[rtde]s*model|3ds*diagram/i;
+
+    const handleCopilotSubmit = (panel) => {
+      if (!panel) return;
+      const field = panel.querySelector('input[type="text"], input:not([type]), textarea');
+      if (!field || !field.value) return;
+      const raw = field.value.trim();
+      if (!raw) return;
+
+      if (FUZZY_3D_RE.test(raw)) {
+        field.value = raw.replace(FUZZY_3D_RE, '3D diagram visual');
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+
+      if (NAV_CMD_RE.test(raw) && isPhoneWidth()) {
+        setTimeout(() => {
+          if (!clickModalCloseButton(panel)) panel.style.display = 'none';
+          setTimeout(() => scheduleMobileSync(true), 60);
+        }, 360);
+      }
+
+      setTimeout(sanitizeCopilotBubbles, 180);
+      setTimeout(sanitizeCopilotBubbles, 600);
+    };
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.shiftKey) return;
+      const panel = e.target && e.target.closest && e.target.closest('.kk-mob-copilot-panel');
+      if (panel) handleCopilotSubmit(panel);
+    }, true);
+
+    document.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest && e.target.closest('.kk-mob-copilot-panel button');
+      if (!btn) return;
+      const txt = (btn.textContent || '').trim();
+      if (/^(send|run|ask|go|➤|→)$/i.test(txt) || btn.type === 'submit') {
+        handleCopilotSubmit(btn.closest('.kk-mob-copilot-panel'));
+      }
+    }, true);
+  }
+
+  // P1 #7: Landscape PDF Auto-Scroll to Top (Eliminates blank space above landscape pages)
+  function bindLandscapePdfAutoScroll() {
+    const resetPdfScroll = () => {
+      const wrap = document.getElementById('pagesWrapper') || document.querySelector('.pages-wrapper');
+      if (wrap) {
+        wrap.scrollTop = 0;
+        wrap.scrollLeft = 0;
+      }
+      if (isPhoneWidth()) window.scrollTo(0, 0);
+    };
+
+    document.addEventListener('change', (e) => {
+      const input = e.target;
+      if (!input || input.tagName !== 'INPUT' || input.type !== 'file') return;
+      const files = input.files ? Array.from(input.files) : [];
+      if (files.some((f) => /.pdf$/i.test(f.name || '') || (f.type || '').toLowerCase() === 'application/pdf')) {
+        setTimeout(resetPdfScroll, 220);
+        setTimeout(resetPdfScroll, 650);
+      }
+    }, false);
+  }
+
+  // P1 #8: Smart QR Native Android Share Button (navigator.share with PNG file)
+  function ensureSmartQrShareButton() {
+    const saveBtns = Array.from(document.querySelectorAll('button')).filter((b) =>
+      /Save QR Poster PNG|Download QR/i.test((b.textContent || '').trim())
+    );
+    for (let i = 0; i < saveBtns.length; i++) {
+      const saveBtn = saveBtns[i];
+      if (!saveBtn.parentElement || saveBtn.parentElement.querySelector('.kk-qr-share-btn')) continue;
+
+      const shareBtn = document.createElement('button');
+      shareBtn.type = 'button';
+      shareBtn.className = 'kk-qr-share-btn';
+      shareBtn.textContent = '📤 Share QR';
+      shareBtn.addEventListener('click', async (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const modal = saveBtn.closest('[id*="qr" i], [class*="qr" i], [role="dialog"], .modal') || saveBtn.parentElement.parentElement;
+        const canvas = modal && modal.querySelector('canvas');
+        const img = !canvas && modal && modal.querySelector('img[src^="data:image"]');
+        try {
+          let blob = null;
+          if (canvas && canvas.toBlob) {
+            blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
+          } else if (img) {
+            const resp = await fetch(img.src);
+            blob = await resp.blob();
+          }
+          if (blob && navigator.share) {
+            const file = new File([blob], 'kaakitham-smart-qr.png', { type: 'image/png' });
+            if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+              await navigator.share({ title: 'Kaakitham Smart QR', files: [file] });
+              return;
+            }
+          }
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+        saveBtn.click();
+        showBackToast('Saved QR PNG (use Share sheet from Downloads)');
+      });
+
+      saveBtn.insertAdjacentElement('afterend', shareBtn);
+    }
+  }
+
   // =========================================================================
   // 7. DEBOUNCED LIGHTWEIGHT SYNC (ZERO CPU SPIKES)
   // =========================================================================
@@ -1059,6 +1314,8 @@
       rescalePresentSlide();
       syncPptMobileState();
       optimizeBodyOverlaysForPhone();
+      sanitizeCopilotBubbles();
+      ensureSmartQrShareButton();
       return;
     }
     if (syncTimer) return;
@@ -1067,6 +1324,8 @@
       rescalePresentSlide();
       syncPptMobileState();
       optimizeBodyOverlaysForPhone();
+      sanitizeCopilotBubbles();
+      ensureSmartQrShareButton();
     }, 320);
   }
 
@@ -1078,6 +1337,10 @@
     bindPptPresentEnhancer();
     bindMobileWordBar();
     bindAndroidBackNavigation();
+    bindPptPrintFix();
+    bindEncryptPdfGuard();
+    bindAiCopilotEnhancer();
+    bindLandscapePdfAutoScroll();
 
     document.addEventListener('click', () => {
       if (isPhoneWidth()) setTimeout(() => scheduleMobileSync(true), 80);
@@ -1119,7 +1382,9 @@
           ) {
             relevant = true;
             if (n.id === 'kkt-ppt-present') {
+              rescalePresentSlide();
               requestAnimationFrame(rescalePresentSlide);
+              setTimeout(rescalePresentSlide, 16);
             }
           }
         }
@@ -1129,7 +1394,7 @@
     });
     bodyObs.observe(document.body, { childList: true, subtree: false });
 
-    console.info(`[KaakithamPlatformOpt v2.7 Exact-Selectors] Active (${info.os.toUpperCase()}, mobile=${isPhoneWidth()}).`);
+    console.info(`[KaakithamPlatformOpt v2.8] Active (${info.os.toUpperCase()}, mobile=${isPhoneWidth()}).`);
   }
 
   global.KaakithamPlatformOpt = {
