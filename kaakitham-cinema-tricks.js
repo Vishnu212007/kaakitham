@@ -156,8 +156,47 @@
     }
   };
 
+  const BENTO_PALETTES = {
+    obsidian: {
+      name: 'Obsidian Aurora',
+      bg: 'radial-gradient(circle at 18% 18%, rgba(99,102,241,0.34), transparent 46%), radial-gradient(circle at 82% 84%, rgba(16,185,129,0.24), transparent 48%), #070b14',
+      cardBg: 'rgba(15, 23, 42, 0.78)',
+      border: 'rgba(148, 163, 184, 0.22)'
+    },
+    cyber: {
+      name: 'Cyber Violet',
+      bg: 'radial-gradient(circle at 20% 25%, rgba(168,85,247,0.38), transparent 48%), radial-gradient(circle at 80% 75%, rgba(14,165,233,0.30), transparent 50%), #09071a',
+      cardBg: 'rgba(20, 16, 46, 0.80)',
+      border: 'rgba(196, 181, 253, 0.24)'
+    },
+    emerald: {
+      name: 'Emerald Carbon',
+      bg: 'radial-gradient(circle at 24% 20%, rgba(16,185,129,0.34), transparent 46%), radial-gradient(circle at 80% 80%, rgba(6,182,212,0.26), transparent 50%), #041311',
+      cardBg: 'rgba(6, 30, 26, 0.82)',
+      border: 'rgba(110, 231, 183, 0.24)'
+    },
+    sunset: {
+      name: 'Sunset Glass',
+      bg: 'radial-gradient(circle at 20% 20%, rgba(249,115,22,0.38), transparent 48%), radial-gradient(circle at 82% 80%, rgba(244,63,94,0.32), transparent 50%), #180a10',
+      cardBg: 'rgba(36, 16, 24, 0.80)',
+      border: 'rgba(253, 186, 116, 0.24)'
+    }
+  };
+
   const state = {
     tab: 'reel',
+    bento: {
+      kicker: 'KAAKITHAM BENTO STUDIO',
+      heading: 'Product Launch Snapshot',
+      palette: 'obsidian',
+      flipped: [false, false, false, false],
+      cards: [
+        { tag: 'PERFORMANCE', metric: '100%', frontSub: 'Client-Side Offline Engine', backTitle: 'Zero Cloud Latency', backBody: 'Every PDF, OCR, and slide render runs directly in browser memory with 0 bytes uploaded.', accent: '#6366f1' },
+        { tag: 'SPEED', metric: '0.8s', frontSub: 'Instant Target-KB Fit', backTitle: 'Adaptive Binary Search', backBody: 'Hits strict 100 KB & 200 KB portal limits in 6 fast passes without stalling mobile RAM.', accent: '#10b981' },
+        { tag: 'PRIVACY', metric: 'AES-256', frontSub: 'Deep XMP + Vault Lock', backTitle: 'Cryptographic Protection', backBody: 'Wipes hidden /Info + XMP streams and locks sensitive PDFs with Web Crypto PBKDF2.', accent: '#0ea5e9' },
+        { tag: 'MOTION', metric: '8 Tools', frontSub: 'Cinema Deck Effects', backTitle: 'Keynote-Grade Slides', backBody: '3D Bento Flip, Pinned Zoom, Gears Morph, Split-Text Cutout, and Photo Reels built in.', accent: '#f59e0b' }
+      ]
+    },
     pinned: {
       headline1: "Let's have a",
       headline2: '30-min call',
@@ -595,6 +634,91 @@
       }
       .kk-pz-hud button:hover { background: rgba(255,255,255,0.28); }
       .kk-pz-hud button.active { background: #f97316; color: #ffffff; }
+
+      /* === Tool 8 (Original): 3D Bento Flip Deck === */
+      .kk-bf-stage {
+        position: relative; width: 100%; height: 100%; overflow: hidden;
+        padding: 4.5% 5% 10%; box-sizing: border-box;
+        display: flex; flex-direction: column; gap: 3.5%;
+        font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
+        color: #f8fafc; user-select: none;
+      }
+      .kk-bf-hdr { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; }
+      .kk-bf-kicker {
+        font-size: clamp(8px, 1.05cqi, 11px); font-weight: 800;
+        letter-spacing: 0.16em; color: #818cf8; text-transform: uppercase;
+      }
+      .kk-bf-title {
+        margin: 0; font-size: clamp(16px, 3cqi, 32px); font-weight: 900;
+        letter-spacing: -0.025em; line-height: 1.1; color: #ffffff;
+      }
+      .kk-bf-grid {
+        flex: 1; min-height: 0;
+        display: grid; grid-template-columns: 1.18fr 0.82fr;
+        grid-template-rows: 1fr 1fr; gap: 3%;
+        perspective: 1200px;
+      }
+      .kk-bf-card {
+        position: relative; width: 100%; height: 100%; cursor: pointer;
+        transform-style: preserve-3d;
+        transition: transform 0.72s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .kk-bf-card.is-flipped { transform: rotateY(180deg); }
+      .kk-bf-face {
+        position: absolute; inset: 0; border-radius: clamp(10px, 1.5cqi, 18px);
+        padding: 6% 7%; box-sizing: border-box;
+        backface-visibility: hidden; -webkit-backface-visibility: hidden;
+        display: flex; flex-direction: column; justify-content: space-between;
+        border: 1px solid rgba(148, 163, 184, 0.22);
+        box-shadow: 0 12px 28px rgba(2, 6, 23, 0.35);
+        overflow: hidden;
+      }
+      .kk-bf-face::before {
+        content: ''; position: absolute; left: 0; top: 0; right: 0; height: 3px;
+        background: var(--bf-accent, #6366f1);
+      }
+      .kk-bf-back {
+        transform: rotateY(180deg);
+        justify-content: flex-start; gap: 6%;
+        box-shadow: 0 16px 36px rgba(2, 6, 23, 0.5), 0 0 0 1.5px var(--bf-accent, #6366f1);
+      }
+      .kk-bf-tag {
+        display: inline-flex; align-items: center; gap: 5px;
+        font-size: clamp(7px, 0.95cqi, 10px); font-weight: 800;
+        letter-spacing: 0.12em; color: var(--bf-accent, #818cf8);
+      }
+      .kk-bf-metric {
+        font-size: clamp(20px, 4.1cqi, 44px); font-weight: 900;
+        letter-spacing: -0.03em; line-height: 1; color: #ffffff;
+      }
+      .kk-bf-sub {
+        font-size: clamp(9px, 1.25cqi, 13px); font-weight: 600; color: #cbd5e1;
+      }
+      .kk-bf-hint {
+        position: absolute; right: 10px; bottom: 8px;
+        font-size: clamp(7px, 0.85cqi, 9.5px); font-weight: 700;
+        color: rgba(203, 213, 225, 0.55);
+      }
+      .kk-bf-btitle {
+        font-size: clamp(11px, 1.65cqi, 18px); font-weight: 800; color: #ffffff;
+        line-height: 1.2;
+      }
+      .kk-bf-bbody {
+        font-size: clamp(8.5px, 1.15cqi, 12.5px); line-height: 1.45; color: #cbd5e1;
+      }
+      .kk-bf-hud {
+        position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%);
+        z-index: 28; display: flex; align-items: center; gap: 6px;
+        background: rgba(15, 23, 42, 0.82); backdrop-filter: blur(8px);
+        padding: 4px 8px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.16);
+      }
+      .kk-bf-hud button {
+        border: none; background: rgba(255,255,255,0.12); color: #ffffff;
+        padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700;
+        cursor: pointer; transition: background 0.15s ease;
+      }
+      .kk-bf-hud button:hover { background: rgba(255,255,255,0.26); }
+      .kk-bf-hud button.active { background: #6366f1; }
     `;
     document.head.appendChild(style);
   }
@@ -1253,6 +1377,106 @@
     });
   }
 
+  function buildBentoHtml() {
+    const b = state.bento;
+    const pal = BENTO_PALETTES[b.palette] || BENTO_PALETTES.obsidian;
+    const cardsHtml = b.cards.map((c, i) => `
+      <div class="kk-bf-card ${b.flipped[i] ? 'is-flipped' : ''}" data-bf-card="${i}" style="--bf-accent:${esc(c.accent)};">
+        <div class="kk-bf-face kk-bf-front" style="background:${pal.cardBg};border-color:${pal.border};">
+          <div class="kk-bf-tag">● ${esc(c.tag)}</div>
+          <div>
+            <div class="kk-bf-metric">${esc(c.metric)}</div>
+            <div class="kk-bf-sub">${esc(c.frontSub)}</div>
+          </div>
+          <span class="kk-bf-hint" data-html2canvas-ignore="true">Click to flip ↻</span>
+        </div>
+        <div class="kk-bf-face kk-bf-back" style="background:${pal.cardBg};">
+          <div class="kk-bf-tag">✦ ${esc(c.tag)} · DETAILS</div>
+          <div class="kk-bf-btitle">${esc(c.backTitle)}</div>
+          <div class="kk-bf-bbody">${esc(c.backBody)}</div>
+          <span class="kk-bf-hint" data-html2canvas-ignore="true">Flip back ↺</span>
+        </div>
+      </div>
+    `).join('');
+
+    return `
+      <div class="kk-bf-stage" style="background:${pal.bg};">
+        <div class="kk-bf-hdr">
+          <div class="kk-bf-kicker">${esc(b.kicker)}</div>
+          <h2 class="kk-bf-title">${esc(b.heading)}</h2>
+        </div>
+        <div class="kk-bf-grid">${cardsHtml}</div>
+        <div class="kk-bf-hud" data-html2canvas-ignore="true">
+          <button type="button" data-bf-act="flipall">✨ Domino Flip</button>
+          <button type="button" data-bf-act="cycle">▶ Auto-Cycle</button>
+          <button type="button" data-bf-act="reset">↺ Reset</button>
+        </div>
+      </div>
+    `;
+  }
+
+  let bentoCycleTimer = null;
+  function stopBentoCycle() {
+    if (bentoCycleTimer) { clearInterval(bentoCycleTimer); bentoCycleTimer = null; }
+  }
+
+  function syncBentoDomInPlace(rootEl) {
+    if (!rootEl) return;
+    rootEl.querySelectorAll('[data-bf-card]').forEach(el => {
+      const i = Number(el.dataset.bfCard);
+      el.classList.toggle('is-flipped', !!state.bento.flipped[i]);
+    });
+  }
+
+  function wireBentoInteractions(rootEl) {
+    if (!rootEl) return;
+    rootEl.querySelectorAll('[data-bf-card]').forEach(cardEl => {
+      cardEl.addEventListener('click', e => {
+        e.stopPropagation();
+        stopBentoCycle();
+        const i = Number(cardEl.dataset.bfCard);
+        state.bento.flipped[i] = !state.bento.flipped[i];
+        syncBentoDomInPlace(rootEl);
+      });
+    });
+    rootEl.querySelectorAll('[data-bf-act]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        const act = btn.dataset.bfAct;
+        if (act === 'reset') {
+          stopBentoCycle();
+          state.bento.flipped = [false, false, false, false];
+          syncBentoDomInPlace(rootEl);
+        } else if (act === 'flipall') {
+          stopBentoCycle();
+          const target = !state.bento.flipped.every(Boolean);
+          [0, 1, 2, 3].forEach(i => {
+            setTimeout(() => {
+              state.bento.flipped[i] = target;
+              syncBentoDomInPlace(rootEl);
+            }, i * 120);
+          });
+        } else if (act === 'cycle') {
+          if (bentoCycleTimer) {
+            stopBentoCycle();
+            btn.classList.remove('active');
+            return;
+          }
+          btn.classList.add('active');
+          let step = 0;
+          const runStep = () => {
+            if (!document.body.contains(rootEl)) { stopBentoCycle(); return; }
+            state.bento.flipped = [0, 1, 2, 3].map(i => i === (step % 4));
+            syncBentoDomInPlace(rootEl);
+            step++;
+          };
+          runStep();
+          bentoCycleTimer = setInterval(runStep, 1800);
+        }
+      });
+    });
+  }
+
   function mountOnSlide(targetEl, mode) {
     if (!targetEl) {
       alert('Open a PPT slide first (in Kaakitham PPT workspace) to insert this effect.');
@@ -1268,7 +1492,9 @@
     wrap.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:25;overflow:hidden;pointer-events:auto;container-type:inline-size;';
 
     function paintMounted() {
-      const bodyHtml = mode === 'pinned'
+      const bodyHtml = mode === 'bento'
+        ? buildBentoHtml()
+        : mode === 'pinned'
         ? buildPinnedZoomHtml()
         : mode === 'zoom'
         ? buildZoomHtml()
@@ -1293,6 +1519,7 @@
       else if (mode === 'gears') wireGearInteractions(wrap, paintMounted);
       else if (mode === 'cutout') wireCutoutInteractions(wrap, paintMounted);
       else if (mode === 'pinned') wirePinnedInteractions(wrap, paintMounted);
+      else if (mode === 'bento') wireBentoInteractions(wrap);
       wrap.querySelector('[data-act="edit"]').addEventListener('click', e => { e.stopPropagation(); openModal(mode); });
       wrap.querySelector('[data-act="remove"]').addEventListener('click', e => { e.stopPropagation(); wrap.remove(); });
     }
@@ -1313,6 +1540,46 @@
   // =========================================================================
   function renderSidebar() {
     const sb = modalEl.querySelector('.kk-cin-sidebar');
+    if (state.tab === 'bento') {
+      const b = state.bento;
+      sb.innerHTML = `
+        <div class="kk-cin-card">
+          <h4>🧊 3D Bento Flip Deck (Original)</h4>
+          <div class="kk-cin-field"><label>Kicker Label</label><input id="kkbfK" value="${esc(b.kicker)}"></div>
+          <div class="kk-cin-field"><label>Slide Heading</label><input id="kkbfH" value="${esc(b.heading)}"></div>
+          <div class="kk-cin-field"><label>Theme Palette</label>
+            <select id="kkbfPal">
+              ${Object.entries(BENTO_PALETTES).map(([k, v]) => `<option value="${k}" ${b.palette === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        ${b.cards.map((c, i) => `
+          <div class="kk-cin-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;">
+              <h4 style="margin:0;">Bento Card ${i + 1}</h4>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input type="color" data-bf-acc="${i}" value="${esc(c.accent)}" style="width:26px;height:22px;padding:0;border:none;cursor:pointer;" title="Accent Color">
+                <button type="button" class="kk-cin-btn" data-bf-flip="${i}" style="padding:3px 8px;font-size:11px;">Flip ↻</button>
+              </div>
+            </div>
+            <div class="kk-cin-field"><input data-bf-m="${i}" value="${esc(c.metric)}" placeholder="Hero Metric (e.g. 100%)"></div>
+            <div class="kk-cin-field"><input data-bf-s="${i}" value="${esc(c.frontSub)}" placeholder="Front Subtitle"></div>
+            <div class="kk-cin-field"><input data-bf-bt="${i}" value="${esc(c.backTitle)}" placeholder="Back Deep-Dive Title"></div>
+            <div class="kk-cin-field"><textarea rows="2" data-bf-bb="${i}">${esc(c.backBody)}</textarea></div>
+          </div>
+        `).join('')}
+      `;
+      sb.querySelector('#kkbfK').oninput = e => { b.kicker = e.target.value; renderPreview(); };
+      sb.querySelector('#kkbfH').oninput = e => { b.heading = e.target.value; renderPreview(); };
+      sb.querySelector('#kkbfPal').onchange = e => { b.palette = e.target.value; renderPreview(); };
+      sb.querySelectorAll('[data-bf-m]').forEach(el => { el.oninput = () => { b.cards[+el.dataset.bfM].metric = el.value; renderPreview(); }; });
+      sb.querySelectorAll('[data-bf-s]').forEach(el => { el.oninput = () => { b.cards[+el.dataset.bfS].frontSub = el.value; renderPreview(); }; });
+      sb.querySelectorAll('[data-bf-bt]').forEach(el => { el.oninput = () => { b.cards[+el.dataset.bfBt].backTitle = el.value; renderPreview(); }; });
+      sb.querySelectorAll('[data-bf-bb]').forEach(el => { el.oninput = () => { b.cards[+el.dataset.bfBb].backBody = el.value; renderPreview(); }; });
+      sb.querySelectorAll('[data-bf-acc]').forEach(el => { el.oninput = () => { b.cards[+el.dataset.bfAcc].accent = el.value; renderPreview(); }; });
+      sb.querySelectorAll('[data-bf-flip]').forEach(el => { el.onclick = () => { stopBentoCycle(); const idx = +el.dataset.bfFlip; b.flipped[idx] = !b.flipped[idx]; syncBentoDomInPlace(modalEl.querySelector('.kk-cin-frame')); }; });
+      return;
+    }
     if (state.tab === 'pinned') {
       const p = state.pinned;
       sb.innerHTML = `
@@ -1647,9 +1914,12 @@
 
   function renderPreview() {
     const frame = modalEl.querySelector('.kk-cin-frame');
-    if (state.tab === 'pinned') {
+    if (state.tab === 'bento') {
+      frame.innerHTML = buildBentoHtml();
+      wireBentoInteractions(frame);
+    } else if (state.tab === 'pinned') {
       frame.innerHTML = buildPinnedZoomHtml();
-      wirePinnedInteractions(frame, renderPreview);
+      wirePinnedInteractions(frame);
     } else if (state.tab === 'zoom') {
       frame.innerHTML = buildZoomHtml();
       wireZoomInteractions(frame, renderPreview);
@@ -1679,6 +1949,7 @@
         <div class="kk-cin-head">
           <div class="kk-cin-title">\u{1F3AC} Cinema Motion Tricks</div>
           <div class="kk-cin-tabs" style="overflow-x:auto;flex-wrap:nowrap;">
+            <button type="button" class="kk-cin-tab" data-tab="bento">\u{1F9CA} Bento Flip</button>
             <button type="button" class="kk-cin-tab" data-tab="pinned">\u{1F4CC} Pinned Zoom</button>
             <button type="button" class="kk-cin-tab" data-tab="zoom">\u{1F5FA}\uFE0F Slide Zoom</button>
             <button type="button" class="kk-cin-tab" data-tab="gears">\u2699\uFE0F Gears Morph</button>
@@ -1715,7 +1986,8 @@
 
   function switchTab(tab) {
     stopPinnedTour();
-    state.tab = ['pinned', 'zoom', 'gears', 'cutout', 'reel', 'morph', 'outro'].includes(tab) ? tab : 'pinned';
+    stopBentoCycle();
+    state.tab = ['bento', 'pinned', 'zoom', 'gears', 'cutout', 'reel', 'morph', 'outro'].includes(tab) ? tab : 'bento';
     ensureModal();
     modalEl.querySelectorAll('.kk-cin-tab').forEach(b => {
       b.classList.toggle('active', b.dataset.tab === state.tab);
@@ -1732,6 +2004,7 @@
 
   function closeModal() {
     stopPinnedTour();
+    stopBentoCycle();
     if (modalEl) modalEl.classList.remove('open');
   }
 
@@ -1744,6 +2017,7 @@
     openGears: () => openModal('gears'),
     openCutout: () => openModal('cutout'),
     openPinned: () => openModal('pinned'),
+    openBento: () => openModal('bento'),
     close: closeModal
   };
 })(window);
