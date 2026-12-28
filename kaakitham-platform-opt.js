@@ -1,5 +1,5 @@
 /*!
- * Kaakitham Cross-Platform & Mobile-First Runtime Optimizer (v2.9 — v1.6.0 Native Feel, Ripples, Ctrl+K Palette & Template Swatches)
+ * Kaakitham Cross-Platform & Mobile-First Runtime Optimizer (v3.0 — Upgraded Old Buttons, Filterable Popular Tools & Dropzone Micro-UX)
  * Targets: Android (Chrome/Samsung), iOS/iPadOS Safari, Windows, macOS
  * Verified Repo Selectors:
  *   - Welcome Screen: .welcome-studio
@@ -1377,6 +1377,7 @@
       { label: '\uD83C\uDFA8 Template Gallery & Smart Repurpose', tag: 'Templates', run: () => clickBtnByText(/Template Gallery|Templates/i) },
       { label: '\uD83D\uDD12 Encrypt PDF (Password Lock)', tag: 'PDF Pro', run: () => clickBtnByText(/Encrypt PDF/i) },
       { label: '\uD83D\uDCF1 Smart QR Poster & Share', tag: 'QR', run: () => clickBtnByText(/Smart QR|QR Code/i) },
+      { label: '\uD83C\uDFAC Cinema Motion Studio (Zoom / Gears / Cutout)', tag: 'PPT Motion', run: () => global.KaakithamCinemaTricks ? global.KaakithamCinemaTricks.open('zoom') : clickBtnByText(/Cinema/i) },
       { label: '\uD83D\uDCCA Open PowerPoint / Slides', tag: 'PPT', run: () => clickBtnByText(/New Presentation|PPT Studio|PowerPoint/i) },
       { label: '\uD83D\uDDDC Compress Files / PDF', tag: 'Compress', run: () => clickBtnByText(/^Compress/i) },
       { label: '\uD83D\uDCE6 Combine PDFs / ZIP Archive', tag: 'Combine / ZIP', run: () => clickBtnByText(/^Combine|^ZIP/i) },
@@ -1558,6 +1559,64 @@
     });
   }
 
+
+  // =========================================================================
+  // 6D. v3.0 UPGRADED OLD TOOLS: POPULAR TOOL FILTERS, COMPRESS PRESETS & DROP GLOW
+  // =========================================================================
+  function classifyToolCard(card) {
+    if (card.dataset.toolCat) return card.dataset.toolCat;
+    const t = (card.textContent || '').toLowerCase();
+    if (/camera|scan|qr/.test(t)) return 'scan';
+    if (/cinema|motion|powerpoint|word to powerpoint|ppt/.test(t)) return 'motion';
+    if (/to word|to pdf|to png|convert/.test(t)) return 'convert';
+    if (/pdf|compress|zip|encrypt|organize|print/.test(t)) return 'pdf';
+    return 'all';
+  }
+
+  function bindUpgradedOldTools() {
+    // 1. Popular Tools Category Filter Pills
+    const filterBar = document.getElementById('kkPopFilters');
+    if (filterBar && !filterBar.dataset.kkWired) {
+      filterBar.dataset.kkWired = '1';
+      filterBar.addEventListener('click', (e) => {
+        const chip = e.target && e.target.closest && e.target.closest('.kk-pop-chip');
+        if (!chip) return;
+        const cat = chip.dataset.cat || 'all';
+        filterBar.querySelectorAll('.kk-pop-chip').forEach((c) => c.classList.toggle('active', c === chip));
+        document.querySelectorAll('.popular-tool-grid .popular-tool-card, .popular-tools-grid .popular-tool-card').forEach((card) => {
+          const cardCat = classifyToolCard(card);
+          const show = cat === 'all' || cardCat === cat || (cat === 'convert' && /word|ppt|png|pdf to/i.test(card.textContent || ''));
+          card.style.display = show ? '' : 'none';
+        });
+        triggerHaptic(6);
+      });
+    }
+
+    // 2. Compress Preset Pill Active Sync
+    const presetBtns = Array.from(document.querySelectorAll('.kk-cmp-preset'));
+    const qRange = document.getElementById('compressQualityRange');
+    const syncPresetActive = (val) => {
+      presetBtns.forEach((b) => b.classList.toggle('btn-compress', String(b.dataset.q) === String(val)));
+    };
+    presetBtns.forEach((b) => {
+      b.addEventListener('click', () => {
+        syncPresetActive(b.dataset.q);
+        triggerHaptic(8);
+      });
+    });
+    if (qRange) {
+      qRange.addEventListener('input', () => syncPresetActive(qRange.value));
+    }
+
+    // 3. Dropzone Drag-Over Glow (#heroDropzone, #combineDropzone, #compressDropzone)
+    document.querySelectorAll('.hero-dropzone, .combine-dropzone').forEach((dz) => {
+      if (dz.dataset.kkDragGlow) return;
+      dz.dataset.kkDragGlow = '1';
+      ['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, () => dz.classList.add('kk-drop-active')));
+      ['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, () => dz.classList.remove('kk-drop-active')));
+    });
+  }
+
   // =========================================================================
   // 7. DEBOUNCED LIGHTWEIGHT SYNC (ZERO CPU SPIKES)
   // =========================================================================
@@ -1652,7 +1711,257 @@
     });
     bodyObs.observe(document.body, { childList: true, subtree: false });
 
-    console.info(`[KaakithamPlatformOpt v2.9] Active (${info.os.toUpperCase()}, mobile=${isPhoneWidth()}).`);
+    initOsShareAndFileHandlers();
+    initPostActionHandoffs();
+    console.info(`[KaakithamPlatformOpt v3.2] Active (${info.os.toUpperCase()}, mobile=${isPhoneWidth()}).`);
+  }
+
+
+  /* === v3.1 OS File Handling (Multi-file) & Android Web Share Target Router === */
+  function formatBytesShort(bytes) {
+    if (!bytes || bytes < 1024) return (bytes || 0) + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+
+  function injectFilesToInput(inputId, files) {
+    const input = document.getElementById(inputId);
+    if (!input || !files || !files.length) return false;
+    try {
+      const dt = new DataTransfer();
+      files.forEach((f) => dt.items.add(f));
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function closeShareSheet() {
+    const el = document.getElementById('kk-share-sheet-backdrop');
+    if (el) el.remove();
+  }
+
+  function showIncomingFilesSheet(files, sourceLabel) {
+    if (!files || !files.length) return;
+    closeShareSheet();
+
+    const allImages = files.every((f) => (f.type || '').startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(f.name));
+    const canCompress = files.some((f) => /\.pdf$/i.test(f.name) || (f.type || '').startsWith('image/') || (f.type || '').startsWith('video/'));
+    const canCombine = files.length >= 2 && files.every((f) => /\.(pdf|docx?|pptx?)$/i.test(f.name));
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'kk-share-sheet-backdrop';
+    backdrop.setAttribute('role', 'dialog');
+    backdrop.setAttribute('aria-modal', 'true');
+
+    const rowsHtml = files.slice(0, 8).map((f) => (
+      `<div class="kk-share-file-row">
+        <span class="kk-share-file-name">${String(f.name || 'file').replace(/[<>&"]/g, '')}</span>
+        <span class="kk-share-file-size">${formatBytesShort(f.size)}</span>
+      </div>`
+    )).join('') + (files.length > 8 ? `<div class="kk-share-file-row"><span class="kk-share-file-name">+${files.length - 8} more files</span></div>` : '');
+
+    backdrop.innerHTML = `
+      <div class="kk-share-sheet">
+        <div class="kk-share-sheet-hdr">
+          <div>
+            <div class="kk-share-sheet-title">${sourceLabel || 'Incoming Files'} (${files.length})</div>
+            <div class="kk-share-sheet-sub">100% local · Choose what to do with ${files.length === 1 ? 'this file' : 'these files'}</div>
+          </div>
+          <button type="button" class="kk-share-sheet-close" aria-label="Close">×</button>
+        </div>
+        <div class="kk-share-file-list">${rowsHtml}</div>
+        <div class="kk-share-actions">
+          <button type="button" class="kk-share-act-btn primary" data-kk-act="open">
+            <strong>${allImages && files.length > 1 ? '📄 Convert Images to PDF' : '📂 Open in Editor'}</strong>
+            <span>${allImages && files.length > 1 ? 'Build a multi-page PDF locally' : 'View, annotate, or edit right away'}</span>
+          </button>
+          ${canCompress ? `<button type="button" class="kk-share-act-btn" data-kk-act="compress">
+            <strong>🗜️ Compress Now</strong>
+            <span>Shrink for email or portal KB limits</span>
+          </button>` : ''}
+          ${canCombine ? `<button type="button" class="kk-share-act-btn" data-kk-act="combine">
+            <strong>🧩 Merge / Combine</strong>
+            <span>Join ${files.length} files in one doc</span>
+          </button>` : ''}
+          <button type="button" class="kk-share-act-btn" data-kk-act="zip">
+            <strong>📦 Pack into ZIP</strong>
+            <span>Bundle locally with JSZip</span>
+          </button>
+        </div>
+      </div>
+    `;
+
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop || e.target.closest('.kk-share-sheet-close')) {
+        closeShareSheet();
+        return;
+      }
+      const btn = e.target.closest('[data-kk-act]');
+      if (!btn) return;
+      const act = btn.getAttribute('data-kk-act');
+      closeShareSheet();
+
+      if (act === 'open') {
+        if (allImages && files.length > 1 && typeof window.openImagesAsPDF === 'function') {
+          window.openImagesAsPDF(files);
+        } else if (typeof window.handleSingleOpen === 'function') {
+          window.handleSingleOpen(files[0]);
+        }
+      } else if (act === 'compress') {
+        if (typeof window.openStudioTool === 'function') window.openStudioTool('compress');
+        setTimeout(() => injectFilesToInput('compressFilesInput', files), 80);
+      } else if (act === 'combine') {
+        if (typeof window.openStudioTool === 'function') window.openStudioTool('combine');
+        setTimeout(() => injectFilesToInput('combineFilesInput', files), 80);
+      } else if (act === 'zip') {
+        if (typeof window.openStudioTool === 'function') window.openStudioTool('zip');
+        setTimeout(() => injectFilesToInput('zipCreateFilesInput', files), 80);
+      }
+    });
+
+    document.body.appendChild(backdrop);
+  }
+
+  async function consumeSharedInbox() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('shared') !== '1') return;
+
+      params.delete('shared');
+      const cleanUrl = window.location.pathname + (params.toString() ? '?' + params.toString() : '') + window.location.hash;
+      try { window.history.replaceState({}, '', cleanUrl); } catch (_) {}
+
+      if (!('caches' in window)) return;
+      const cache = await caches.open('kaakitham-share-inbox-v1');
+      const metaRes = await cache.match('./__kk_share__/meta.json');
+      if (!metaRes) return;
+      const meta = await metaRes.json();
+
+      const files = [];
+      for (const item of (meta.files || [])) {
+        const res = await cache.match(item.key);
+        if (!res) continue;
+        const blob = await res.blob();
+        files.push(new File([blob], item.name || 'shared-file', { type: item.type || blob.type || 'application/octet-stream' }));
+      }
+      await caches.delete('kaakitham-share-inbox-v1').catch(() => {});
+
+      if (files.length > 0) {
+        showIncomingFilesSheet(files, 'Shared to Kaakitham');
+      } else if (meta.title || meta.text || meta.url) {
+        if (typeof window.createNewDocument === 'function') {
+          window.createNewDocument('word');
+          const titleEl = document.getElementById('docTitle');
+          if (titleEl) titleEl.value = (meta.title || 'Shared Note').slice(0, 80);
+        }
+      }
+    } catch (_) {}
+  }
+
+  function initOsShareAndFileHandlers() {
+    consumeSharedInbox();
+
+    if ('launchQueue' in window && typeof window.launchQueue.setConsumer === 'function') {
+      window.launchQueue.setConsumer(async (launchParams) => {
+        if (!launchParams || !Array.isArray(launchParams.files) || launchParams.files.length === 0) return;
+        try {
+          const files = [];
+          for (const handle of launchParams.files) {
+            if (handle && typeof handle.getFile === 'function') {
+              const f = await handle.getFile();
+              if (f) files.push(f);
+            }
+          }
+          if (files.length === 1 && typeof window.handleSingleOpen === 'function') {
+            await window.handleSingleOpen(files[0]);
+          } else if (files.length > 1) {
+            showIncomingFilesSheet(files, 'Opened with Kaakitham');
+          }
+        } catch (_) {}
+      });
+    }
+  }
+
+
+  /* === v3.2 Smart Post-Action Handoff Chips === */
+  let handoffTimer = null;
+
+  function closeHandoffBar() {
+    if (handoffTimer) { clearTimeout(handoffTimer); handoffTimer = null; }
+    const el = document.getElementById('kk-handoff-bar');
+    if (el) el.remove();
+  }
+
+  function showPostActionHandoff(files, titleText) {
+    if (!files || !files.length) return;
+    closeHandoffBar();
+
+    const firstPdf = files.find((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+    const canNativeShare = Boolean(navigator.share && navigator.canShare && (() => {
+      try { return navigator.canShare({ files }); } catch (_) { return false; }
+    })());
+
+    const bar = document.createElement('div');
+    bar.id = 'kk-handoff-bar';
+    bar.setAttribute('role', 'region');
+    bar.setAttribute('aria-label', 'Next actions');
+
+    const chips = [];
+    if (firstPdf && global.KaakithamPdfSecurity && typeof global.KaakithamPdfSecurity.openWithFile === 'function') {
+      chips.push(`<button type="button" class="kk-handoff-chip accent" data-hf="scrub">🛡️ Scrub Metadata</button>`);
+      chips.push(`<button type="button" class="kk-handoff-chip" data-hf="protect">🔐 Password Lock</button>`);
+    }
+    chips.push(`<button type="button" class="kk-handoff-chip" data-hf="zip">📦 Pack into ZIP</button>`);
+    if (canNativeShare) {
+      chips.push(`<button type="button" class="kk-handoff-chip" data-hf="share">📤 Share (${files.length})</button>`);
+    }
+
+    bar.innerHTML = `
+      <div class="kk-handoff-top">
+        <span class="kk-handoff-title">${titleText || `Done (${files.length} file${files.length === 1 ? '' : 's'}) · Next step:`}</span>
+        <button type="button" class="kk-handoff-close" aria-label="Dismiss">×</button>
+      </div>
+      <div class="kk-handoff-chips">${chips.join('')}</div>
+    `;
+
+    bar.addEventListener('click', async (e) => {
+      if (e.target.closest('.kk-handoff-close')) { closeHandoffBar(); return; }
+      const btn = e.target.closest('[data-hf]');
+      if (!btn) return;
+      const act = btn.getAttribute('data-hf');
+      closeHandoffBar();
+
+      if (act === 'scrub' && firstPdf && global.KaakithamPdfSecurity) {
+        global.KaakithamPdfSecurity.openWithFile(firstPdf, 'metadata');
+      } else if (act === 'protect' && firstPdf && global.KaakithamPdfSecurity) {
+        global.KaakithamPdfSecurity.openWithFile(firstPdf, 'protect');
+      } else if (act === 'zip') {
+        if (typeof window.openStudioTool === 'function') window.openStudioTool('zip');
+        setTimeout(() => injectFilesToInput('zipCreateFilesInput', files), 80);
+      } else if (act === 'share' && navigator.share) {
+        try {
+          await navigator.share({ title: 'Shared from Kaakitham Studio', files });
+        } catch (_) {}
+      }
+    });
+
+    document.body.appendChild(bar);
+    handoffTimer = setTimeout(closeHandoffBar, 18000);
+  }
+
+  function initPostActionHandoffs() {
+    window.addEventListener('kaakitham:compress-done', (ev) => {
+      const detail = (ev && ev.detail) || {};
+      const files = Array.isArray(detail.files) ? detail.files : [];
+      if (!files.length) return;
+      const lbl = detail.targetKb > 0
+        ? `🎯 Compressed (≤ ${detail.targetKb} KB target) · Next step:`
+        : `🗜️ Compressed ${files.length} file${files.length === 1 ? '' : 's'} · Next step:`;
+      showPostActionHandoff(files, lbl);
+    });
   }
 
   global.KaakithamPlatformOpt = {
@@ -1662,7 +1971,9 @@
     rescalePresent: rescalePresentSlide,
     normalizeFile: normalizeAndroidFile,
     hideWordBar: hideWordBar,
-    openCommandPalette: openCommandPalette
+    openCommandPalette: openCommandPalette,
+    showIncomingFilesSheet: showIncomingFilesSheet,
+    showHandoff: showPostActionHandoff
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

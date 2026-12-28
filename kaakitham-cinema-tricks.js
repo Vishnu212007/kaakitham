@@ -162,6 +162,38 @@
       speedSec: 6,
       customTextVideo: '',
       customBgVideo: ''
+    },
+    zoom: {
+      hubTitle: 'Explore the Journey',
+      hubSubtitle: 'Click any pin to zoom into its detail slide',
+      bgColor: '#f3ebd8',
+      accentColor: '#b45309',
+      activePinIdx: -1,
+      pins: [
+        { x: 24, y: 38, title: 'Overview', sub: 'Chapter 01', desc: 'Start with the core challenge, context, and strategic goals behind the mission.', photoIdx: 0 },
+        { x: 56, y: 30, title: 'Architecture', sub: 'Chapter 02', desc: 'How each modular system connects offline with zero latency and crisp UI.', photoIdx: 1 },
+        { x: 76, y: 60, title: 'Results', sub: 'Chapter 03', desc: 'Verified impact metrics, live demo takeaways, and next milestones.', photoIdx: 2 }
+      ]
+    },
+    gears: {
+      palette: 'cyber', // 'cyber' | 'indigo' | 'emerald' | 'gold'
+      activeStage: 0,
+      autoPlay: false,
+      stages: [
+        { title: 'The Early Stage', desc: 'Identify the core problem, validate user friction, and sketch a clean local-first blueprint.' },
+        { title: 'The Growth Stage', desc: 'Build fast modular components with tactile UI feedback and real offline performance.' },
+        { title: 'The Mobile Shift', desc: 'Adapt every workflow for phones with touch gestures, bottom sheets, and smooth morph transitions.' },
+        { title: 'The Smart Era', desc: 'Add intelligent automation, OCR extraction, and one-tap cross-tool handoffs.' }
+      ]
+    },
+    cutout: {
+      headline: 'PARIS',
+      captionTitle: 'The City of Light',
+      captionDesc: 'Iconic architecture, sunlit boulevards, and timeless design captured in one sweeping reveal.',
+      maskColor: '#05070c',
+      photoIdx: 0,
+      customPhoto: '',
+      opened: false
     }
   };
 
@@ -314,6 +346,141 @@
       .kk-cin-thumb button {
         position: absolute; top: 1px; right: 1px; border: none; background: rgba(239,68,68,0.9);
         color: #fff; width: 15px; height: 15px; border-radius: 50%; font-size: 10px; line-height: 1; cursor: pointer;
+      }
+
+      /* === v2 GROUPED MOTION EFFECTS & UPGRADED TEXT BOXES === */
+      .kk-zoom-wrap {
+        position: relative; width: 100%; height: 100%; overflow: hidden;
+        font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+        background: var(--kkz-bg, #f3ebd8);
+      }
+      .kk-zoom-hub {
+        position: absolute; inset: 0; transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease;
+        transform-origin: center center;
+        background-image:
+          radial-gradient(circle at 20% 30%, rgba(180,83,9,0.12), transparent 45%),
+          radial-gradient(circle at 80% 70%, rgba(30,58,138,0.12), transparent 45%),
+          linear-gradient(rgba(120,53,15,0.06) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(120,53,15,0.06) 1px, transparent 1px);
+        background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+      }
+      .kk-zoom-hub.zoomed { opacity: 0; pointer-events: none; }
+      .kk-zoom-header {
+        position: absolute; top: 5%; left: 4%; right: 4%; z-index: 3; pointer-events: none;
+      }
+      .kk-zoom-title { font-size: clamp(18px, 3.8cqw, 36px); font-weight: 800; color: #1e293b; letter-spacing: -0.02em; }
+      .kk-zoom-sub { font-size: clamp(10px, 1.4cqw, 14px); color: #475569; margin-top: 2px; font-weight: 600; }
+      .kk-zoom-pin {
+        position: absolute; transform: translate(-50%, -50%);
+        width: clamp(92px, 16cqw, 152px); padding: 4px; border-radius: 8px;
+        background: #ffffff; border: 2px solid var(--kkz-acc, #b45309);
+        box-shadow: 0 10px 24px rgba(15,23,42,0.22); cursor: pointer;
+        transition: transform 0.22s cubic-bezier(0.22,1,0.36,1), box-shadow 0.2s ease;
+        z-index: 5; text-align: left;
+      }
+      .kk-zoom-pin:hover { transform: translate(-50%, -54%) scale(1.06); box-shadow: 0 14px 30px rgba(15,23,42,0.32); }
+      .kk-zoom-pin img { width: 100%; aspect-ratio: 16/9; object-fit: cover; border-radius: 4px; display: block; }
+      .kk-zoom-pin-lbl {
+        font-size: clamp(9px, 1.2cqw, 12px); font-weight: 800; color: #0f172a;
+        padding: 3px 3px 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .kk-zoom-detail {
+        position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end;
+        padding: 6%; box-sizing: border-box; background: #0f172a; color: #f8fafc;
+        opacity: 0; pointer-events: none; transform: scale(1.08);
+        transition: opacity 0.4s ease, transform 0.55s cubic-bezier(0.22,1,0.36,1);
+        z-index: 8;
+      }
+      .kk-zoom-detail.open { opacity: 1; pointer-events: auto; transform: scale(1); }
+      .kk-zoom-detail-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.72; }
+      .kk-zoom-detail-scrim { position: absolute; inset: 0; background: linear-gradient(0deg, rgba(2,6,23,0.92) 0%, rgba(2,6,23,0.32) 55%, rgba(2,6,23,0.25) 100%); }
+      .kk-zoom-detail-card { position: relative; z-index: 2; max-width: 72%; }
+      .kk-zoom-badge { font-size: clamp(9px, 1.3cqw, 12px); font-weight: 800; text-transform: uppercase; letter-spacing: 0.1em; color: #fbbf24; }
+      .kk-zoom-detail-title { font-size: clamp(20px, 4.4cqw, 42px); font-weight: 800; margin: 4px 0 8px; line-height: 1.08; }
+      .kk-zoom-detail-desc { font-size: clamp(11px, 1.7cqw, 17px); line-height: 1.45; color: #e2e8f0; }
+      .kk-zoom-back-pill {
+        position: absolute; bottom: 6%; right: 5%; z-index: 3;
+        padding: 8px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.35);
+        background: rgba(15,23,42,0.82); color: #fff; font-size: clamp(10px, 1.3cqw, 13px); font-weight: 700;
+        cursor: pointer; backdrop-filter: blur(8px);
+      }
+
+      /* Kinetic Gears + Chamfered Glass HUD Card + Vertical Morph */
+      .kk-gear-wrap {
+        position: relative; width: 100%; height: 100%; overflow: hidden;
+        display: grid; grid-template-columns: 44% 56%; align-items: center;
+        padding: 5%; box-sizing: border-box;
+        font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+        background: radial-gradient(circle at 22% 45%, var(--kkg-glow, rgba(14,165,233,0.28)), transparent 55%), #020817;
+        color: #f8fafc;
+      }
+      .kk-gear-stage { position: relative; width: 100%; aspect-ratio: 1 / 1; max-height: 92%; margin: auto; }
+      .kk-gear-svg {
+        position: absolute; fill: var(--kkg-accent, #0ea5e9);
+        filter: drop-shadow(0 0 14px var(--kkg-glow, rgba(14,165,233,0.55)));
+        transition: transform 0.72s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .kk-gear-1 { width: 54%; left: 2%; top: 10%; }
+      .kk-gear-2 { width: 38%; left: 48%; top: 34%; opacity: 0.92; }
+      .kk-gear-3 { width: 28%; left: 30%; top: 56%; opacity: 0.85; }
+      .kk-gear-hud-col { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 12px; padding-left: 4%; height: 100%; }
+      .kk-hud-viewport { position: relative; min-height: clamp(110px, 28cqw, 220px); overflow: hidden; }
+      .kk-hud-card {
+        position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center;
+        padding: clamp(12px, 2.6cqw, 28px); box-sizing: border-box;
+        background: rgba(15, 23, 42, 0.62); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+        border: 1.5px solid var(--kkg-accent, #38bdf8);
+        box-shadow: inset 0 0 24px var(--kkg-glow, rgba(14,165,233,0.18)), 0 14px 36px rgba(0,0,0,0.45);
+        clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
+        transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease;
+      }
+      .kk-hud-card.above { transform: translateY(-108%); opacity: 0; pointer-events: none; }
+      .kk-hud-card.active { transform: translateY(0%); opacity: 1; }
+      .kk-hud-card.below { transform: translateY(108%); opacity: 0; pointer-events: none; }
+      .kk-hud-step { font-size: clamp(9px, 1.2cqw, 12px); font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: var(--kkg-accent, #38bdf8); margin-bottom: 6px; }
+      .kk-hud-title { font-size: clamp(16px, 3cqw, 30px); font-weight: 800; margin: 0 0 8px; color: #ffffff; line-height: 1.12; }
+      .kk-hud-desc { font-size: clamp(10px, 1.5cqw, 15px); line-height: 1.48; color: #cbd5e1; margin: 0; }
+      .kk-gear-controls { display: flex; align-items: center; gap: 8px; z-index: 4; }
+      .kk-gear-nav {
+        padding: 6px 12px; border-radius: 999px; border: 1px solid var(--kkg-accent, #38bdf8);
+        background: rgba(15,23,42,0.75); color: #f8fafc; font-size: clamp(10px, 1.2cqw, 12px);
+        font-weight: 700; cursor: pointer;
+      }
+
+      /* Split-Text Cutout Curtain Reveal ("PARIS / LOUVRE") */
+      .kk-cutout-wrap {
+        position: relative; width: 100%; height: 100%; overflow: hidden;
+        background: #05070c; cursor: pointer;
+        font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+      }
+      .kk-cutout-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform 0.9s cubic-bezier(0.22,1,0.36,1); }
+      .kk-cutout-wrap.opened .kk-cutout-bg { transform: scale(1.04); }
+      .kk-cutout-half {
+        position: absolute; left: 0; width: 100%; height: 50.2%; overflow: hidden; z-index: 4;
+        transition: transform 0.8s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.65s ease;
+      }
+      .kk-cutout-half.top { top: 0; }
+      .kk-cutout-half.bot { bottom: 0; }
+      .kk-cutout-half svg { position: absolute; left: 0; width: 100%; height: 200%; display: block; }
+      .kk-cutout-half.top svg { top: 0; }
+      .kk-cutout-half.bot svg { bottom: 0; }
+      .kk-cutout-wrap.opened .kk-cutout-half.top { transform: translateY(-102%); opacity: 0.92; }
+      .kk-cutout-wrap.opened .kk-cutout-half.bot { transform: translateY(102%); opacity: 0.92; }
+      .kk-cutout-caption {
+        position: absolute; left: 0; right: 0; bottom: 0; z-index: 3;
+        padding: 10% 5% 4.5% 5%;
+        background: linear-gradient(0deg, rgba(2,6,23,0.88) 0%, transparent 100%);
+        color: #ffffff; opacity: 0; transform: translateY(14px);
+        transition: opacity 0.55s ease 0.25s, transform 0.55s cubic-bezier(0.22,1,0.36,1) 0.25s;
+      }
+      .kk-cutout-wrap.opened .kk-cutout-caption { opacity: 1; transform: translateY(0); }
+      .kk-cutout-cap-title { font-size: clamp(16px, 3cqw, 30px); font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; }
+      .kk-cutout-cap-desc { font-size: clamp(10px, 1.45cqw, 15px); color: #e2e8f0; max-width: 65%; margin-top: 4px; line-height: 1.4; }
+      .kk-cutout-hint {
+        position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 6;
+        padding: 4px 12px; border-radius: 999px; background: rgba(15,23,42,0.72);
+        color: #f8fafc; font-size: 11px; font-weight: 700; pointer-events: none;
+        border: 1px solid rgba(255,255,255,0.22);
       }
     `;
     document.head.appendChild(style);
@@ -612,6 +779,163 @@
   // =========================================================================
   // 7. SLIDE INSERTION (DUAL ENGINE: NATIVE PPT + UPLOADED PPTX WORKSPACE)
   // =========================================================================
+
+  const GEAR_PALETTES = {
+    cyber:   { accent: '#38bdf8', glow: 'rgba(56,189,248,0.35)' },
+    indigo:  { accent: '#818cf8', glow: 'rgba(129,140,248,0.35)' },
+    emerald: { accent: '#34d399', glow: 'rgba(52,211,153,0.35)' },
+    gold:    { accent: '#fbbf24', glow: 'rgba(251,191,36,0.35)' }
+  };
+
+  function gearSvgPath() {
+    const teeth = 10, rOut = 48, rIn = 37, cx = 50, cy = 50;
+    let d = '';
+    for (let i = 0; i < teeth; i++) {
+      const a0 = (i / teeth) * Math.PI * 2;
+      const a1 = ((i + 0.22) / teeth) * Math.PI * 2;
+      const a2 = ((i + 0.5) / teeth) * Math.PI * 2;
+      const a3 = ((i + 0.72) / teeth) * Math.PI * 2;
+      const p = (r, a) => `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`;
+      d += (i === 0 ? 'M' : 'L') + p(rIn, a0) + 'L' + p(rOut, a1) + 'L' + p(rOut, a2) + 'L' + p(rIn, a3);
+    }
+    return d + 'Z M50,34 A16,16 0 1,0 50,66 A16,16 0 1,0 50,34 Z';
+  }
+
+  function buildZoomHtml() {
+    const z = state.zoom;
+    const activePin = z.activePinIdx >= 0 ? z.pins[z.activePinIdx] : null;
+    const activePhoto = activePin ? (DEMO_PHOTOS[activePin.photoIdx % DEMO_PHOTOS.length] || DEMO_PHOTOS[0]) : DEMO_PHOTOS[0];
+    const origin = activePin ? `${activePin.x}% ${activePin.y}%` : '50% 50%';
+    return `
+      <div class="kk-zoom-wrap" style="--kkz-bg:${esc(z.bgColor)};--kkz-acc:${esc(z.accentColor)};">
+        <div class="kk-zoom-hub ${activePin ? 'zoomed' : ''}" style="transform-origin:${origin};transform:${activePin ? 'scale(2.8)' : 'scale(1)'};">
+          <div class="kk-zoom-header">
+            <div class="kk-zoom-title">${esc(z.hubTitle)}</div>
+            <div class="kk-zoom-sub">${esc(z.hubSubtitle)}</div>
+          </div>
+          ${z.pins.map((pin, idx) => {
+            const ph = DEMO_PHOTOS[pin.photoIdx % DEMO_PHOTOS.length] || DEMO_PHOTOS[0];
+            return `<button type="button" class="kk-zoom-pin" data-pin-idx="${idx}" style="left:${pin.x}%;top:${pin.y}%;">
+              <img src="${ph.url}" alt="${esc(pin.title)}" />
+              <div class="kk-zoom-pin-lbl">${esc(pin.title)}</div>
+            </button>`;
+          }).join('')}
+        </div>
+        <div class="kk-zoom-detail ${activePin ? 'open' : ''}">
+          <img class="kk-zoom-detail-bg" src="${activePhoto.url}" alt="" />
+          <div class="kk-zoom-detail-scrim"></div>
+          <div class="kk-zoom-detail-card">
+            <div class="kk-zoom-badge">${activePin ? esc(activePin.sub) : ''}</div>
+            <div class="kk-zoom-detail-title">${activePin ? esc(activePin.title) : ''}</div>
+            <div class="kk-zoom-detail-desc">${activePin ? esc(activePin.desc) : ''}</div>
+          </div>
+          <button type="button" class="kk-zoom-back-pill" data-zoom-back="1">← Back to Hub</button>
+        </div>
+      </div>`;
+  }
+
+  function wireZoomInteractions(container, onUpdate) {
+    container.querySelectorAll('[data-pin-idx]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.zoom.activePinIdx = parseInt(btn.dataset.pinIdx, 10);
+        onUpdate();
+      });
+    });
+    const back = container.querySelector('[data-zoom-back]');
+    if (back) back.addEventListener('click', (e) => {
+      e.stopPropagation();
+      state.zoom.activePinIdx = -1;
+      onUpdate();
+    });
+  }
+
+  function buildGearsHtml() {
+    const g = state.gears;
+    const pal = GEAR_PALETTES[g.palette] || GEAR_PALETTES.cyber;
+    const step = g.activeStage % g.stages.length;
+    const r1 = step * 54;
+    const r2 = -step * 78;
+    const r3 = step * 96;
+    const gPath = gearSvgPath();
+    return `
+      <div class="kk-gear-wrap" style="--kkg-accent:${pal.accent};--kkg-glow:${pal.glow};">
+        <div class="kk-gear-stage">
+          <svg class="kk-gear-svg kk-gear-1" viewBox="0 0 100 100" style="transform:rotate(${r1}deg);"><path fill-rule="evenodd" d="${gPath}"/></svg>
+          <svg class="kk-gear-svg kk-gear-2" viewBox="0 0 100 100" style="transform:rotate(${r2}deg);"><path fill-rule="evenodd" d="${gPath}"/></svg>
+          <svg class="kk-gear-svg kk-gear-3" viewBox="0 0 100 100" style="transform:rotate(${r3}deg);"><path fill-rule="evenodd" d="${gPath}"/></svg>
+        </div>
+        <div class="kk-gear-hud-col">
+          <div class="kk-hud-viewport">
+            ${g.stages.map((st, idx) => {
+              const cls = idx === step ? 'active' : (idx < step ? 'above' : 'below');
+              return `<div class="kk-hud-card ${cls}">
+                <div class="kk-hud-step">Stage 0${idx + 1} / 0${g.stages.length}</div>
+                <h3 class="kk-hud-title">${esc(st.title)}</h3>
+                <p class="kk-hud-desc">${esc(st.desc)}</p>
+              </div>`;
+            }).join('')}
+          </div>
+          <div class="kk-gear-controls">
+            <button type="button" class="kk-gear-nav" data-gear-dir="-1">↑ Prev</button>
+            <button type="button" class="kk-gear-nav" data-gear-dir="1">↓ Next Stage</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function wireGearInteractions(container, onUpdate) {
+    container.querySelectorAll('[data-gear-dir]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const dir = parseInt(btn.dataset.gearDir, 10);
+        const n = state.gears.stages.length;
+        state.gears.activeStage = (state.gears.activeStage + dir + n) % n;
+        onUpdate();
+      });
+    });
+  }
+
+  function buildCutoutHtml() {
+    const c = state.cutout;
+    const bgUrl = c.customPhoto || (DEMO_PHOTOS[c.photoIdx % DEMO_PHOTOS.length] || DEMO_PHOTOS[0]).url;
+    const maskId = 'kkCutMask_' + Math.random().toString(36).slice(2, 7);
+    const word = (c.headline || 'PARIS').toUpperCase();
+    const fSize = Math.max(120, Math.min(285, Math.round(1350 / Math.max(3, word.length))));
+    const svgMarkup = `
+      <svg viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <mask id="${maskId}">
+            <rect width="1280" height="720" fill="#ffffff"/>
+            <text x="640" y="380" text-anchor="middle" dominant-baseline="middle"
+                  font-family="Plus Jakarta Sans, Impact, Arial Black, sans-serif"
+                  font-weight="900" font-size="${fSize}" letter-spacing="8" fill="#000000">${esc(word)}</text>
+          </mask>
+        </defs>
+        <rect width="1280" height="720" fill="${esc(c.maskColor)}" mask="url(#${maskId})"/>
+      </svg>`;
+    return `
+      <div class="kk-cutout-wrap ${c.opened ? 'opened' : ''}" data-cutout-toggle="1">
+        <img class="kk-cutout-bg" src="${bgUrl}" alt="${esc(c.captionTitle)}" />
+        <div class="kk-cutout-half top">${svgMarkup.replace(maskId, maskId + 'T').replace(maskId, maskId + 'T')}</div>
+        <div class="kk-cutout-half bot">${svgMarkup.replace(maskId, maskId + 'B').replace(maskId, maskId + 'B')}</div>
+        <div class="kk-cutout-caption">
+          <div class="kk-cutout-cap-title">${esc(c.captionTitle)}</div>
+          <div class="kk-cutout-cap-desc">${esc(c.captionDesc)}</div>
+        </div>
+        <div class="kk-cutout-hint">${c.opened ? 'Tap to Close Curtain' : 'Tap to Open Curtain'}</div>
+      </div>`;
+  }
+
+  function wireCutoutInteractions(container, onUpdate) {
+    const wrap = container.querySelector('[data-cutout-toggle]');
+    if (wrap) wrap.addEventListener('click', (e) => {
+      e.stopPropagation();
+      state.cutout.opened = !state.cutout.opened;
+      onUpdate();
+    });
+  }
+
   function isVis(el) {
     if (!el) return false;
     const r = el.getBoundingClientRect();
@@ -687,11 +1011,17 @@
     wrap.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:25;overflow:hidden;pointer-events:auto;container-type:inline-size;';
 
     function paintMounted() {
-      const bodyHtml = mode === 'reel'
-        ? buildReelHtml()
-        : mode === 'morph'
-          ? buildMorphHtml()
-          : buildOutroHtml();
+      const bodyHtml = mode === 'zoom'
+        ? buildZoomHtml()
+        : mode === 'gears'
+          ? buildGearsHtml()
+          : mode === 'cutout'
+            ? buildCutoutHtml()
+            : mode === 'reel'
+              ? buildReelHtml()
+              : mode === 'morph'
+                ? buildMorphHtml()
+                : buildOutroHtml();
 
       wrap.innerHTML = bodyHtml + `
         <div class="kk-fx-slide-bar" style="position:absolute;top:8px;right:8px;z-index:35;display:flex;gap:5px;background:rgba(15,23,42,.82);padding:4px 7px;border-radius:8px;">
@@ -700,6 +1030,9 @@
         </div>`;
 
       if (mode === 'morph') wireMorphInteractions(wrap, paintMounted);
+      else if (mode === 'zoom') wireZoomInteractions(wrap, paintMounted);
+      else if (mode === 'gears') wireGearInteractions(wrap, paintMounted);
+      else if (mode === 'cutout') wireCutoutInteractions(wrap, paintMounted);
       wrap.querySelector('[data-act="edit"]').addEventListener('click', e => { e.stopPropagation(); openModal(mode); });
       wrap.querySelector('[data-act="remove"]').addEventListener('click', e => { e.stopPropagation(); wrap.remove(); });
     }
@@ -720,6 +1053,78 @@
   // =========================================================================
   function renderSidebar() {
     const sb = modalEl.querySelector('.kk-cin-sidebar');
+    if (state.tab === 'zoom') {
+      sb.innerHTML = `
+        <div class="kk-cin-group"><label>Hub Title</label><input class="kk-cin-input" id="kkzTitle" value="${esc(state.zoom.hubTitle)}" /></div>
+        <div class="kk-cin-group"><label>Subtitle</label><input class="kk-cin-input" id="kkzSub" value="${esc(state.zoom.hubSubtitle)}" /></div>
+        <div class="kk-cin-group"><label>Map Background / Accent</label>
+          <div style="display:flex;gap:8px;">
+            <input type="color" id="kkzBg" value="${esc(state.zoom.bgColor)}" style="flex:1;height:34px;border:none;background:none;cursor:pointer;" />
+            <input type="color" id="kkzAcc" value="${esc(state.zoom.accentColor)}" style="flex:1;height:34px;border:none;background:none;cursor:pointer;" />
+          </div>
+        </div>
+        <div class="kk-cin-group"><label>Hotspot Pins (${state.zoom.pins.length})</label>
+          ${state.zoom.pins.map((p, i) => `<div style="display:flex;gap:4px;margin-bottom:6px;">
+            <input class="kk-cin-input" data-pin-title="${i}" value="${esc(p.title)}" placeholder="Pin title" />
+            <button type="button" class="kk-cin-btn" data-pin-focus="${i}" style="padding:4px 8px;">Zoom</button>
+          </div>`).join('')}
+        </div>`;
+      sb.querySelector('#kkzTitle').oninput = e => { state.zoom.hubTitle = e.target.value; renderPreview(); };
+      sb.querySelector('#kkzSub').oninput = e => { state.zoom.hubSubtitle = e.target.value; renderPreview(); };
+      sb.querySelector('#kkzBg').oninput = e => { state.zoom.bgColor = e.target.value; renderPreview(); };
+      sb.querySelector('#kkzAcc').oninput = e => { state.zoom.accentColor = e.target.value; renderPreview(); };
+      sb.querySelectorAll('[data-pin-title]').forEach(el => {
+        el.oninput = () => { state.zoom.pins[+el.dataset.pinTitle].title = el.value; renderPreview(); };
+      });
+      sb.querySelectorAll('[data-pin-focus]').forEach(el => {
+        el.onclick = () => { state.zoom.activePinIdx = +el.dataset.pinFocus; renderPreview(); };
+      });
+      return;
+    }
+    if (state.tab === 'gears') {
+      sb.innerHTML = `
+        <div class="kk-cin-group"><label>Glow Palette</label>
+          <select class="kk-cin-input" id="kkgPal">
+            ${Object.keys(GEAR_PALETTES).map(k => `<option value="${k}" ${k === state.gears.palette ? 'selected' : ''}>${k.toUpperCase()}</option>`).join('')}
+          </select>
+        </div>
+        <div class="kk-cin-group"><label>Stages (Vertical HUD Morph)</label>
+          ${state.gears.stages.map((st, i) => `<div style="margin-bottom:8px;">
+            <input class="kk-cin-input" data-gst-t="${i}" value="${esc(st.title)}" style="margin-bottom:4px;" />
+            <input class="kk-cin-input" data-gst-d="${i}" value="${esc(st.desc)}" style="font-size:11px;opacity:.85;" />
+          </div>`).join('')}
+        </div>`;
+      sb.querySelector('#kkgPal').onchange = e => { state.gears.palette = e.target.value; renderPreview(); };
+      sb.querySelectorAll('[data-gst-t]').forEach(el => {
+        el.oninput = () => { state.gears.stages[+el.dataset.gstT].title = el.value; renderPreview(); };
+      });
+      sb.querySelectorAll('[data-gst-d]').forEach(el => {
+        el.oninput = () => { state.gears.stages[+el.dataset.gstD].desc = el.value; renderPreview(); };
+      });
+      return;
+    }
+    if (state.tab === 'cutout') {
+      sb.innerHTML = `
+        <div class="kk-cin-group"><label>Giant Cutout Word</label><input class="kk-cin-input" id="kkcWord" value="${esc(state.cutout.headline)}" maxlength="12" /></div>
+        <div class="kk-cin-group"><label>Reveal Caption Title</label><input class="kk-cin-input" id="kkcCapT" value="${esc(state.cutout.captionTitle)}" /></div>
+        <div class="kk-cin-group"><label>Caption Description</label><textarea class="kk-cin-input" id="kkcCapD" rows="2">${esc(state.cutout.captionDesc)}</textarea></div>
+        <div class="kk-cin-group"><label>Stencil Curtain Color</label><input type="color" id="kkcMask" value="${esc(state.cutout.maskColor)}" style="width:100%;height:34px;border:none;background:none;cursor:pointer;" /></div>
+        <div class="kk-cin-group"><label>Upload Custom Photo</label><input type="file" id="kkcPhoto" accept="image/*" style="font-size:11px;color:#cbd5e1;" /></div>
+        <div class="kk-cin-group"><button type="button" class="kk-cin-btn primary" id="kkcToggle" style="width:100%;">${state.cutout.opened ? 'Close Split Curtain' : 'Preview Split Reveal'}</button></div>`;
+      sb.querySelector('#kkcWord').oninput = e => { state.cutout.headline = e.target.value; renderPreview(); };
+      sb.querySelector('#kkcCapT').oninput = e => { state.cutout.captionTitle = e.target.value; renderPreview(); };
+      sb.querySelector('#kkcCapD').oninput = e => { state.cutout.captionDesc = e.target.value; renderPreview(); };
+      sb.querySelector('#kkcMask').oninput = e => { state.cutout.maskColor = e.target.value; renderPreview(); };
+      sb.querySelector('#kkcPhoto').onchange = e => {
+        const f = e.target.files && e.target.files[0];
+        if (!f) return;
+        const r = new FileReader();
+        r.onload = () => { state.cutout.customPhoto = r.result; renderPreview(); };
+        r.readAsDataURL(f);
+      };
+      sb.querySelector('#kkcToggle').onclick = () => { state.cutout.opened = !state.cutout.opened; renderSidebar(); renderPreview(); };
+      return;
+    }
 
     if (state.tab === 'reel') {
       const r = state.reel;
@@ -944,7 +1349,16 @@
 
   function renderPreview() {
     const frame = modalEl.querySelector('.kk-cin-frame');
-    if (state.tab === 'reel') {
+    if (state.tab === 'zoom') {
+      frame.innerHTML = buildZoomHtml();
+      wireZoomInteractions(frame, renderPreview);
+    } else if (state.tab === 'gears') {
+      frame.innerHTML = buildGearsHtml();
+      wireGearInteractions(frame, renderPreview);
+    } else if (state.tab === 'cutout') {
+      frame.innerHTML = buildCutoutHtml();
+      wireCutoutInteractions(frame, () => { renderSidebar(); renderPreview(); });
+    } else if (state.tab === 'reel') {
       frame.innerHTML = buildReelHtml();
     } else if (state.tab === 'morph') {
       frame.innerHTML = buildMorphHtml();
@@ -963,10 +1377,13 @@
       <div class="kk-cin-dialog" role="dialog" aria-label="Kaakitham Cinema Motion Tricks">
         <div class="kk-cin-head">
           <div class="kk-cin-title">\u{1F3AC} Cinema Motion Tricks</div>
-          <div class="kk-cin-tabs">
-            <button type="button" class="kk-cin-tab active" data-tab="reel">\u{1F39E}\uFE0F Curved Photo Reel</button>
-            <button type="button" class="kk-cin-tab" data-tab="morph">\u{1F0CF} Morph Photo Stack</button>
-            <button type="button" class="kk-cin-tab" data-tab="outro">\u2728 Motion-Mask Outro</button>
+          <div class="kk-cin-tabs" style="overflow-x:auto;flex-wrap:nowrap;">
+            <button type="button" class="kk-cin-tab" data-tab="zoom">\u{1F5FA}\uFE0F Slide Zoom</button>
+            <button type="button" class="kk-cin-tab" data-tab="gears">\u2699\uFE0F Gears Morph</button>
+            <button type="button" class="kk-cin-tab" data-tab="cutout">\u{1F524} Text Cutout</button>
+            <button type="button" class="kk-cin-tab active" data-tab="reel">\u{1F39E}\uFE0F Photo Reel</button>
+            <button type="button" class="kk-cin-tab" data-tab="morph">\u{1F0CF} Morph Stack</button>
+            <button type="button" class="kk-cin-tab" data-tab="outro">\u2728 Mask Outro</button>
           </div>
           <button type="button" class="kk-cin-close" aria-label="Close">×</button>
         </div>
@@ -995,7 +1412,7 @@
   }
 
   function switchTab(tab) {
-    state.tab = (tab === 'morph' || tab === 'outro') ? tab : 'reel';
+    state.tab = ['zoom', 'gears', 'cutout', 'reel', 'morph', 'outro'].includes(tab) ? tab : 'zoom';
     ensureModal();
     modalEl.querySelectorAll('.kk-cin-tab').forEach(b => {
       b.classList.toggle('active', b.dataset.tab === state.tab);
@@ -1019,6 +1436,9 @@
     openReel: () => openModal('reel'),
     openMorph: () => openModal('morph'),
     openOutro: () => openModal('outro'),
+    openZoom: () => openModal('zoom'),
+    openGears: () => openModal('gears'),
+    openCutout: () => openModal('cutout'),
     close: closeModal
   };
 })(window);

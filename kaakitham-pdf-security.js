@@ -53,7 +53,9 @@
       creator: '',
       producer: '',
       creationDate: '',
-      modDate: ''
+      modDate: '',
+      hasXmp: false,
+      scrubbed: false
     },
 
     // Password Vault state
@@ -270,6 +272,18 @@
           const libDoc = await global.PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true });
           const cDate = libDoc.getCreationDate();
           const mDate = libDoc.getModificationDate();
+          let hasXmp = false;
+          try {
+            if (libDoc.catalog && global.PDFLib.PDFName && libDoc.catalog.has(global.PDFLib.PDFName.of('Metadata'))) {
+              hasXmp = true;
+            }
+          } catch (_) {}
+          if (!hasXmp && bytes && bytes.length) {
+            try {
+              const sample = new TextDecoder('latin1').decode(bytes.subarray(0, Math.min(bytes.length, 250000)));
+              if (sample.includes('<?xpacket') || sample.includes('<x:xmpmeta')) hasXmp = true;
+            } catch (_) {}
+          }
           state.meta = {
             title: libDoc.getTitle() || '',
             author: libDoc.getAuthor() || '',
@@ -278,7 +292,9 @@
             creator: libDoc.getCreator() || '',
             producer: libDoc.getProducer() || '',
             creationDate: cDate ? cDate.toISOString() : '',
-            modDate: mDate ? mDate.toISOString() : ''
+            modDate: mDate ? mDate.toISOString() : '',
+            hasXmp,
+            scrubbed: false
           };
         } catch (_) {}
       }
@@ -413,8 +429,8 @@
     renderModal();
 
     try {
-      const { PDFDocument } = global.PDFLib;
-      const pdfDoc = await PDFDocument.load(state.pdfBytes, { ignoreEncryption: true });
+      const { PDFDocument, PDFName } = global.PDFLib;
+      const pdfDoc = await PDFDocument.load(state.pdfBytes, { ignoreEncryption: true, updateMetadata: false });
 
       if (stripAll) {
         pdfDoc.setTitle('');
@@ -426,7 +442,16 @@
         const epoch = new Date(0);
         pdfDoc.setCreationDate(epoch);
         pdfDoc.setModificationDate(epoch);
-        state.meta = { title: '', author: '', subject: '', keywords: '', creator: '', producer: '', creationDate: '', modDate: '' };
+        try {
+          if (pdfDoc.catalog && PDFName) {
+            pdfDoc.catalog.delete(PDFName.of('Metadata'));
+          }
+        } catch (_) {}
+        state.meta = {
+          title: '', author: '', subject: '', keywords: '',
+          creator: '', producer: '', creationDate: '', modDate: '',
+          hasXmp: false, scrubbed: true
+        };
       } else {
         pdfDoc.setTitle(state.meta.title || '');
         pdfDoc.setAuthor(state.meta.author || '');
@@ -437,12 +462,16 @@
         pdfDoc.setProducer(state.meta.producer || '');
       }
 
-      const outBytes = await pdfDoc.save();
+      const outBytes = await pdfDoc.save({ updateFieldAppearances: false });
+      if (stripAll) {
+        state.pdfBytes = new Uint8Array(outBytes);
+        state.sha256 = await computeSha256Hex(state.pdfBytes);
+      }
       const suffix = stripAll ? '-sanitized-meta.pdf' : '-updated-meta.pdf';
       const outName = (state.fileName || 'document.pdf').replace(/\.pdf$/i, '') + suffix;
       triggerDownload(new Blob([outBytes], { type: 'application/pdf' }), outName);
       state.status = stripAll
-        ? `Stripped all hidden metadata & saved "${outName}".`
+        ? `Deep-scrubbed /Info + XMP metadata (0 B uploaded) & saved "${outName}".`
         : `Updated metadata & saved "${outName}".`;
     } catch (err) {
       console.error(err);
@@ -765,6 +794,28 @@ document.getElementById('pw').onkeydown=e=>{if(e.key==='Enter')unlock();};
       side.appendChild(expBtn);
 
     } else if (state.tab === 'metadata') {
+      const traceKeys = ['title', 'author', 'subject', 'keywords', 'creator', 'producer', 'creationDate', 'modDate'];
+      const traceCount = traceKeys.filter(k => Boolean(String(state.meta[k] || '').trim())).length + (state.meta.hasXmp ? 1 : 0);
+      const auditBox = document.createElement('div');
+      auditBox.className = 'kk-sc-card';
+      auditBox.style.background = traceCount === 0 ? '#ecfdf5' : '#fffbeb';
+      auditBox.style.borderColor = traceCount === 0 ? '#6ee7b7' : '#fcd34d';
+      auditBox.innerHTML = state.pdfDoc
+        ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <strong style="font-size:12.5px;color:${traceCount === 0 ? '#065f46' : '#92400e'};">
+              ${traceCount === 0 ? '🛡️ Clean · 0 Hidden Traces' : `⚠️ ${traceCount} Hidden Trace${traceCount === 1 ? '' : 's'} Found`}
+            </strong>
+            <span style="font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:999px;background:${traceCount === 0 ? '#d1fae5' : '#fef3c7'};color:${traceCount === 0 ? '#047857' : '#b45309'};">
+              ${state.meta.hasXmp ? 'XMP XML Present' : (state.meta.scrubbed ? 'XMP Purged' : 'No XMP')}
+            </span>
+          </div>
+          <div style="font-size:11px;color:#475569;margin-top:4px;">
+            ${traceCount === 0 ? 'All /Info fields and XMP metadata streams are wiped locally.' : '1-Click Deep Scrub wipes /Info fields, timestamps, and embedded XMP XML locally.'}
+          </div>`
+        : `<div style="font-size:12px;font-weight:700;color:#065f46;">🛡️ Offline Privacy Scrubber Ready</div>
+           <div style="font-size:11px;color:#475569;margin-top:3px;">Load any PDF to audit hidden Author, Creator, dates, and XMP XML traces with 0 bytes uploaded.</div>`;
+      side.appendChild(auditBox);
+
       const mCard = document.createElement('div');
       mCard.className = 'kk-sc-card';
       mCard.innerHTML = `
@@ -901,7 +952,7 @@ document.getElementById('pw').onkeydown=e=>{if(e.key==='Enter')unlock();};
     modalEl.innerHTML = `
       <div class="kk-sc-dialog" role="dialog" aria-label="Kaakitham PDF Security & Signing">
         <div class="kk-sc-head">
-          <div class="kk-sc-title">\u{1F6E1}\uFE0F Kaakitham PDF Security & Signing</div>
+          <div class="kk-sc-title">\u{1F6E1}\uFE0F Kaakitham PDF Security & Signing <span style="font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:999px;background:rgba(16,185,129,0.2);color:#6ee7b7;border:1px solid rgba(110,231,183,0.35);">100% Local · 0 B Uploaded</span></div>
           <div class="kk-sc-tabs">
             <button type="button" class="kk-sc-tab active" data-tab="sign">\u270D\uFE0F Certificate Sign</button>
             <button type="button" class="kk-sc-tab" data-tab="metadata">\u{1F9F9} Strip Metadata</button>
@@ -935,11 +986,17 @@ document.getElementById('pw').onkeydown=e=>{if(e.key==='Enter')unlock();};
     if (modalEl) modalEl.classList.remove('open');
   }
 
+  async function openWithFile(file, tab) {
+    openModal(tab || 'metadata');
+    if (file) await loadPdfFile(file);
+  }
+
   global.KaakithamPdfSecurity = {
     open: openModal,
     openSign: () => openModal('sign'),
     openMetadata: () => openModal('metadata'),
     openProtect: () => openModal('protect'),
+    openWithFile: openWithFile,
     close: closeModal
   };
 })(window);

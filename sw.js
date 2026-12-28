@@ -1,5 +1,5 @@
-const STATIC_CACHE = 'kaakitham-v1-6-0-my72acww';
-const RUNTIME_CACHE = 'kaakitham-v1-6-0-my72acww';
+const STATIC_CACHE = 'kaakitham-v1-7-0-r261228';
+const RUNTIME_CACHE = 'kaakitham-v1-7-0-r261228';
 
 const CORE_ASSETS = [
   './kaakitham-ppt-smartart.js',
@@ -100,7 +100,8 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
-  const allowed = new Set([STATIC_CACHE, RUNTIME_CACHE]);
+  const SHARE_INBOX_CACHE = 'kaakitham-share-inbox-v1';
+  const allowed = new Set([STATIC_CACHE, RUNTIME_CACHE, SHARE_INBOX_CACHE]);
   event.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(keys.map((k) => (allowed.has(k) ? null : caches.delete(k)))))
@@ -108,16 +109,70 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+const SHARE_INBOX_CACHE = 'kaakitham-share-inbox-v1';
+
+async function handleShareTargetPost(req) {
+  try {
+    const formData = await req.formData();
+    const cache = await caches.open(SHARE_INBOX_CACHE);
+    const oldKeys = await cache.keys();
+    await Promise.all(oldKeys.map((k) => cache.delete(k)));
+
+    const rawFiles = formData.getAll('files');
+    const savedFiles = [];
+    let idx = 0;
+    for (const entry of rawFiles) {
+      if (entry && typeof entry.arrayBuffer === 'function' && entry.size > 0) {
+        const key = `./__kk_share__/file-${idx++}`;
+        const buf = await entry.arrayBuffer();
+        await cache.put(
+          new Request(key),
+          new Response(buf, {
+            headers: {
+              'Content-Type': entry.type || 'application/octet-stream',
+              'X-File-Name': encodeURIComponent(entry.name || `shared-${idx}`)
+            }
+          })
+        );
+        savedFiles.push({
+          key,
+          name: entry.name || `shared-${idx}`,
+          type: entry.type || 'application/octet-stream',
+          size: entry.size || buf.byteLength
+        });
+      }
+    }
+
+    const meta = {
+      title: String(formData.get('title') || ''),
+      text: String(formData.get('text') || ''),
+      url: String(formData.get('url') || ''),
+      files: savedFiles,
+      ts: Date.now()
+    };
+    await cache.put(
+      new Request('./__kk_share__/meta.json'),
+      new Response(JSON.stringify(meta), {
+        headers: { 'Content-Type': 'application/json' }
+      })
+    );
+  } catch (_) {}
+  return Response.redirect('./index.html?shared=1', 303);
+}
+
 self.addEventListener("fetch", (event) => { /* v88 localhost bypass */ if (self.location.hostname === "127.0.0.1" || self.location.hostname === "localhost") return;
   const req = event.request;
-  if (req.method !== 'GET') return;
-
   let url;
   try {
     url = new URL(req.url);
   } catch (_) {
     return;
   }
+  if (req.method === 'POST' && url.origin === self.location.origin && url.searchParams.get('share_target') === '1') {
+    event.respondWith(handleShareTargetPost(req));
+    return;
+  }
+  if (req.method !== 'GET') return;
 
   // Network-first with runtime cache fallback for CDN libraries and Google Fonts
   if (CDN_HOSTS.has(url.hostname)) {
@@ -159,7 +214,7 @@ self.addEventListener("fetch", (event) => { /* v88 localhost bypass */ if (self.
 });
 
 self.addEventListener('sync', (event) => {
-  if (event.tag === 'kaakitham-v1-6-0-my72acww') {
+  if (event.tag === 'kaakitham-v1-7-0-r261228') {
     event.waitUntil(
       caches.open(STATIC_CACHE).then((cache) =>
         Promise.allSettled(CORE_ASSETS.map((url) => fetch(url).then((res) => (res && res.ok ? cache.put(url, res) : null)).catch(() => null)))
@@ -169,7 +224,7 @@ self.addEventListener('sync', (event) => {
 });
 
 self.addEventListener('periodicsync', (event) => {
-  if (event.tag === 'kaakitham-v1-6-0-my72acww') {
+  if (event.tag === 'kaakitham-v1-7-0-r261228') {
     event.waitUntil(
       caches.open(STATIC_CACHE).then((cache) =>
         Promise.allSettled(CORE_ASSETS.map((url) => fetch(url, { cache: 'no-cache' }).then((res) => (res && res.ok ? cache.put(url, res) : null)).catch(() => null)))
