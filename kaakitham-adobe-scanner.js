@@ -1020,12 +1020,12 @@
         const p = i * 4;
         bgR[i] = id[p]; bgG[i] = id[p + 1]; bgB[i] = id[p + 2];
       }
-      // Step 1: 5x5 Morphological Dilation (local max) to erase ink & keep pure paper illumination
+      // Step 1: 3x3 Morphological Dilation + 0.94 true-paper calibration (erases text without over-brightening paper)
       const dilR = new Float32Array(n), dilG = new Float32Array(n), dilB = new Float32Array(n);
       for (let y = 0; y < ih; y++) {
-        const y0 = Math.max(0, y - 2), y1 = Math.min(ih - 1, y + 2);
+        const y0 = Math.max(0, y - 1), y1 = Math.min(ih - 1, y + 1);
         for (let x = 0; x < iw; x++) {
-          const x0 = Math.max(0, x - 2), x1 = Math.min(iw - 1, x + 2);
+          const x0 = Math.max(0, x - 1), x1 = Math.min(iw - 1, x + 1);
           let mR = 0, mG = 0, mB = 0;
           for (let yy = y0; yy <= y1; yy++) {
             const row = yy * iw;
@@ -1037,9 +1037,9 @@
             }
           }
           const o = y * iw + x;
-          dilR[o] = Math.max(52, mR);
-          dilG[o] = Math.max(52, mG);
-          dilB[o] = Math.max(52, mB);
+          dilR[o] = Math.max(50, mR * 0.94);
+          dilG[o] = Math.max(50, mG * 0.94);
+          dilB[o] = Math.max(50, mB * 0.94);
         }
       }
       bgR = dilR; bgG = dilG; bgB = dilB;
@@ -1200,20 +1200,20 @@
             const nl = 0.299 * nr + 0.587 * ng + 0.114 * nb;
             const nc = Math.max(nr, ng, nb) - Math.min(nr, ng, nb);
             let r, g, b;
-            if (nl >= 0.84 && nc < 0.14) {
-              // Pure #FFFFFF paper background (zero warm/grey cast)
+            if (nl >= 0.78 && nc < 0.16) {
+              // Pure #FFFFFF paper background (matches Adobe Scan crisp white, zero warm cream cast)
               r = g = b = 255;
-            } else if (nl < 0.62) {
-              // Crisp deep black ink while keeping colored pen/highlight hue intact
-              const k = Math.pow(Math.max(0.001, nl) / 0.62, 1.38) * (0.62 / Math.max(0.001, nl));
+            } else if (nl < 0.56) {
+              // Razor-sharp deep black ink while preserving colored pen/highlight hue
+              const k = Math.pow(Math.max(0.001, nl) / 0.56, 1.48) * (0.56 / Math.max(0.001, nl));
               r = nr * k * 255; g = ng * k * 255; b = nb * k * 255;
             } else {
-              // Silky anti-aliased transition between ink edge and pure white paper
-              const t = Math.min(1, (nl - 0.62) / 0.22);
+              // Smooth anti-aliased ramp from crisp ink into pure #FFFFFF paper
+              const t = Math.min(1, (nl - 0.56) / 0.22);
               const s = t * t * (3 - 2 * t);
-              const targetL = 0.62 + s * 0.38;
+              const targetL = 0.56 + s * 0.44;
               const k = targetL / Math.max(0.001, nl);
-              const blendWhite = nc < 0.12 ? s * 0.45 : 0;
+              const blendWhite = nc < 0.15 ? s * 0.78 : 0;
               r = (nr * k * (1 - blendWhite) + blendWhite) * 255;
               g = (ng * k * (1 - blendWhite) + blendWhite) * 255;
               b = (nb * k * (1 - blendWhite) + blendWhite) * 255;
@@ -1393,7 +1393,7 @@
       <div class="kk-as-top">
         <button type="button" class="kk-as-icon-btn" id="kkAsClose" title="Close">\u2715</button>
         <div class="kk-as-title">Kaakitham Scan ${todayStr}</div>
-        <span class="kk-as-hd-badge" id="kkAsHdBadge">v3.7 HD</span>
+        <span class="kk-as-hd-badge" id="kkAsHdBadge">v3.8 HD</span>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlash" title="Flash / Torch">\u26A1</button>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlip" title="Flip Camera">\u21C4</button>
       </div>
@@ -1576,9 +1576,23 @@
           if (bmp && bmp.close) bmp.close();
           if (imgEl && imgEl.src) URL.revokeObjectURL(imgEl.src);
 
-          // Re-run fast quad detection directly on the full-res photo for pixel-exact alignment
-          const hiDet = detectDocumentQuad(c);
-          const finalPts = hiDet.found ? hiDet.pts : mapVideoPtsToPhoto(snapPts, vw, vh, c.width, c.height);
+          // Anchor to the locked viewfinder quad so wide 12MP floor tile grout lines can never twist or hijack the capture
+          const mappedSnap = mapVideoPtsToPhoto(snapPts, vw, vh, c.width, c.height);
+          const hiDet = detectDocumentQuad(c, activeMode);
+          let finalPts = mappedSnap;
+          if (hiDet.found) {
+            if (!mappedSnap) {
+              finalPts = hiDet.pts;
+            } else {
+              let maxDiff = 0;
+              for (let k = 0; k < 4; k++) {
+                maxDiff = Math.max(maxDiff, Math.hypot(hiDet.pts[k].x - mappedSnap[k].x, hiDet.pts[k].y - mappedSnap[k].y));
+              }
+              if ((hiDet.confidence || 0) >= 0.80 && maxDiff <= 0.08) {
+                finalPts = hiDet.pts;
+              }
+            }
+          }
           isCapturing = false;
           handleCapturedCanvas(c, finalPts);
           return;
@@ -1664,8 +1678,8 @@
               const mp = pc && pc.imageWidth && pc.imageHeight
                 ? Math.round((pc.imageWidth.max * pc.imageHeight.max) / 1000000)
                 : 0;
-              hdBadge.textContent = mp >= 2 ? `${mp}MP v3.6` : 'v3.7 HD';
-            }).catch(() => { if (hdBadge) hdBadge.textContent = 'v3.7 HD'; });
+              hdBadge.textContent = mp >= 2 ? `${mp}MP v3.8` : 'v3.8 HD';
+            }).catch(() => { if (hdBadge) hdBadge.textContent = 'v3.8 HD'; });
           }
         } catch (_) { imageCapture = null; }
       } else if (hdBadge && video.videoWidth) {
@@ -2065,18 +2079,21 @@
       for (let i = 0; i < 4; i++) { pts[i].x = det[i].x; pts[i].y = det[i].y; }
       drawCrop();
     };
-    ov.querySelector('#kkAsStraighten').onclick = () => {
-      if (global.KaakithamDocDetector && typeof global.KaakithamDocDetector.straightenQuad === 'function') {
-        const sPts = global.KaakithamDocDetector.straightenQuad(pts, raw.width, raw.height, pg.sizeInfo && pg.sizeInfo.id);
-        for (let i = 0; i < 4; i++) { pts[i].x = sPts[i].x; pts[i].y = sPts[i].y; }
+    ov.querySelector('#kkAsStraighten').onclick = (e) => {
+      const btn = e.currentTarget;
+      if (!pg._preStraightenPts) {
+        pg._preStraightenPts = pts.map((p) => ({ x: p.x, y: p.y }));
+        if (global.KaakithamDocDetector && typeof global.KaakithamDocDetector.straightenQuad === 'function') {
+          const sPts = global.KaakithamDocDetector.straightenQuad(pts, raw.width, raw.height, pg.sizeInfo && pg.sizeInfo.id);
+          for (let i = 0; i < 4; i++) { pts[i].x = sPts[i].x; pts[i].y = sPts[i].y; }
+        }
+        btn.classList.add('active');
+        btn.textContent = '▢ Straighten on';
       } else {
-        const cx = (pts[0].x + pts[1].x + pts[2].x + pts[3].x) / 4;
-        const cy = (pts[0].y + pts[1].y + pts[2].y + pts[3].y) / 4;
-        const avgW = (Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) + Math.hypot(pts[2].x - pts[3].x, pts[2].y - pts[3].y)) / 2;
-        const avgH = (Math.hypot(pts[3].x - pts[0].x, pts[3].y - pts[0].y) + Math.hypot(pts[2].x - pts[1].x, pts[2].y - pts[1].y)) / 2;
-        const x0 = clamp(cx - avgW / 2), x1 = clamp(cx + avgW / 2);
-        const y0 = clamp(cy - avgH / 2), y1 = clamp(cy + avgH / 2);
-        pts[0] = { x: x0, y: y0 }; pts[1] = { x: x1, y: y0 }; pts[2] = { x: x1, y: y1 }; pts[3] = { x: x0, y: y1 };
+        for (let i = 0; i < 4; i++) { pts[i].x = pg._preStraightenPts[i].x; pts[i].y = pg._preStraightenPts[i].y; }
+        pg._preStraightenPts = null;
+        btn.classList.remove('active');
+        btn.textContent = '▢ Straighten off';
       }
       drawCrop();
     };
