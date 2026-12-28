@@ -1,5 +1,5 @@
-const STATIC_CACHE = 'kaakitham-v1-8-0-scan38';
-const RUNTIME_CACHE = 'kaakitham-v1-8-0-scan38';
+const STATIC_CACHE = 'kaakitham-v1-8-0-drive42';
+const RUNTIME_CACHE = 'kaakitham-v1-8-0-drive42';
 
 const CORE_ASSETS = [
   './kaakitham-doc-detector.js',
@@ -108,7 +108,7 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   const SHARE_INBOX_CACHE = 'kaakitham-share-inbox-v1';
-  const allowed = new Set([STATIC_CACHE, RUNTIME_CACHE, SHARE_INBOX_CACHE]);
+  const allowed = new Set([STATIC_CACHE, RUNTIME_CACHE, SHARE_INBOX_CACHE, 'kaakitham-ml-models-v1']);
   event.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(keys.map((k) => (allowed.has(k) ? null : caches.delete(k)))))
@@ -221,7 +221,7 @@ self.addEventListener("fetch", (event) => { /* v88 localhost bypass */ if (self.
 });
 
 self.addEventListener('sync', (event) => {
-  if (event.tag === 'kaakitham-v1-8-0-scan38') {
+  if (event.tag === 'kaakitham-v1-8-0-drive42') {
     event.waitUntil(
       caches.open(STATIC_CACHE).then((cache) =>
         Promise.allSettled(CORE_ASSETS.map((url) => fetch(url).then((res) => (res && res.ok ? cache.put(url, res) : null)).catch(() => null)))
@@ -231,7 +231,7 @@ self.addEventListener('sync', (event) => {
 });
 
 self.addEventListener('periodicsync', (event) => {
-  if (event.tag === 'kaakitham-v1-8-0-scan38') {
+  if (event.tag === 'kaakitham-v1-8-0-drive42') {
     event.waitUntil(
       caches.open(STATIC_CACHE).then((cache) =>
         Promise.allSettled(CORE_ASSETS.map((url) => fetch(url, { cache: 'no-cache' }).then((res) => (res && res.ok ? cache.put(url, res) : null)).catch(() => null)))
