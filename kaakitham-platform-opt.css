@@ -1132,10 +1132,11 @@ body.dark .kk-cmd-item.active {
   opacity: 0.65;
 }
 
-/* Live Word Stats Micro-Pill */
+/* Live Word Stats Micro-Pill (v3.2: clear of AI Copilot & Canvas Zoom) */
 #kk-word-stats-pill {
   position: fixed;
-  right: 14px;
+  left: 268px;
+  right: auto;
   bottom: calc(14px + var(--kk-safe-bottom));
   z-index: 38;
   display: none;
@@ -1497,4 +1498,126 @@ body.dark #kk-tpl-search {
 .kk-handoff-chip.accent {
   background: linear-gradient(135deg, #4f46e5, #7c3aed);
   border-color: transparent;
+}
+
+/* === v3.1 Lightweight Visual Polish Pass (Zero HTML/Layout Risk) === */
+.top-taskbar {
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(15, 23, 42, 0.04);
+}
+[data-theme="dark"] .top-taskbar,
+body.dark-mode .top-taskbar {
+  background: rgba(15, 23, 42, 0.9);
+}
+
+.top-create-group {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+.top-taskbar .btn,
+.top-taskbar .btn-sm {
+  line-height: 1.15;
+  vertical-align: middle;
+}
+.btn:focus-visible,
+.popular-tool-card:focus-visible,
+.hub-tab:focus-visible,
+.kk-kb-chip:focus-visible {
+  outline: 2px solid var(--brand, #4f46e5);
+  outline-offset: 2px;
+}
+
+/* Elevated Welcome & Popular Tool Cards */
+.popular-tool-card {
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 2px 8px rgba(15, 23, 42, 0.03);
+  border-color: rgba(148, 163, 184, 0.28);
+}
+.popular-tool-card:hover {
+  border-color: rgba(79, 70, 229, 0.36);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(79, 70, 229, 0.08);
+}
+.popular-tool-copy strong {
+  letter-spacing: -0.01em;
+}
+
+/* Dropzones & Studio Tool Panels */
+.hero-dropzone,
+.combine-dropzone {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 2px 10px rgba(15, 23, 42, 0.03);
+  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease, transform 0.16s var(--kk-ease-spring, ease);
+}
+.hero-dropzone:hover,
+.combine-dropzone:hover {
+  border-color: rgba(79, 70, 229, 0.45);
+  box-shadow: 0 8px 20px rgba(79, 70, 229, 0.08);
+}
+
+/* Portal Target-KB Bar & Chips */
+#kk-target-kb-bar {
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+.kk-kb-chip {
+  border-radius: 999px !important;
+  padding: 4px 10px !important;
+  font-weight: 700 !important;
+}
+.kk-kb-chip.btn-compress {
+  box-shadow: 0 2px 8px rgba(124, 58, 237, 0.28);
+}
+#compressTargetKbInput:focus {
+  outline: none;
+  border-color: var(--compress, #7c3aed) !important;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.16);
+}
+
+/* Clean Thin Scrollbars on Desktop Panels */
+.tool-panel,
+.combine-queue,
+.kk-share-file-list {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
+}
+.tool-panel::-webkit-scrollbar,
+.combine-queue::-webkit-scrollbar,
+.kk-share-file-list::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.tool-panel::-webkit-scrollbar-thumb,
+.combine-queue::-webkit-scrollbar-thumb,
+.kk-share-file-list::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.45);
+  border-radius: 999px;
+}
+
+/* === v3.2 Taskbar Logo Protection & Word Stats Clearance === */
+.top-taskbar .brand-cluster {
+  flex: 0 0 auto !important;
+  min-width: max-content !important;
+  overflow: visible !important;
+}
+.top-taskbar .brand-title,
+.top-taskbar .brand-mark {
+  flex-shrink: 0 !important;
+}
+.top-taskbar .brand-mark {
+  min-width: 28px !important;
+}
+.top-taskbar .top-create-group {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow-x: auto !important;
+}
+@media (max-width: 1520px) {
+  .top-taskbar .taskbar-label { display: none !important; }
+}
+@media (max-width: 1380px) {
+  .top-taskbar { flex-wrap: wrap !important; }
+  .top-taskbar .top-create-group {
+    order: 3 !important;
+    width: 100% !important;
+    flex: 1 1 100% !important;
+  }
 }

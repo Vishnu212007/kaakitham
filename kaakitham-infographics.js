@@ -307,8 +307,8 @@
         </linearGradient>
       </defs>
       <style>
-        @keyframes ${id}-pop { 0%{opacity:0;transform:translateY(26px) scale(.95)} 100%{opacity:1;transform:translateY(0) scale(1)} }
-        @keyframes ${id}-grow { 0%{transform:scaleX(0)} 100%{transform:scaleX(1)} }
+        @keyframes ${id}-pop { 0%{opacity:1;transform:translateY(10px) scale(.98)} 100%{opacity:1;transform:translateY(0) scale(1)} }
+        @keyframes ${id}-grow { 0%{transform:scaleX(0.85)} 100%{transform:scaleX(1)} }
         .${id}-card { animation: ${id}-pop .65s cubic-bezier(.22,1,.36,1) both; transform-box: fill-box; transform-origin: center; }
         .${id}-bar  { animation: ${id}-grow .9s cubic-bezier(.22,1,.36,1) both; transform-box: fill-box; transform-origin: left center; }
       </style>
@@ -356,7 +356,7 @@
         </linearGradient>
       </defs>
       <style>
-        @keyframes ${id}-in { 0%{opacity:0;transform:translateY(20px)} 100%{opacity:1;transform:translateY(0)} }
+        @keyframes ${id}-in { 0%{opacity:1;transform:translateY(8px)} 100%{opacity:1;transform:translateY(0)} }
         @keyframes ${id}-sweep { 0%{stroke-dashoffset:${circ}} 100%{stroke-dashoffset:var(--to)} }
         .${id}-g   { animation: ${id}-in .6s cubic-bezier(.22,1,.36,1) both; }
         .${id}-arc { animation: ${id}-sweep 1.2s cubic-bezier(.22,1,.36,1) both; }
@@ -416,8 +416,8 @@
         </linearGradient>
       </defs>
       <style>
-        @keyframes ${id}-rise { 0%{transform:scaleY(0)} 100%{transform:scaleY(1)} }
-        @keyframes ${id}-fade { 0%{opacity:0;transform:translateY(8px)} 100%{opacity:1;transform:translateY(0)} }
+        @keyframes ${id}-rise { 0%{transform:scaleY(0.85)} 100%{transform:scaleY(1)} }
+        @keyframes ${id}-fade { 0%{opacity:1;transform:translateY(4px)} 100%{opacity:1;transform:translateY(0)} }
         .${id}-b   { animation: ${id}-rise .85s cubic-bezier(.22,1,.36,1) both; transform-box: fill-box; transform-origin: bottom center; }
         .${id}-lbl { animation: ${id}-fade .5s ease both; }
       </style>
@@ -546,7 +546,7 @@
     wrap.className = 'kk-fx-layer';
     wrap.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:25;overflow:hidden;pointer-events:auto;';
     wrap.innerHTML = svgMarkup + `
-      <div class="kk-fx-slide-bar" style="position:absolute;top:8px;right:8px;z-index:30;display:flex;gap:5px;background:rgba(15,23,42,.82);padding:4px 7px;border-radius:8px;">
+      <div class="kk-fx-slide-bar" data-html2canvas-ignore="true" style="position:absolute;top:8px;right:8px;z-index:30;display:flex;gap:5px;background:rgba(15,23,42,.82);padding:4px 7px;border-radius:8px;">
         <button type="button" data-act="edit" style="border:none;border-radius:5px;padding:4px 8px;font-size:11px;font-weight:600;color:#fff;background:#0284c7;cursor:pointer;">Edit Infographic</button>
         <button type="button" data-act="remove" style="border:none;border-radius:5px;padding:4px 8px;font-size:11px;font-weight:600;color:#fff;background:#ef4444;cursor:pointer;">×</button>
       </div>`;

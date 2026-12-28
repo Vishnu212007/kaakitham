@@ -625,29 +625,14 @@
       '.slide-canvas',
       '.slide-page',
       '.slide-card',
-      '[data-slide-index]',
-      '[data-page-index]'
+      '[data-slide-index]'
     ];
     selectors.forEach(sel => {
-      document.querySelectorAll(sel).forEach(addCandidate);
-    });
-
-    if (found.length === 0) {
-      const pageFooters = Array.from(document.querySelectorAll('div, span, p'))
-        .filter(el => el.childElementCount === 0 && /^Page\s+\d+\s+of\s+\d+$/i.test((el.textContent || '').trim()));
-
-      pageFooters.forEach(el => {
-        let p = el.parentElement;
-        while (p && p !== document.body) {
-          const r = p.getBoundingClientRect();
-          if (r.width >= 360 && r.height >= 220 && r.width <= 1600 && r.height <= 1050) {
-            addCandidate(p);
-            break;
-          }
-          p = p.parentElement;
-        }
+      document.querySelectorAll(sel).forEach((el) => {
+        if (el.closest('.welcome-studio, #welcomeStudio, #studioHub, .tool-panel')) return;
+        addCandidate(el);
       });
-    }
+    });
 
     return found;
   }
@@ -753,7 +738,7 @@
     box.setAttribute('data-kk-item-id', item.id);
     box.innerHTML = `
       ${item.svg}
-      <div class="kk-mask-actions">
+      <div class="kk-mask-actions" data-html2canvas-ignore="true">
         <button type="button" class="kk-act-btn" data-align="left" title="Align Left">Left</button>
         <button type="button" class="kk-act-btn" data-align="center" title="Align Center">Center</button>
         <button type="button" class="kk-act-btn" data-align="right" title="Align Right">Right</button>
@@ -762,10 +747,10 @@
         <button type="button" class="kk-act-btn" data-align="full" title="Toggle Full Slide">${item.fullSlide ? 'Shape' : 'Full'}</button>
         <button type="button" class="kk-act-btn danger" data-align="delete" title="Remove">×</button>
       </div>
-      <div class="kk-resize-handle nw" data-dir="nw"></div>
-      <div class="kk-resize-handle ne" data-dir="ne"></div>
-      <div class="kk-resize-handle sw" data-dir="sw"></div>
-      <div class="kk-resize-handle se" data-dir="se"></div>
+      <div data-html2canvas-ignore="true" class="kk-resize-handle nw" data-dir="nw"></div>
+      <div data-html2canvas-ignore="true" class="kk-resize-handle ne" data-dir="ne"></div>
+      <div data-html2canvas-ignore="true" class="kk-resize-handle sw" data-dir="sw"></div>
+      <div data-html2canvas-ignore="true" class="kk-resize-handle se" data-dir="se"></div>
     `;
     applyBoxGeometry(box, item);
 
@@ -877,7 +862,30 @@
     target.appendChild(box);
   }
 
+  function isPptModeActive() {
+    const welcome = document.getElementById('welcomeStudio') || document.querySelector('.welcome-studio');
+    if (welcome && getComputedStyle(welcome).display !== 'none' && welcome.offsetParent !== null) return false;
+    const hub = document.getElementById('studioHub');
+    if (hub && getComputedStyle(hub).display !== 'none' && hub.offsetParent !== null) return false;
+    const badge = document.getElementById('modeBadge');
+    const modeTxt = badge ? (badge.textContent || '').trim().toUpperCase() : '';
+    if (modeTxt && modeTxt !== 'PPT') return false;
+    return !!(getPptWorkspaceRoot() || document.querySelector('.ppt-slide, .ppt-slide-canvas'));
+  }
+
+  function cleanupStrayMasks() {
+    document.querySelectorAll('.kk-inserted-mask').forEach((el) => {
+      if (!el.closest('.ppt-slide, .ppt-slide-canvas, #kkt-ppt-root') || !isPptModeActive()) {
+        el.remove();
+      }
+    });
+  }
+
   function syncAllSlideMasks() {
+    if (!isPptModeActive()) {
+      cleanupStrayMasks();
+      return;
+    }
     if ((!getPptWorkspaceRoot() && isPptxViewerActive()) || slideItemsStore.size === 0) return;
     const slides = findAllSlideContainers();
     if (slides.length === 0) return;
