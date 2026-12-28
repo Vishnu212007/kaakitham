@@ -1,7 +1,8 @@
-const STATIC_CACHE = 'kaakitham-v1-8-0-suite';
-const RUNTIME_CACHE = 'kaakitham-v1-8-0-suite';
+const STATIC_CACHE = 'kaakitham-v1-8-0-docdet';
+const RUNTIME_CACHE = 'kaakitham-v1-8-0-docdet';
 
 const CORE_ASSETS = [
+  './kaakitham-doc-detector.js',
   './kaakitham-sheet-lite.js',
   './kaakitham-pipelines.js',
   './kaakitham-id-card-scan.js',

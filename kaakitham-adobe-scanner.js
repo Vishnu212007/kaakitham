@@ -225,6 +225,28 @@
         background: rgba(255, 255, 255, 0.24) !important;
         box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.55);
       }
+      .kk-as-thumb-strip {
+        display: flex; align-items: center; gap: 8px; padding: 6px 14px 4px;
+        overflow-x: auto; justify-content: center; background: #0b0d12;
+      }
+      .kk-as-thumb {
+        position: relative; width: 46px; height: 60px; flex: 0 0 auto;
+        border-radius: 6px; overflow: hidden; border: 2px solid rgba(255,255,255,0.18);
+        cursor: pointer; background: #181c24; padding: 0;
+      }
+      .kk-as-thumb.active { border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59,130,246,0.35); }
+      .kk-as-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .kk-as-thumb-num {
+        position: absolute; bottom: 2px; right: 2px; min-width: 16px; height: 16px;
+        padding: 0 4px; border-radius: 4px; background: rgba(0,0,0,0.75); color: #fff;
+        font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center;
+      }
+      .kk-as-zoom-badge {
+        position: absolute; top: 12px; right: 14px; padding: 4px 10px; border-radius: 999px;
+        background: rgba(15,23,42,0.82); color: #e2e8f0; font-size: 11px; font-weight: 700;
+        pointer-events: none; opacity: 0; transition: opacity 0.18s; z-index: 12;
+      }
+      .kk-as-zoom-badge.show { opacity: 1; }
       .kk-as-pager {
         display: flex;
         align-items: center;
@@ -611,7 +633,12 @@
   const detCanvas = document.createElement('canvas');
   const detCtx = detCanvas.getContext('2d', { willReadFrequently: true });
 
-  function detectDocumentQuad(srcCanvas) {
+  function detectDocumentQuad(srcCanvas, modeOverride) {
+    if (global.KaakithamDocDetector && typeof global.KaakithamDocDetector.detectSmartQuad === 'function') {
+      try {
+        return global.KaakithamDocDetector.detectSmartQuad(srcCanvas, { mode: modeOverride || activeMode || 'Document' });
+      } catch (_) {}
+    }
     const W = 128;
     const scale = W / srcCanvas.width;
     const H = Math.max(64, Math.round(srcCanvas.height * scale));
@@ -912,20 +939,26 @@
     return [B[0], B[1], B[2], B[3], B[4], B[5], B[6], B[7], 1];
   }
 
-  function warpPerspective(srcCanvas, normPts) {
+  function warpPerspective(srcCanvas, normPts, sizeInfo) {
     const sw = srcCanvas.width, sh = srcCanvas.height;
     const srcPts = normPts.map((p) => ({ x: p.x * sw, y: p.y * sh }));
     const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-    let outW = Math.round(Math.max(dist(srcPts[0], srcPts[1]), dist(srcPts[3], srcPts[2])));
-    let outH = Math.round(Math.max(dist(srcPts[0], srcPts[3]), dist(srcPts[1], srcPts[2])));
-    const maxDim = 2048;
-    if (Math.max(outW, outH) > maxDim) {
-      const r = maxDim / Math.max(outW, outH);
-      outW = Math.round(outW * r);
-      outH = Math.round(outH * r);
+    let outW, outH;
+    if (global.KaakithamDocDetector && typeof global.KaakithamDocDetector.computeWarpDimensions === 'function') {
+      const dims = global.KaakithamDocDetector.computeWarpDimensions(normPts, sw, sh, sizeInfo, 2048);
+      outW = dims.width; outH = dims.height;
+    } else {
+      outW = Math.round(Math.max(dist(srcPts[0], srcPts[1]), dist(srcPts[3], srcPts[2])));
+      outH = Math.round(Math.max(dist(srcPts[0], srcPts[3]), dist(srcPts[1], srcPts[2])));
+      const maxDim = 2048;
+      if (Math.max(outW, outH) > maxDim) {
+        const r = maxDim / Math.max(outW, outH);
+        outW = Math.round(outW * r);
+        outH = Math.round(outH * r);
+      }
+      outW = Math.max(240, outW);
+      outH = Math.max(240, outH);
     }
-    outW = Math.max(240, outW);
-    outH = Math.max(240, outH);
 
     const H = solveHomography(srcPts, [{ x: 0, y: 0 }, { x: outW, y: 0 }, { x: outW, y: outH }, { x: 0, y: outH }]);
     const sData = srcCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, sw, sh).data;
@@ -971,46 +1004,70 @@
     const w = out.width, h = out.height;
     const img = ctx.getImageData(0, 0, w, h);
     const d = img.data;
-    const nPx = w * h;
 
-    // Helper: Fast local illumination map (48px downscale + 2-pass blur) for shadow removal
-    function buildIllumMap() {
-      const iw = 48, ih = Math.max(24, Math.round(48 * (h / w)));
+    // v3.7 Adobe-Grade Morphological Per-Channel RGB Paper Background Map (64px scale)
+    // Uses local 5x5 dilation (max) per channel so dark text strokes NEVER drag paper luminance down!
+    function buildMorphBgMap() {
+      const iw = 64, ih = Math.max(32, Math.round(64 * (h / w)));
       const ic = document.createElement('canvas');
       ic.width = iw; ic.height = ih;
       const ictx = ic.getContext('2d', { willReadFrequently: true });
       ictx.drawImage(srcCanvas, 0, 0, iw, ih);
       const id = ictx.getImageData(0, 0, iw, ih).data;
-      let lum = new Float32Array(iw * ih);
-      for (let i = 0; i < iw * ih; i++) {
+      const n = iw * ih;
+      let bgR = new Float32Array(n), bgG = new Float32Array(n), bgB = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
         const p = i * 4;
-        lum[i] = 0.299 * id[p] + 0.587 * id[p + 1] + 0.114 * id[p + 2];
+        bgR[i] = id[p]; bgG[i] = id[p + 1]; bgB[i] = id[p + 2];
       }
-      // 2-pass 5x5 blur on 48px map
+      // Step 1: 5x5 Morphological Dilation (local max) to erase ink & keep pure paper illumination
+      const dilR = new Float32Array(n), dilG = new Float32Array(n), dilB = new Float32Array(n);
+      for (let y = 0; y < ih; y++) {
+        const y0 = Math.max(0, y - 2), y1 = Math.min(ih - 1, y + 2);
+        for (let x = 0; x < iw; x++) {
+          const x0 = Math.max(0, x - 2), x1 = Math.min(iw - 1, x + 2);
+          let mR = 0, mG = 0, mB = 0;
+          for (let yy = y0; yy <= y1; yy++) {
+            const row = yy * iw;
+            for (let xx = x0; xx <= x1; xx++) {
+              const idx = row + xx;
+              if (bgR[idx] > mR) mR = bgR[idx];
+              if (bgG[idx] > mG) mG = bgG[idx];
+              if (bgB[idx] > mB) mB = bgB[idx];
+            }
+          }
+          const o = y * iw + x;
+          dilR[o] = Math.max(52, mR);
+          dilG[o] = Math.max(52, mG);
+          dilB[o] = Math.max(52, mB);
+        }
+      }
+      bgR = dilR; bgG = dilG; bgB = dilB;
+
+      // Step 2: 2-pass 3x3 smooth on dilated paper map for seamless illumination transitions
       for (let pass = 0; pass < 2; pass++) {
-        const next = new Float32Array(iw * ih);
+        const nR = new Float32Array(n), nG = new Float32Array(n), nB = new Float32Array(n);
         for (let y = 0; y < ih; y++) {
+          const y0 = Math.max(0, y - 1), y1 = Math.min(ih - 1, y + 1);
           for (let x = 0; x < iw; x++) {
-            let sum = 0, cnt = 0;
-            for (let dy = -2; dy <= 2; dy++) {
-              const yy = Math.min(ih - 1, Math.max(0, y + dy));
-              for (let dx = -2; dx <= 2; dx++) {
-                const xx = Math.min(iw - 1, Math.max(0, x + dx));
-                sum += lum[yy * iw + xx]; cnt++;
+            const x0 = Math.max(0, x - 1), x1 = Math.min(iw - 1, x + 1);
+            let sR = 0, sG = 0, sB = 0, cnt = 0;
+            for (let yy = y0; yy <= y1; yy++) {
+              const row = yy * iw;
+              for (let xx = x0; xx <= x1; xx++) {
+                const idx = row + xx;
+                sR += bgR[idx]; sG += bgG[idx]; sB += bgB[idx]; cnt++;
               }
             }
-            next[y * iw + x] = sum / cnt;
+            const o = y * iw + x;
+            nR[o] = sR / cnt; nG[o] = sG / cnt; nB[o] = sB / cnt;
           }
         }
-        lum = next;
+        bgR = nR; bgG = nG; bgB = nB;
       }
-      // Target bright reference = 88th percentile of illumination map
-      const sorted = Array.from(lum).sort((a, b) => a - b);
-      const ref = Math.max(120, sorted[Math.floor(sorted.length * 0.88)] || 180);
-      return { lum, iw, ih, ref };
+      return { bgR, bgG, bgB, iw, ih };
     }
 
-    // Helper: Fast 3x3 Unsharp Mask on RGB buffer
     function unsharpMask(buf, amount) {
       const copy = new Uint8ClampedArray(buf);
       for (let y = 1; y < h - 1; y++) {
@@ -1026,27 +1083,29 @@
       }
     }
 
-    const illum = buildIllumMap();
-    const { lum: iMap, iw, ih, ref: iRef } = illum;
-    const sampleIllum = (x, y) => {
+    const bg = buildMorphBgMap();
+    const { bgR, bgG, bgB, iw, ih } = bg;
+    const sampleBg = (x, y) => {
       const fx = (x / w) * (iw - 1), fy = (y / h) * (ih - 1);
       const x0 = Math.floor(fx), y0 = Math.floor(fy);
       const x1 = Math.min(iw - 1, x0 + 1), y1 = Math.min(ih - 1, y0 + 1);
       const tx = fx - x0, ty = fy - y0;
-      const top = iMap[y0 * iw + x0] * (1 - tx) + iMap[y0 * iw + x1] * tx;
-      const bot = iMap[y1 * iw + x0] * (1 - tx) + iMap[y1 * iw + x1] * tx;
-      return top * (1 - ty) + bot * ty;
+      const i00 = y0 * iw + x0, i10 = y0 * iw + x1, i01 = y1 * iw + x0, i11 = y1 * iw + x1;
+      const r = (bgR[i00] * (1 - tx) + bgR[i10] * tx) * (1 - ty) + (bgR[i01] * (1 - tx) + bgR[i11] * tx) * ty;
+      const g = (bgG[i00] * (1 - tx) + bgG[i10] * tx) * (1 - ty) + (bgG[i01] * (1 - tx) + bgG[i11] * tx) * ty;
+      const b = (bgB[i00] * (1 - tx) + bgB[i10] * tx) * (1 - ty) + (bgB[i01] * (1 - tx) + bgB[i11] * tx) * ty;
+      return [r, g, b];
     };
 
     if (filterId === 'bw') {
-      // Adaptive local-illumination B&W Crisp (handles shadows cleanly)
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
           const i = (y * w + x) * 4;
+          const [br, bgc, bb] = sampleBg(x, y);
+          const bgLum = Math.max(55, 0.299 * br + 0.587 * bgc + 0.114 * bb);
           const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-          const loc = Math.max(55, sampleIllum(x, y));
-          const ratio = g / loc;
-          const v = ratio > 0.86 ? 255 : ratio < 0.62 ? 12 : Math.round(((ratio - 0.62) / 0.24) * 243 + 12);
+          const ratio = g / bgLum;
+          const v = ratio > 0.84 ? 255 : ratio < 0.58 ? 10 : Math.round(((ratio - 0.58) / 0.26) * 245 + 10);
           d[i] = d[i + 1] = d[i + 2] = v;
         }
       }
@@ -1054,48 +1113,56 @@
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
           const i = (y * w + x) * 4;
+          const [br, bgc, bb] = sampleBg(x, y);
+          const bgLum = Math.max(55, 0.299 * br + 0.587 * bgc + 0.114 * bb);
           const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-          const loc = Math.max(50, sampleIllum(x, y));
-          const leveled = Math.min(255, g * Math.min(1.85, 228 / loc));
-          const v = Math.min(255, Math.max(0, Math.round((leveled - 128) * 1.22 + 136)));
-          d[i] = d[i + 1] = d[i + 2] = v;
+          let ratio = Math.min(1.2, g / bgLum);
+          let v;
+          if (ratio >= 0.87) v = 255;
+          else if (ratio < 0.62) v = Math.round(Math.pow(Math.max(0, ratio) / 0.62, 1.32) * 0.62 * 255);
+          else {
+            const t = (ratio - 0.62) / 0.25;
+            v = Math.round((0.62 + (t * t * (3 - 2 * t)) * 0.38) * 255);
+          }
+          d[i] = d[i + 1] = d[i + 2] = v < 0 ? 0 : v > 255 ? 255 : v;
         }
       }
       unsharpMask(d, 0.45);
     } else if (filterId === 'clean') {
-      // Whiteboard / Clean Doc: whiten neutral paper aggressively while keeping colored ink/cards natural
+      // Adobe-grade Clean Doc: pure #FFFFFF paper, strong ink punch, preserves colored pen/stamps
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
           const i = (y * w + x) * 4;
-          const r0 = d[i], g0 = d[i + 1], b0 = d[i + 2];
-          const max0 = Math.max(r0, g0, b0), min0 = Math.min(r0, g0, b0);
-          const sat0 = max0 > 0 ? (max0 - min0) / max0 : 0;
-          const loc = Math.max(60, sampleIllum(x, y));
-          // Neutral paper gets full shadow leveling; saturated color ink/cards stay rich & unclipped
-          const rawGain = 236 / loc;
-          const gain = sat0 < 0.16
-            ? Math.min(1.85, rawGain)
-            : Math.min(1.18, 0.85 + rawGain * 0.22);
-          let r = Math.min(255, r0 * gain);
-          let g = Math.min(255, g0 * gain);
-          let b = Math.min(255, b0 * gain);
-          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-          if (lum > 192 && sat0 < 0.16) {
-            const boost = Math.min(1, (lum - 192) / 44);
-            r += (255 - r) * boost; g += (255 - g) * boost; b += (255 - b) * boost;
+          const [br, bgc, bb] = sampleBg(x, y);
+          const nr = Math.min(1.3, d[i] / br);
+          const ng = Math.min(1.3, d[i + 1] / bgc);
+          const nb = Math.min(1.3, d[i + 2] / bb);
+          const nl = 0.299 * nr + 0.587 * ng + 0.114 * nb;
+          const nc = Math.max(nr, ng, nb) - Math.min(nr, ng, nb);
+          let r, g, b;
+          if (nl >= 0.79 && nc < 0.16) {
+            r = g = b = 255;
+          } else if (nl < 0.58) {
+            const k = Math.pow(Math.max(0.001, nl) / 0.58, 1.55) * (0.58 / Math.max(0.001, nl));
+            r = nr * k * 255; g = ng * k * 255; b = nb * k * 255;
           } else {
-            r = (r - 128) * 1.12 + 131;
-            g = (g - 128) * 1.12 + 131;
-            b = (b - 128) * 1.12 + 131;
+            const t = Math.min(1, (nl - 0.58) / 0.21);
+            const s = t * t * (3 - 2 * t);
+            const targetL = 0.58 + s * 0.42;
+            const k = targetL / Math.max(0.001, nl);
+            const blendWhite = nc < 0.14 ? s * 0.55 : 0;
+            r = (nr * k * (1 - blendWhite) + blendWhite) * 255;
+            g = (ng * k * (1 - blendWhite) + blendWhite) * 255;
+            b = (nb * k * (1 - blendWhite) + blendWhite) * 255;
           }
           d[i] = r < 0 ? 0 : r > 255 ? 255 : Math.round(r);
           d[i + 1] = g < 0 ? 0 : g > 255 ? 255 : Math.round(g);
           d[i + 2] = b < 0 ? 0 : b > 255 ? 255 : Math.round(b);
         }
       }
-      unsharpMask(d, 0.52);
+      unsharpMask(d, 0.55);
     } else {
-      // Auto Color (Adaptive): Paper-optimized leveling for white docs; natural vivid balance for colored cards/photos
+      // Auto Color (v3.7 Adobe-Grade): Pure #FFFFFF paper whitening for documents; vivid true-color leveling for ID cards/photos
       let satSum = 0, satSamples = 0;
       for (let i = 0; i < d.length; i += 32) {
         const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
@@ -1106,55 +1173,57 @@
       const isColorObject = avgSat > 0.24;
 
       if (isColorObject) {
-        // Gentle illumination leveling + natural contrast + crisp sharpen (zero neon cyan clipping!)
+        // ID cards / colored covers: gentle illumination leveling + natural vibrancy
         for (let y = 0; y < h; y++) {
           for (let x = 0; x < w; x++) {
             const i = (y * w + x) * 4;
-            const loc = Math.max(60, sampleIllum(x, y));
-            const gain = Math.max(0.95, Math.min(1.26, (iRef * 1.08) / loc));
+            const [br, bgc, bb] = sampleBg(x, y);
+            const bgLum = Math.max(60, 0.299 * br + 0.587 * bgc + 0.114 * bb);
+            const gain = Math.max(0.95, Math.min(1.28, 224 / bgLum));
             for (let c = 0; c < 3; c++) {
               let v = d[i + c] * gain;
-              v = (v - 128) * 1.10 + 132;
+              v = (v - 128) * 1.12 + 132;
               d[i + c] = v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
             }
           }
         }
-        unsharpMask(d, 0.42);
+        unsharpMask(d, 0.45);
       } else {
-        // White paper document: full shadow removal + 2%-98% levels stretch + sharp text
-        const hist = new Int32Array(256);
-        const targetBright = Math.min(238, Math.max(198, iRef * 1.22));
+        // White paper document: per-channel white-point division + smooth S-curve pure-white snap
         for (let y = 0; y < h; y++) {
           for (let x = 0; x < w; x++) {
             const i = (y * w + x) * 4;
-            const loc = Math.max(55, sampleIllum(x, y));
-            const gain = Math.max(0.92, Math.min(1.65, targetBright / loc));
-            const r = Math.min(255, d[i] * gain);
-            const g = Math.min(255, d[i + 1] * gain);
-            const b = Math.min(255, d[i + 2] * gain);
-            d[i] = r; d[i + 1] = g; d[i + 2] = b;
-            const lv = Math.min(255, Math.max(0, Math.round(0.299 * r + 0.587 * g + 0.114 * b)));
-            hist[lv]++;
+            const [br, bgc, bb] = sampleBg(x, y);
+            const nr = Math.min(1.3, d[i] / br);
+            const ng = Math.min(1.3, d[i + 1] / bgc);
+            const nb = Math.min(1.3, d[i + 2] / bb);
+            const nl = 0.299 * nr + 0.587 * ng + 0.114 * nb;
+            const nc = Math.max(nr, ng, nb) - Math.min(nr, ng, nb);
+            let r, g, b;
+            if (nl >= 0.84 && nc < 0.14) {
+              // Pure #FFFFFF paper background (zero warm/grey cast)
+              r = g = b = 255;
+            } else if (nl < 0.62) {
+              // Crisp deep black ink while keeping colored pen/highlight hue intact
+              const k = Math.pow(Math.max(0.001, nl) / 0.62, 1.38) * (0.62 / Math.max(0.001, nl));
+              r = nr * k * 255; g = ng * k * 255; b = nb * k * 255;
+            } else {
+              // Silky anti-aliased transition between ink edge and pure white paper
+              const t = Math.min(1, (nl - 0.62) / 0.22);
+              const s = t * t * (3 - 2 * t);
+              const targetL = 0.62 + s * 0.38;
+              const k = targetL / Math.max(0.001, nl);
+              const blendWhite = nc < 0.12 ? s * 0.45 : 0;
+              r = (nr * k * (1 - blendWhite) + blendWhite) * 255;
+              g = (ng * k * (1 - blendWhite) + blendWhite) * 255;
+              b = (nb * k * (1 - blendWhite) + blendWhite) * 255;
+            }
+            d[i] = r < 0 ? 0 : r > 255 ? 255 : Math.round(r);
+            d[i + 1] = g < 0 ? 0 : g > 255 ? 255 : Math.round(g);
+            d[i + 2] = b < 0 ? 0 : b > 255 ? 255 : Math.round(b);
           }
         }
-        let acc = 0, lo = 0, hi = 255;
-        const loCut = nPx * 0.02, hiCut = nPx * 0.98;
-        for (let v = 0; v < 256; v++) {
-          acc += hist[v];
-          if (acc <= loCut) lo = v;
-          if (acc <= hiCut) hi = v;
-        }
-        const span = Math.max(60, hi - lo);
-        const scaleL = 236 / span;
-        for (let i = 0; i < d.length; i += 4) {
-          const r = (d[i] - lo) * scaleL + 10;
-          const g = (d[i + 1] - lo) * scaleL + 10;
-          const b = (d[i + 2] - lo) * scaleL + 10;
-          d[i] = r < 0 ? 0 : r > 255 ? 255 : Math.round(r);
-          d[i + 1] = g < 0 ? 0 : g > 255 ? 255 : Math.round(g);
-          d[i + 2] = b < 0 ? 0 : b > 255 ? 255 : Math.round(b);
-        }
-        unsharpMask(d, 0.48);
+        unsharpMask(d, 0.50);
       }
     }
 
@@ -1180,9 +1249,16 @@
         const bytes = await (await fetch(pg.rendered.toDataURL('image/jpeg', 0.92))).arrayBuffer();
         const img = await pdfDoc.embedJpg(bytes);
         const isLand = pg.rendered.width > pg.rendered.height;
-        const pw = isLand ? 841.89 : 595.28, ph = isLand ? 595.28 : 841.89;
+        let pw = isLand ? 841.89 : 595.28, ph = isLand ? 595.28 : 841.89;
+        if (pg.sizeInfo && pg.sizeMode !== 'force_a4' && pg.sizeInfo.pdfW && pg.sizeInfo.pdfH) {
+          const pLong = Math.max(pg.sizeInfo.pdfW, pg.sizeInfo.pdfH);
+          const pShort = Math.min(pg.sizeInfo.pdfW, pg.sizeInfo.pdfH);
+          pw = isLand ? pLong : pShort;
+          ph = isLand ? pShort : pLong;
+        }
+        const pad = Math.min(20, Math.min(pw, ph) * 0.035);
         const page = pdfDoc.addPage([pw, ph]);
-        const r = Math.min((pw - 24) / img.width, (ph - 24) / img.height);
+        const r = Math.min((pw - pad * 2) / img.width, (ph - pad * 2) / img.height);
         // v3.6: Embed invisible searchable text layer if OCR was run on this page
         if (pg.ocrText && global.PDFLib.StandardFonts) {
           try {
@@ -1317,7 +1393,7 @@
       <div class="kk-as-top">
         <button type="button" class="kk-as-icon-btn" id="kkAsClose" title="Close">\u2715</button>
         <div class="kk-as-title">Kaakitham Scan ${todayStr}</div>
-        <span class="kk-as-hd-badge" id="kkAsHdBadge">v3.6 HD</span>
+        <span class="kk-as-hd-badge" id="kkAsHdBadge">v3.7 HD</span>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlash" title="Flash / Torch">\u26A1</button>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlip" title="Flip Camera">\u21C4</button>
       </div>
@@ -1588,8 +1664,8 @@
               const mp = pc && pc.imageWidth && pc.imageHeight
                 ? Math.round((pc.imageWidth.max * pc.imageHeight.max) / 1000000)
                 : 0;
-              hdBadge.textContent = mp >= 2 ? `${mp}MP v3.6` : 'v3.6 HD';
-            }).catch(() => { if (hdBadge) hdBadge.textContent = 'v3.6 HD'; });
+              hdBadge.textContent = mp >= 2 ? `${mp}MP v3.6` : 'v3.7 HD';
+            }).catch(() => { if (hdBadge) hdBadge.textContent = 'v3.7 HD'; });
           }
         } catch (_) { imageCapture = null; }
       } else if (hdBadge && video.videoWidth) {
@@ -1617,7 +1693,7 @@
           probe.height = Math.round(240 * (video.videoHeight / video.videoWidth));
           probe.getContext('2d').drawImage(video, 0, 0, probe.width, probe.height);
 
-          const res = detectDocumentQuad(probe);
+          const res = detectDocumentQuad(probe, activeMode);
           const oCtx = overlay.getContext('2d');
           oCtx.clearRect(0, 0, overlay.width, overlay.height);
           if (activeMode === 'Book' && scanTab === 'scan') {
@@ -1632,23 +1708,25 @@
             oCtx.restore();
           }
 
-          if (res.found) {
-            if (!smoothPts) {
-              smoothPts = res.pts;
-            } else {
-              let maxMove = 0;
-              for (let i = 0; i < 4; i++) {
-                maxMove = Math.max(maxMove, Math.hypot(res.pts[i].x - smoothPts[i].x, res.pts[i].y - smoothPts[i].y));
-              }
-              const alpha = maxMove > 0.12 ? 0.58 : 0.32;
-              for (let i = 0; i < 4; i++) {
-                smoothPts[i].x = smoothPts[i].x * (1 - alpha) + res.pts[i].x * alpha;
-                smoothPts[i].y = smoothPts[i].y * (1 - alpha) + res.pts[i].y * alpha;
-              }
-              if (maxMove < 0.038) stableFrames++;
-              else stableFrames = Math.max(0, stableFrames - 2);
-            }
+          if (!ov._cornerSmoother && global.KaakithamDocDetector && typeof global.KaakithamDocDetector.createCornerSmoother === 'function') {
+            ov._cornerSmoother = global.KaakithamDocDetector.createCornerSmoother();
+          }
+          const conf = typeof res.confidence === 'number' ? res.confidence : 0.78;
+          let isLocked = false;
+          if (ov._cornerSmoother) {
+            const sm = ov._cornerSmoother.update(res.found ? res.pts : null, conf);
+            smoothPts = sm.pts;
+            stableFrames = sm.stableCount;
+            isLocked = sm.isLocked;
+          } else if (res.found) {
+            smoothPts = res.pts;
+            stableFrames++;
+            isLocked = stableFrames >= 3 && conf >= 0.68;
+          } else {
+            smoothPts = null; stableFrames = 0;
+          }
 
+          if (smoothPts) {
             const vAspect = video.videoWidth / video.videoHeight;
             const oAspect = overlay.width / overlay.height;
             let drawW = overlay.width, drawH = overlay.height, offX = 0, offY = 0;
@@ -1656,31 +1734,46 @@
             else { drawH = overlay.width / vAspect; offY = (overlay.height - drawH) / 2; }
 
             const mapped = smoothPts.map((p) => ({ x: offX + p.x * drawW, y: offY + p.y * drawH }));
-            oCtx.beginPath();
-            oCtx.moveTo(mapped[0].x, mapped[0].y);
-            for (let i = 1; i < 4; i++) oCtx.lineTo(mapped[i].x, mapped[i].y);
-            oCtx.closePath();
-            oCtx.fillStyle = 'rgba(59, 130, 246, 0.05)';
-            oCtx.fill();
-            oCtx.lineWidth = 2.5;
-            oCtx.strokeStyle = '#3b82f6';
-            oCtx.stroke();
+            const isAligning = conf >= 0.64;
+            const dotColor = isLocked ? '#10b981' : (isAligning ? '#2563eb' : '#f59e0b');
 
-            mapped.forEach((p) => {
+            // Adobe-style clean viewfinder: 4 floating corner dots while aligning; subtle tint + border once locked
+            if (isLocked) {
+              oCtx.save();
               oCtx.beginPath();
-              oCtx.arc(p.x, p.y, 10, 0, Math.PI * 2);
-              oCtx.fillStyle = stableFrames >= 2 ? '#2563eb' : 'rgba(59, 130, 246, 0.5)';
+              oCtx.moveTo(mapped[0].x, mapped[0].y);
+              for (let i = 1; i < 4; i++) oCtx.lineTo(mapped[i].x, mapped[i].y);
+              oCtx.closePath();
+              oCtx.fillStyle = 'rgba(16, 185, 129, 0.08)';
               oCtx.fill();
               oCtx.lineWidth = 2.5;
+              oCtx.strokeStyle = 'rgba(16, 185, 129, 0.85)';
+              oCtx.stroke();
+              oCtx.restore();
+            }
+
+            mapped.forEach((p) => {
+              oCtx.save();
+              oCtx.shadowColor = 'rgba(0,0,0,0.45)';
+              oCtx.shadowBlur = 8;
+              oCtx.beginPath();
+              oCtx.arc(p.x, p.y, isLocked ? 11 : 10, 0, Math.PI * 2);
+              oCtx.fillStyle = dotColor;
+              oCtx.fill();
+              oCtx.lineWidth = 3;
               oCtx.strokeStyle = '#ffffff';
               oCtx.stroke();
+              oCtx.restore();
             });
 
-            if (autoCapture && stableFrames >= 3) {
+            const szLabel = res.sizeInfo ? `${res.sizeInfo.label} · ${Math.round(conf * 100)}%` : 'Document detected';
+            if (autoCapture && isLocked) {
               const prog = Math.min(1, (stableFrames - 2) / 4);
               setShutterProgress(prog);
-              statusEl.textContent = 'Capturing... hold steady';
+              statusEl.textContent = `Capturing... hold steady · ${szLabel}`;
               if (prog >= 1) {
+                if (navigator.vibrate) { try { navigator.vibrate(25); } catch (_) {} }
+                if (ov._cornerSmoother) ov._cornerSmoother.reset();
                 stableFrames = 0;
                 setShutterProgress(0);
                 captureNow();
@@ -1688,10 +1781,10 @@
               }
             } else {
               setShutterProgress(0);
-              statusEl.textContent = 'Looking for document';
+              statusEl.textContent = res.hint ? `${res.hint} · ${Math.round(conf * 100)}%` : szLabel;
             }
           } else {
-            smoothPts = null; stableFrames = 0; setShutterProgress(0);
+            setShutterProgress(0);
             statusEl.textContent = 'Looking for document';
           }
         }
@@ -1743,9 +1836,16 @@
   }
 
   function handleCapturedCanvas(rawCanvas, initialPts) {
-    const pts = initialPts || detectDocumentQuad(rawCanvas).pts;
+    const det = initialPts ? { pts: initialPts } : detectDocumentQuad(rawCanvas, activeMode);
+    const pts = det.pts;
+    const sizeInfo = det.sizeInfo || (global.KaakithamDocDetector
+      ? global.KaakithamDocDetector.classifyPageSize(pts, rawCanvas.width, rawCanvas.height, activeMode)
+      : null);
     const defaultFilter = activeMode === 'Whiteboard' ? 'clean' : 'auto';
-    const warped = warpPerspective(rawCanvas, pts);
+    let warped = warpPerspective(rawCanvas, pts, sizeInfo);
+    if (sizeInfo && sizeInfo.shouldAutoRotate && warped.height > warped.width) {
+      warped = rotateCanvas90(warped);
+    }
     const rendered = applyFilter(warped, defaultFilter);
     const isRetake = activePageIdx >= 0 && activePageIdx < pages.length && pages[activePageIdx].__retake;
 
@@ -1781,7 +1881,7 @@
       return;
     }
 
-    const pageObj = { rawCanvas, pts, filter: defaultFilter, rotation: 0, warped, rendered };
+    const pageObj = { rawCanvas, pts, filter: defaultFilter, rotation: 0, warped, rendered, sizeInfo, sizeMode: "auto" };
     if (isRetake) {
       pages[activePageIdx] = pageObj;
     } else {
@@ -1966,13 +2066,18 @@
       drawCrop();
     };
     ov.querySelector('#kkAsStraighten').onclick = () => {
-      const cx = (pts[0].x + pts[1].x + pts[2].x + pts[3].x) / 4;
-      const cy = (pts[0].y + pts[1].y + pts[2].y + pts[3].y) / 4;
-      const avgW = (Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) + Math.hypot(pts[2].x - pts[3].x, pts[2].y - pts[3].y)) / 2;
-      const avgH = (Math.hypot(pts[3].x - pts[0].x, pts[3].y - pts[0].y) + Math.hypot(pts[2].x - pts[1].x, pts[2].y - pts[1].y)) / 2;
-      const x0 = clamp(cx - avgW / 2), x1 = clamp(cx + avgW / 2);
-      const y0 = clamp(cy - avgH / 2), y1 = clamp(cy + avgH / 2);
-      pts[0] = { x: x0, y: y0 }; pts[1] = { x: x1, y: y0 }; pts[2] = { x: x1, y: y1 }; pts[3] = { x: x0, y: y1 };
+      if (global.KaakithamDocDetector && typeof global.KaakithamDocDetector.straightenQuad === 'function') {
+        const sPts = global.KaakithamDocDetector.straightenQuad(pts, raw.width, raw.height, pg.sizeInfo && pg.sizeInfo.id);
+        for (let i = 0; i < 4; i++) { pts[i].x = sPts[i].x; pts[i].y = sPts[i].y; }
+      } else {
+        const cx = (pts[0].x + pts[1].x + pts[2].x + pts[3].x) / 4;
+        const cy = (pts[0].y + pts[1].y + pts[2].y + pts[3].y) / 4;
+        const avgW = (Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) + Math.hypot(pts[2].x - pts[3].x, pts[2].y - pts[3].y)) / 2;
+        const avgH = (Math.hypot(pts[3].x - pts[0].x, pts[3].y - pts[0].y) + Math.hypot(pts[2].x - pts[1].x, pts[2].y - pts[1].y)) / 2;
+        const x0 = clamp(cx - avgW / 2), x1 = clamp(cx + avgW / 2);
+        const y0 = clamp(cy - avgH / 2), y1 = clamp(cy + avgH / 2);
+        pts[0] = { x: x0, y: y0 }; pts[1] = { x: x1, y: y0 }; pts[2] = { x: x1, y: y1 }; pts[3] = { x: x0, y: y1 };
+      }
       drawCrop();
     };
     ov.querySelector('#kkAsFullFrame').onclick = () => {
@@ -1983,7 +2088,10 @@
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onEnd);
       pg.pts = pts.map((p) => ({ ...p }));
-      let warped = warpPerspective(pg.rawCanvas, pg.pts);
+      if (global.KaakithamDocDetector && pg.sizeMode !== 'manual') {
+        pg.sizeInfo = global.KaakithamDocDetector.classifyPageSize(pg.pts, pg.rawCanvas.width, pg.rawCanvas.height, activeMode);
+      }
+      let warped = warpPerspective(pg.rawCanvas, pg.pts, pg.sizeInfo);
       for (let r = 0; r < (pg.rotation % 4); r++) warped = rotateCanvas90(warped);
       pg.warped = warped;
       pg.rendered = applyFilter(warped, pg.filter);
@@ -2004,15 +2112,18 @@
         <div class="kk-as-title">Kaakitham Scan ${todayStr}</div>
         <div style="width:38px;"></div>
       </div>
-      <div class="kk-as-stage" style="padding:14px;">
+      <div class="kk-as-stage" id="kkAsReviewStage" style="padding:14px;overflow:hidden;touch-action:none;">
         <div class="kk-as-compare-pill" id="kkAsComparePill">Showing Original</div>
-        <img id="kkAsPreviewImg" src="${pg.rendered.toDataURL('image/jpeg', 0.94)}" title="Hold to compare Original" style="max-width:100%;max-height:100%;object-fit:contain;border-radius:6px;box-shadow:0 12px 36px rgba(0,0,0,0.6);" />
+        <div class="kk-as-zoom-badge" id="kkAsZoomBadge">1.0x</div>
+        <img id="kkAsPreviewImg" src="${pg.rendered.toDataURL('image/jpeg', 0.94)}" title="Double-tap or pinch to zoom · Hold to compare Original" style="max-width:100%;max-height:100%;object-fit:contain;border-radius:6px;box-shadow:0 12px 36px rgba(0,0,0,0.6);transform-origin:center center;transition:transform 0.12s ease-out;user-select:none;-webkit-user-drag:none;" />
       </div>
       <div class="kk-as-pager">
         ${pages.length > 1 ? `<button type="button" class="kk-as-pager-btn" id="kkAsPrevPg" title="Previous">\u2039</button>` : ''}
         <span class="kk-as-pager-pill">Page ${activePageIdx + 1} of ${pages.length}</span>
+        <button type="button" class="kk-as-pager-pill" id="kkAsSizePill" title="Tap to switch page size" style="cursor:pointer;border:1px solid rgba(59,130,246,0.45);background:rgba(37,99,235,0.18);color:#93c5fd;">&#x1F4CF; ${pg.sizeMode === 'force_a4' ? 'A4 (Forced)' : (pg.sizeInfo ? `${pg.sizeInfo.shortLabel} (${pg.sizeInfo.mmW}×${pg.sizeInfo.mmH}mm)` : 'Auto Size')}</button>
         ${pages.length > 1 ? `<button type="button" class="kk-as-pager-btn" id="kkAsNextPg" title="Next">\u203A</button>` : ''}
       </div>
+      ${pages.length > 1 ? `<div class="kk-as-thumb-strip" id="kkAsThumbStrip">${pages.map((pItem, idx) => `<button type="button" class="kk-as-thumb ${idx === activePageIdx ? 'active' : ''}" data-pg="${idx}" title="Page ${idx + 1}"><img src="${pItem.rendered.toDataURL('image/jpeg', 0.45)}" alt="Page ${idx + 1}" /><span class="kk-as-thumb-num">${idx + 1}</span></button>`).join('')}</div>` : ''}
       <div class="kk-as-subbar" id="kkAsFilterBar">
         ${FILTERS.map((f) => `<button type="button" class="kk-as-chip ${f.id === pg.filter ? 'active' : ''}" data-filter="${f.id}">${f.label}</button>`).join('')}
       </div>
@@ -2032,6 +2143,29 @@
     `;
 
     ov.querySelector('#kkAsRevClose').onclick = close;
+    const sizePill = ov.querySelector('#kkAsSizePill');
+    if (sizePill && global.KaakithamDocDetector) {
+      sizePill.onclick = () => {
+        const order = ['auto', 'a4', 'a5', 'id_card', 'letter', 'receipt', 'force_a4'];
+        const cur = pg.sizeMode === 'force_a4' ? 'force_a4' : (pg.sizeMode === 'manual' && pg.sizeInfo ? pg.sizeInfo.id : 'auto');
+        const next = order[(order.indexOf(cur) + 1) % order.length];
+        if (next === 'auto') {
+          pg.sizeMode = 'auto';
+          pg.sizeInfo = global.KaakithamDocDetector.classifyPageSize(pg.pts, pg.rawCanvas.width, pg.rawCanvas.height, activeMode);
+        } else if (next === 'force_a4') {
+          pg.sizeMode = 'force_a4';
+        } else {
+          pg.sizeMode = 'manual';
+          const base = global.KaakithamDocDetector.PAGE_SIZES[next];
+          pg.sizeInfo = { ...base, targetRatio: base.ratio, orientation: pg.rendered.width >= pg.rendered.height ? 'landscape' : 'portrait' };
+        }
+        let w = warpPerspective(pg.rawCanvas, pg.pts, pg.sizeMode === 'force_a4' ? global.KaakithamDocDetector.PAGE_SIZES.a4 : pg.sizeInfo);
+        for (let r = 0; r < (pg.rotation % 4); r++) w = rotateCanvas90(w);
+        pg.warped = w;
+        pg.rendered = applyFilter(w, pg.filter);
+        renderReviewView();
+      };
+    }
     const prevImg = ov.querySelector('#kkAsPreviewImg');
     const cmpPill = ov.querySelector('#kkAsComparePill');
     if (prevImg && pg.warped && pg.filter !== 'original') {
@@ -2046,10 +2180,81 @@
         prevImg.src = enhUrl;
         if (cmpPill) cmpPill.classList.remove('show');
       };
-      prevImg.addEventListener('pointerdown', showOrig);
-      prevImg.addEventListener('pointerup', showEnh);
-      prevImg.addEventListener('pointerleave', showEnh);
-      prevImg.addEventListener('pointercancel', showEnh);
+      prevImg.addEventListener('pointerdown', (e) => { if ((prevImg._kkScale || 1) <= 1.02 && !e.isPrimary === false) { prevImg._holdTimer = setTimeout(showOrig, 220); } });
+      const cancelHold = () => { if (prevImg._holdTimer) { clearTimeout(prevImg._holdTimer); prevImg._holdTimer = null; } showEnh(); };
+      prevImg.addEventListener('pointerup', cancelHold);
+      prevImg.addEventListener('pointerleave', cancelHold);
+      prevImg.addEventListener('pointercancel', cancelHold);
+    }
+    // v3.7 Adobe-style Double-Tap & Pinch-to-Zoom on Review Preview
+    const revStage = ov.querySelector('#kkAsReviewStage');
+    const zoomBadge = ov.querySelector('#kkAsZoomBadge');
+    if (prevImg && revStage) {
+      let scale = 1, tx = 0, ty = 0, lastTap = 0;
+      const ptrs = new Map();
+      let pinchStartDist = 0, pinchStartScale = 1, panStartX = 0, panStartY = 0, panOrigX = 0, panOrigY = 0;
+      const applyZoom = () => {
+        scale = Math.max(1, Math.min(3.5, scale));
+        if (scale <= 1.02) { scale = 1; tx = 0; ty = 0; }
+        prevImg._kkScale = scale;
+        prevImg.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+        if (zoomBadge) {
+          zoomBadge.textContent = `${scale.toFixed(1)}x`;
+          zoomBadge.classList.toggle('show', scale > 1.05);
+        }
+      };
+      revStage.addEventListener('pointerdown', (e) => {
+        ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (ptrs.size === 1) {
+          const now = Date.now();
+          if (now - lastTap < 280) {
+            if (prevImg._holdTimer) { clearTimeout(prevImg._holdTimer); prevImg._holdTimer = null; }
+            scale = scale > 1.2 ? 1 : 2.3;
+            tx = 0; ty = 0;
+            applyZoom();
+            lastTap = 0;
+            return;
+          }
+          lastTap = now;
+          panStartX = e.clientX; panStartY = e.clientY; panOrigX = tx; panOrigY = ty;
+        } else if (ptrs.size === 2) {
+          if (prevImg._holdTimer) { clearTimeout(prevImg._holdTimer); prevImg._holdTimer = null; }
+          const arr = Array.from(ptrs.values());
+          pinchStartDist = Math.hypot(arr[1].x - arr[0].x, arr[1].y - arr[0].y) || 1;
+          pinchStartScale = scale;
+        }
+      });
+      revStage.addEventListener('pointermove', (e) => {
+        if (!ptrs.has(e.pointerId)) return;
+        ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (ptrs.size === 2) {
+          const arr = Array.from(ptrs.values());
+          const dist = Math.hypot(arr[1].x - arr[0].x, arr[1].y - arr[0].y);
+          scale = pinchStartScale * (dist / pinchStartDist);
+          applyZoom();
+        } else if (ptrs.size === 1 && scale > 1.05) {
+          tx = panOrigX + (e.clientX - panStartX);
+          ty = panOrigY + (e.clientY - panStartY);
+          applyZoom();
+        }
+      });
+      const endPtr = (e) => { ptrs.delete(e.pointerId); };
+      revStage.addEventListener('pointerup', endPtr);
+      revStage.addEventListener('pointercancel', endPtr);
+      revStage.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        scale = scale * (e.deltaY < 0 ? 1.15 : 0.87);
+        applyZoom();
+      }, { passive: false });
+    }
+    const thumbStrip = ov.querySelector('#kkAsThumbStrip');
+    if (thumbStrip) {
+      thumbStrip.onclick = (e) => {
+        const btn = e.target.closest('[data-pg]');
+        if (!btn) return;
+        activePageIdx = Number(btn.dataset.pg) || 0;
+        renderReviewView();
+      };
     }
     const prevBtn = ov.querySelector('#kkAsPrevPg');
     const nextBtn = ov.querySelector('#kkAsNextPg');
