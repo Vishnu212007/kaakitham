@@ -1393,7 +1393,7 @@
       <div class="kk-as-top">
         <button type="button" class="kk-as-icon-btn" id="kkAsClose" title="Close">\u2715</button>
         <div class="kk-as-title">Kaakitham Scan ${todayStr}</div>
-        <span class="kk-as-hd-badge" id="kkAsHdBadge">v3.8 HD</span>
+        <span class="kk-as-hd-badge" id="kkAsHdBadge">v3.9 AI</span>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlash" title="Flash / Torch">\u26A1</button>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlip" title="Flip Camera">\u21C4</button>
       </div>
@@ -1578,7 +1578,11 @@
 
           // Anchor to the locked viewfinder quad so wide 12MP floor tile grout lines can never twist or hijack the capture
           const mappedSnap = mapVideoPtsToPhoto(snapPts, vw, vh, c.width, c.height);
-          const hiDet = detectDocumentQuad(c, activeMode);
+          let hiDet = null;
+          if (global.KaakithamMLDoc && global.KaakithamMLDoc.isReady()) {
+            hiDet = await global.KaakithamMLDoc.detectAsync(c, { mode: activeMode });
+          }
+          if (!hiDet) hiDet = detectDocumentQuad(c, activeMode);
           let finalPts = mappedSnap;
           if (hiDet.found) {
             if (!mappedSnap) {
@@ -1588,7 +1592,7 @@
               for (let k = 0; k < 4; k++) {
                 maxDiff = Math.max(maxDiff, Math.hypot(hiDet.pts[k].x - mappedSnap[k].x, hiDet.pts[k].y - mappedSnap[k].y));
               }
-              if ((hiDet.confidence || 0) >= 0.80 && maxDiff <= 0.08) {
+              if (hiDet.engine === 'ml' ? (hiDet.confidence >= 0.45 && maxDiff <= 0.14) : ((hiDet.confidence || 0) >= 0.80 && maxDiff <= 0.08)) {
                 finalPts = hiDet.pts;
               }
             }
@@ -1678,8 +1682,8 @@
               const mp = pc && pc.imageWidth && pc.imageHeight
                 ? Math.round((pc.imageWidth.max * pc.imageHeight.max) / 1000000)
                 : 0;
-              hdBadge.textContent = mp >= 2 ? `${mp}MP v3.8` : 'v3.8 HD';
-            }).catch(() => { if (hdBadge) hdBadge.textContent = 'v3.8 HD'; });
+              hdBadge.textContent = mp >= 2 ? `${mp}MP v3.9` : 'v3.9 AI';
+            }).catch(() => { if (hdBadge) hdBadge.textContent = 'v3.9 AI'; });
           }
         } catch (_) { imageCapture = null; }
       } else if (hdBadge && video.videoWidth) {
@@ -1695,7 +1699,8 @@
       };
 
       const probe = document.createElement('canvas');
-      const runDetectStep = () => {
+      if (global.KaakithamMLDoc && typeof global.KaakithamMLDoc.init === 'function') { global.KaakithamMLDoc.init().catch(() => {}); }
+      const runDetectStep = async () => {
         detectTimer = null;
         if (!ov || view !== 'camera') return;
         if (video.videoWidth) {
@@ -1707,7 +1712,14 @@
           probe.height = Math.round(240 * (video.videoHeight / video.videoWidth));
           probe.getContext('2d').drawImage(video, 0, 0, probe.width, probe.height);
 
-          const res = detectDocumentQuad(probe, activeMode);
+          let res = null;
+          if (global.KaakithamMLDoc && global.KaakithamMLDoc.isReady()) {
+            res = await global.KaakithamMLDoc.detectAsync(probe, { mode: activeMode });
+          }
+          if (!res) res = detectDocumentQuad(probe, activeMode);
+          if (hdBadge && res && res.engine === 'ml' && !hdBadge.textContent.includes('AI')) {
+            hdBadge.textContent = hdBadge.textContent.replace(/v3\.\d+/i, 'AI');
+          }
           const oCtx = overlay.getContext('2d');
           oCtx.clearRect(0, 0, overlay.width, overlay.height);
           if (activeMode === 'Book' && scanTab === 'scan') {
@@ -1782,7 +1794,7 @@
 
             const szLabel = res.sizeInfo ? `${res.sizeInfo.label} · ${Math.round(conf * 100)}%` : 'Document detected';
             if (autoCapture && isLocked) {
-              const prog = Math.min(1, (stableFrames - 2) / 4);
+              const prog = Math.min(1, (stableFrames - 1) / 3);
               setShutterProgress(prog);
               statusEl.textContent = `Capturing... hold steady · ${szLabel}`;
               if (prog >= 1) {
@@ -1802,9 +1814,9 @@
             statusEl.textContent = 'Looking for document';
           }
         }
-        if (ov && view === 'camera') detectTimer = setTimeout(runDetectStep, 250);
+        if (ov && view === 'camera') detectTimer = setTimeout(runDetectStep, 170);
       };
-      detectTimer = setTimeout(runDetectStep, 250);
+      detectTimer = setTimeout(runDetectStep, 170);
     } catch (_) {
       statusEl.textContent = 'Camera unavailable — tap Gallery (\u{1F5BC}) to scan a photo';
     }

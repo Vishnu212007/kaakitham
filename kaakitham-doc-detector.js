@@ -756,11 +756,25 @@
     };
   }
 
-  // Temporal per-corner EMA smoother + hysteresis lock (prevents jitter & auto-capture resets)
+  // Face-detection-style IoU + EMA corner smoother (fast 1-2s lock, immune to 4-5% handheld jitter)
   function createCornerSmoother() {
     let pts = null;
     let stableCount = 0;
     let missCount = 0;
+    const bboxOf = (q) => {
+      let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+      for (let i = 0; i < 4; i++) {
+        if (q[i].x < x0) x0 = q[i].x; if (q[i].x > x1) x1 = q[i].x;
+        if (q[i].y < y0) y0 = q[i].y; if (q[i].y > y1) y1 = q[i].y;
+      }
+      return { x0, y0, x1, y1, cx: (x0 + x1) * 0.5, cy: (y0 + y1) * 0.5, area: Math.max(1e-5, (x1 - x0) * (y1 - y0)) };
+    };
+    const boxIoU = (a, b) => {
+      const ix0 = Math.max(a.x0, b.x0), iy0 = Math.max(a.y0, b.y0);
+      const ix1 = Math.min(a.x1, b.x1), iy1 = Math.min(a.y1, b.y1);
+      const inter = Math.max(0, ix1 - ix0) * Math.max(0, iy1 - iy0);
+      return inter / Math.max(1e-5, a.area + b.area - inter);
+    };
     return {
       reset() { pts = null; stableCount = 0; missCount = 0; },
       update(rawPts, conf) {
@@ -768,30 +782,36 @@
           missCount++;
           if (missCount > 2) { pts = null; stableCount = 0; }
           else stableCount = Math.max(0, stableCount - 1);
-          return { pts, stableCount, maxMove: 1, isLocked: false };
+          return { pts, stableCount, maxMove: 1, iou: 0, isLocked: false };
         }
         missCount = 0;
-        let maxMove = 0;
+        let maxMove = 0, iou = 1;
         if (!pts) {
           pts = rawPts.map((p) => ({ x: p.x, y: p.y }));
           stableCount = 1;
         } else {
+          const prevBox = bboxOf(pts);
+          const curBox = bboxOf(rawPts);
+          iou = boxIoU(prevBox, curBox);
+          const cDrift = Math.hypot(curBox.cx - prevBox.cx, curBox.cy - prevBox.cy);
           for (let i = 0; i < 4; i++) {
             const d = Math.hypot(rawPts[i].x - pts[i].x, rawPts[i].y - pts[i].y);
             if (d > maxMove) maxMove = d;
-            const alpha = d > 0.10 ? 0.55 : (d > 0.03 ? 0.28 : 0.16);
+            const alpha = d > 0.14 ? 0.55 : (d > 0.04 ? 0.26 : 0.14);
             pts[i].x = pts[i].x * (1 - alpha) + rawPts[i].x * alpha;
             pts[i].y = pts[i].y * (1 - alpha) + rawPts[i].y * alpha;
           }
-          if (maxMove < 0.034 && conf >= 0.68) stableCount++;
-          else if (maxMove < 0.060 && conf >= 0.60) stableCount = Math.max(0, stableCount - 1);
-          else stableCount = Math.max(0, stableCount - 2);
+          // IoU-based lock like face/Adobe tracking: small single-corner jitter no longer stalls capture!
+          if (iou >= 0.80 && cDrift < 0.055 && conf >= 0.52) stableCount++;
+          else if (iou >= 0.68 && conf >= 0.45) stableCount = Math.max(0, stableCount - 1);
+          else stableCount = 0;
         }
         return {
           pts: pts.map((p) => ({ x: p.x, y: p.y })),
           stableCount,
           maxMove,
-          isLocked: stableCount >= 3 && conf >= 0.68
+          iou: +iou.toFixed(2),
+          isLocked: stableCount >= 2 && conf >= 0.52
         };
       }
     };
@@ -799,7 +819,7 @@
 
   global.KaakithamDocDetector = {
     __LOADED__: true,
-    version: '1.2.0',
+    version: '1.3.0',
     PAGE_SIZES,
     detectSmartQuad,
     classifyPageSize,
