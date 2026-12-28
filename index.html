@@ -5632,7 +5632,7 @@
           if (window.caches) caches.keys().then(keys => keys.forEach(k => caches.delete(k))).catch(() => {});
         } else if (location.protocol === 'https:') {
           window.addEventListener('load', () => {
-            navigator.serviceWorker.register('./sw.js').catch(() => {});
+            navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
           });
         }
       }
@@ -5793,5 +5793,6 @@
   <script src="kaakitham-ppt-media3d.js"></script>
   <script defer src="./kaakitham-engine-core.js"></script>
   <script defer src="./kaakitham-packet-studio.js"></script>
+  <script src="./kaakitham-auto-update.js" defer></script>
 </body>
 </html>

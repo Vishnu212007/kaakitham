@@ -486,6 +486,8 @@
             if (isEdge) boundary.push({ x: cx, y: cy });
           }
           if (area < minAreaPx || area > N * 0.93) continue;
+          const bW = Math.max(1, maxX - minX + 1), bH = Math.max(1, maxY - minY + 1);
+          if (bW / bH > 4.2 || bH / bW > 4.2) continue;
           const borderFrac = borderTouches / Math.max(1, boundary.length);
           if (borderFrac > 0.34) continue;
           if (boundary.length < 12) continue;

@@ -1325,7 +1325,7 @@
       <div class="kk-as-top">
         <button type="button" class="kk-as-icon-btn" id="kkAsClose" title="Close">\u2715</button>
         <div class="kk-as-title">Kaakitham Scan ${todayStr}</div>
-        <span class="kk-as-hd-badge" id="kkAsHdBadge">v4.2 Pro</span>
+        <span class="kk-as-hd-badge" id="kkAsHdBadge">v4.3 Pro</span>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlash" title="Flash / Torch">\u26A1</button>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlip" title="Flip Camera">\u21C4</button>
       </div>
@@ -1432,6 +1432,14 @@
     const statusEl = ov.querySelector('#kkAsStatus');
     const flashBtn = ov.querySelector('#kkAsFlash');
     const hdBadge = ov.querySelector('#kkAsHdBadge');
+    if (hdBadge && !hdBadge.__kkBadgeUpdateHook) {
+      hdBadge.__kkBadgeUpdateHook = true;
+      hdBadge.title = 'Tap to force-update scanner';
+      hdBadge.style.cursor = 'pointer';
+      hdBadge.addEventListener('click', () => {
+        if (typeof window.kaakithamForceUpdate === 'function' && confirm('Check & reload latest Kaakitham Scanner version?')) window.kaakithamForceUpdate();
+      });
+    }
     const flashFx = ov.querySelector('#kkAsFlashFx');
     const focusRing = ov.querySelector('#kkAsFocusRing');
     const camStage = ov.querySelector('#kkAsCamStage');
@@ -1592,8 +1600,8 @@
               const mp = pc && pc.imageWidth && pc.imageHeight
                 ? Math.round((pc.imageWidth.max * pc.imageHeight.max) / 1000000)
                 : 0;
-              hdBadge.textContent = mp >= 2 ? `${mp}MP v4.2` : 'v4.2 Pro';
-            }).catch(() => { if (hdBadge) hdBadge.textContent = 'v4.2 Pro'; });
+              hdBadge.textContent = mp >= 2 ? `${mp}MP v4.3` : 'v4.3 Pro';
+            }).catch(() => { if (hdBadge) hdBadge.textContent = 'v4.3 Pro'; });
           }
         } catch (_) { imageCapture = null; }
       } else if (hdBadge && video.videoWidth) {
@@ -1987,7 +1995,7 @@
     canvas.addEventListener('touchend', onEnd);
 
     ov.querySelector('#kkAsAutoDetect').onclick = () => {
-      const det = detectDocumentQuad(raw).pts;
+      const det = detectDocumentQuad(raw, activeMode, true).pts;
       for (let i = 0; i < 4; i++) { pts[i].x = det[i].x; pts[i].y = det[i].y; }
       drawCrop();
     };

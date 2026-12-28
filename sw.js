@@ -1,7 +1,8 @@
-const STATIC_CACHE = 'kaakitham-v1-8-0-drive42';
-const RUNTIME_CACHE = 'kaakitham-v1-8-0-drive42';
+const STATIC_CACHE = 'kaakitham-v1-8-0-drive43';
+const RUNTIME_CACHE = 'kaakitham-v1-8-0-drive43';
 
 const CORE_ASSETS = [
+  './kaakitham-auto-update.js',
   './kaakitham-doc-detector.js',
   './kaakitham-sheet-lite.js',
   './kaakitham-pipelines.js',
@@ -106,6 +107,10 @@ self.addEventListener('install', (event) => {
   );
 });
 
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+});
+
 self.addEventListener('activate', (event) => {
   const SHARE_INBOX_CACHE = 'kaakitham-share-inbox-v1';
   const allowed = new Set([STATIC_CACHE, RUNTIME_CACHE, SHARE_INBOX_CACHE, 'kaakitham-ml-models-v1']);
@@ -199,8 +204,10 @@ self.addEventListener("fetch", (event) => { /* v88 localhost bypass */ if (self.
 
   // Network-first with cache fallback for same-origin workspace assets so updates appear immediately
   if (url.origin === self.location.origin) {
+    const isAppCode = req.mode === 'navigate' || /\.(html|js|css|json)$/i.test(url.pathname);
+    const netFetch = isAppCode ? fetch(req.url, { cache: 'no-cache' }) : fetch(req);
     event.respondWith(
-      fetch(req)
+      netFetch
         .then((res) => {
           if (res && res.ok) {
             const copy = res.clone();
