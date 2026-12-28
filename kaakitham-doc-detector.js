@@ -241,13 +241,13 @@
           mmH: Math.round(80 * ratio),
           pdfH: +(226.77 * ratio).toFixed(2)
         };
-      } else if (areaRatio < 0.17 && ratio >= 1.54 && ratio <= 1.68) {
+      } else if (areaRatio < 0.34 && ratio >= 1.48 && ratio <= 1.76) {
         matched = ratio >= 1.63 ? PAGE_SIZES.business_card : PAGE_SIZES.id_card;
         shouldAutoRotate = orientation === 'portrait';
-      } else if (Math.abs(ratio - PAGE_SIZES.letter.ratio) < 0.045) {
+      } else if (Math.abs(ratio - PAGE_SIZES.letter.ratio) < 0.065) {
         matched = PAGE_SIZES.letter;
-      } else if (Math.abs(ratio - PAGE_SIZES.a4.ratio) < 0.19) {
-        matched = areaRatio < 0.22 ? PAGE_SIZES.a5 : PAGE_SIZES.a4;
+      } else if (Math.abs(ratio - PAGE_SIZES.a4.ratio) < 0.14) {
+        matched = areaRatio < 0.30 ? PAGE_SIZES.a5 : PAGE_SIZES.a4;
       } else {
         const pdfW = orientation === 'landscape' ? 841.89 : 595.28;
         const pdfH = orientation === 'landscape'
@@ -608,92 +608,6 @@
       }
     }
 
-    // 7c. 4-Line Directional Edge-Intersection Refiner (Adobe-style: defeats dog-ears & floor grout lines)
-    if (mode !== 'ID Card') {
-      const qCx2 = (quadPx[0].x + quadPx[1].x + quadPx[2].x + quadPx[3].x) * 0.25;
-      const qCy2 = (quadPx[0].y + quadPx[1].y + quadPx[2].y + quadPx[3].y) * 0.25;
-      const intersectLines = (L1, L2) => {
-        const detL = L1.a * L2.b - L2.a * L1.b;
-        if (Math.abs(detL) < 1e-6) return null;
-        return {
-          x: (L1.c * L2.b - L2.c * L1.b) / detL,
-          y: (L1.a * L2.c - L2.a * L1.c) / detL
-        };
-      };
-      const fitSideLine = (pA, pB) => {
-        const dx = pB.x - pA.x, dy = pB.y - pA.y;
-        const len = Math.hypot(dx, dy) || 1;
-        const mx = (pA.x + pB.x) * 0.5, my = (pA.y + pB.y) * 0.5;
-        let nx = mx - qCx2, ny = my - qCy2;
-        const nLen = Math.hypot(nx, ny) || 1;
-        nx /= nLen; ny /= nLen;
-        const searchR = Math.max(6, Math.round(Math.min(W, H) * 0.08));
-        const ptsSide = [];
-        for (let t = 2; t <= 12; t++) {
-          const frac = t / 14;
-          const bx0 = pA.x + dx * frac, by0 = pA.y + dy * frac;
-          let bestScore = 10, bestOff = 0, foundStep = false;
-          for (let off = -searchR; off <= searchR; off++) {
-            const cx0 = bx0 + nx * off, cy0 = by0 + ny * off;
-            // Compare 3px inner average vs 3px outer average (ignores 1px grout lines & text!)
-            let inSum = 0, outSum = 0, ok = true;
-            for (let k = 1; k <= 3; k++) {
-              const ix = Math.round(cx0 - nx * k), iy = Math.round(cy0 - ny * k);
-              const ox = Math.round(cx0 + nx * k), oy = Math.round(cy0 + ny * k);
-              if (ix < 1 || ix >= W - 1 || iy < 1 || iy >= H - 1 || ox < 1 || ox >= W - 1 || oy < 1 || oy >= H - 1) { ok = false; break; }
-              inSum += lum[iy * W + ix];
-              outSum += lum[oy * W + ox];
-            }
-            if (!ok) continue;
-            const step = (inSum - outSum) / 3; // positive = bright paper inside, darker floor outside
-            const gx0 = Math.round(cx0), gy0 = Math.round(cy0);
-            const gVal = grad[clamp(gy0, 1, H - 2) * W + clamp(gx0, 1, W - 2)];
-            const score = step * 0.75 + gVal * 0.55 - Math.abs(off) * 0.35;
-            if (step > 10 && score > bestScore) {
-              bestScore = score; bestOff = off; foundStep = true;
-            }
-          }
-          if (foundStep) ptsSide.push({ x: bx0 + nx * bestOff, y: by0 + ny * bestOff, off: bestOff });
-        }
-        if (ptsSide.length < 5) return null;
-        // Robust median-offset rejection (drop outliers like dog-eared corners)
-        const offs = ptsSide.map((p) => p.off).sort((a, b) => a - b);
-        const medOff = offs[Math.floor(offs.length / 2)];
-        const inliers = ptsSide.filter((p) => Math.abs(p.off - medOff) <= 4);
-        if (inliers.length < 4) return null;
-        let sx = 0, sy = 0;
-        for (const p of inliers) { sx += p.x; sy += p.y; }
-        const mxI = sx / inliers.length, myI = sy / inliers.length;
-        let sxx = 0, sxy = 0, syy = 0;
-        for (const p of inliers) {
-          const rx = p.x - mxI, ry = p.y - myI;
-          sxx += rx * rx; sxy += rx * ry; syy += ry * ry;
-        }
-        const theta = 0.5 * Math.atan2(2 * sxy, sxx - syy);
-        const a = -Math.sin(theta), b = Math.cos(theta);
-        return { a, b, c: a * mxI + b * myI };
-      };
-      const lines4 = [
-        fitSideLine(quadPx[0], quadPx[1]),
-        fitSideLine(quadPx[1], quadPx[2]),
-        fitSideLine(quadPx[2], quadPx[3]),
-        fitSideLine(quadPx[3], quadPx[0])
-      ];
-      if (lines4[0] && lines4[1] && lines4[2] && lines4[3]) {
-        const cTL = intersectLines(lines4[0], lines4[3]);
-        const cTR = intersectLines(lines4[0], lines4[1]);
-        const cBR = intersectLines(lines4[2], lines4[1]);
-        const cBL = intersectLines(lines4[2], lines4[3]);
-        if (cTL && cTR && cBR && cBL) {
-          const cand = [cTL, cTR, cBR, cBL].map((p) => ({ x: clamp(p.x, 2, W - 3), y: clamp(p.y, 2, H - 3) }));
-          const candNorm = cand.map((p) => ({ x: p.x / W, y: p.y / H }));
-          if (isConvexQuad(candNorm) && quadAnglesOk(candNorm, 64, 116) && quadArea(candNorm) >= 0.08) {
-            for (let i = 0; i < 4; i++) quadPx[i] = cand[i];
-          }
-        }
-      }
-    }
-
     let edgeHits = 0, edgeSamples = 0;
     for (let s = 0; s < 4; s++) {
       const p0 = quadPx[s], p1 = quadPx[(s + 1) % 4];
@@ -756,25 +670,11 @@
     };
   }
 
-  // Face-detection-style IoU + EMA corner smoother (fast 1-2s lock, immune to 4-5% handheld jitter)
+  // Temporal per-corner EMA smoother + hysteresis lock (prevents jitter & auto-capture resets)
   function createCornerSmoother() {
     let pts = null;
     let stableCount = 0;
     let missCount = 0;
-    const bboxOf = (q) => {
-      let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
-      for (let i = 0; i < 4; i++) {
-        if (q[i].x < x0) x0 = q[i].x; if (q[i].x > x1) x1 = q[i].x;
-        if (q[i].y < y0) y0 = q[i].y; if (q[i].y > y1) y1 = q[i].y;
-      }
-      return { x0, y0, x1, y1, cx: (x0 + x1) * 0.5, cy: (y0 + y1) * 0.5, area: Math.max(1e-5, (x1 - x0) * (y1 - y0)) };
-    };
-    const boxIoU = (a, b) => {
-      const ix0 = Math.max(a.x0, b.x0), iy0 = Math.max(a.y0, b.y0);
-      const ix1 = Math.min(a.x1, b.x1), iy1 = Math.min(a.y1, b.y1);
-      const inter = Math.max(0, ix1 - ix0) * Math.max(0, iy1 - iy0);
-      return inter / Math.max(1e-5, a.area + b.area - inter);
-    };
     return {
       reset() { pts = null; stableCount = 0; missCount = 0; },
       update(rawPts, conf) {
@@ -782,36 +682,30 @@
           missCount++;
           if (missCount > 2) { pts = null; stableCount = 0; }
           else stableCount = Math.max(0, stableCount - 1);
-          return { pts, stableCount, maxMove: 1, iou: 0, isLocked: false };
+          return { pts, stableCount, maxMove: 1, isLocked: false };
         }
         missCount = 0;
-        let maxMove = 0, iou = 1;
+        let maxMove = 0;
         if (!pts) {
           pts = rawPts.map((p) => ({ x: p.x, y: p.y }));
           stableCount = 1;
         } else {
-          const prevBox = bboxOf(pts);
-          const curBox = bboxOf(rawPts);
-          iou = boxIoU(prevBox, curBox);
-          const cDrift = Math.hypot(curBox.cx - prevBox.cx, curBox.cy - prevBox.cy);
           for (let i = 0; i < 4; i++) {
             const d = Math.hypot(rawPts[i].x - pts[i].x, rawPts[i].y - pts[i].y);
             if (d > maxMove) maxMove = d;
-            const alpha = d > 0.14 ? 0.55 : (d > 0.04 ? 0.26 : 0.14);
+            const alpha = d > 0.10 ? 0.55 : (d > 0.03 ? 0.28 : 0.16);
             pts[i].x = pts[i].x * (1 - alpha) + rawPts[i].x * alpha;
             pts[i].y = pts[i].y * (1 - alpha) + rawPts[i].y * alpha;
           }
-          // IoU-based lock like face/Adobe tracking: small single-corner jitter no longer stalls capture!
-          if (iou >= 0.80 && cDrift < 0.055 && conf >= 0.52) stableCount++;
-          else if (iou >= 0.68 && conf >= 0.45) stableCount = Math.max(0, stableCount - 1);
-          else stableCount = 0;
+          if (maxMove < 0.034 && conf >= 0.68) stableCount++;
+          else if (maxMove < 0.060 && conf >= 0.60) stableCount = Math.max(0, stableCount - 1);
+          else stableCount = Math.max(0, stableCount - 2);
         }
         return {
           pts: pts.map((p) => ({ x: p.x, y: p.y })),
           stableCount,
           maxMove,
-          iou: +iou.toFixed(2),
-          isLocked: stableCount >= 2 && conf >= 0.52
+          isLocked: stableCount >= 3 && conf >= 0.68
         };
       }
     };
@@ -819,7 +713,7 @@
 
   global.KaakithamDocDetector = {
     __LOADED__: true,
-    version: '1.3.0',
+    version: '1.1.0',
     PAGE_SIZES,
     detectSmartQuad,
     classifyPageSize,
