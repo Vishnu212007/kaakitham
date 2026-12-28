@@ -18,6 +18,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
   <style>
     :root {
       --brand-navy: #1b244d;
@@ -2036,6 +2037,10 @@
             <span>Popular Tools</span>
           </div>
           <div class="popular-tools-grid">
+            <button class="popular-tool-card" style="--tool-accent:#4f46e5;--tool-soft:#eef2ff;" onclick="window.KaakithamPacketStudio && window.KaakithamPacketStudio.open()">
+              <span class="popular-tool-icon"><i data-lucide="book-open" size="18"></i></span>
+              <span class="popular-tool-copy"><strong>Packet Studio</strong><span>Bundle PDFs & scans into an indexed A4 dossier with cover & TOC.</span></span>
+            </button>
             <button class="popular-tool-card" style="--tool-accent:#f59e0b;--tool-soft:#fef3c7;" onclick="openWelcomePdfFile()">
               <span class="popular-tool-icon"><i data-lucide="edit-3" size="18"></i></span>
               <span class="popular-tool-copy"><strong>Edit PDF</strong><span>Open a PDF and edit its extracted text in the editor.</span></span>
@@ -5785,5 +5790,7 @@
   <script src="kaakitham-ppt-layouts.js" defer></script>
   <script src="kaakitham-ppt-smartart.js" defer></script>
   <script src="kaakitham-ppt-media3d.js"></script>
+  <script defer src="./kaakitham-engine-core.js"></script>
+  <script defer src="./kaakitham-packet-studio.js"></script>
 </body>
 </html>
