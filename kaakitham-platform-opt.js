@@ -1,5 +1,5 @@
 /*!
- * Kaakitham Cross-Platform & Mobile-First Runtime Optimizer (v2.8 — v1.4.0 Audit Upgrades)
+ * Kaakitham Cross-Platform & Mobile-First Runtime Optimizer (v2.9 — v1.6.0 Native Feel, Ripples, Ctrl+K Palette & Template Swatches)
  * Targets: Android (Chrome/Samsung), iOS/iPadOS Safari, Windows, macOS
  * Verified Repo Selectors:
  *   - Welcome Screen: .welcome-studio
@@ -606,6 +606,13 @@
       return true;
     }
 
+    // 4B. Command Palette Overlay
+    const cmdPal = document.getElementById("kk-cmd-palette");
+    if (cmdPal && cmdPal.classList.contains("open")) {
+      cmdPal.classList.remove("open");
+      return true;
+    }
+
     // 5. Mobile Quick-Tools Sheet or Studio Hub Menu
     const qSheet = document.getElementById("kk-mob-quick-sheet");
     if (qSheet && qSheet.classList.contains("open")) {
@@ -812,6 +819,15 @@
     if (sig === lastDrawerSig) return;
     lastDrawerSig = sig;
     sheet.innerHTML = '';
+    const cmdBtn = document.createElement('button');
+    cmdBtn.type = 'button';
+    cmdBtn.textContent = '\u26A1 Quick Jump (Tools)';
+    cmdBtn.addEventListener('click', () => {
+      sheet.classList.remove('open');
+      openCommandPalette();
+    });
+    sheet.appendChild(cmdBtn);
+
     entries.forEach(({ label, pill }) => {
       const item = document.createElement('button');
       item.type = 'button';
@@ -1304,6 +1320,244 @@
     }
   }
 
+
+  // =========================================================================
+  // 6C. v1.6.0 NATIVE FEEL: TOUCH RIPPLES, HAPTICS, CTRL+K PALETTE & TEMPLATES
+  // =========================================================================
+  const REDUCED_MOTION = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+  function triggerHaptic(ms) {
+    try {
+      if (navigator.vibrate && isPhoneWidth() && !REDUCED_MOTION()) {
+        navigator.vibrate(ms || 8);
+      }
+    } catch (_) {}
+  }
+
+  function bindTouchRipplesAndHaptics() {
+    const RIPPLE_SEL = '.btn, .tool-card, .popular-tool-card, .hero-dropzone, .ktt-card, .ktt-tab, .kkt-ppt-btn, .kk-wb-btn, .kk-qr-share-btn, #kk-mob-quick-fab, .kk-mob-ai-fab';
+    document.addEventListener('pointerdown', (e) => {
+      if (e.button && e.button !== 0) return;
+      const target = e.target && e.target.closest && e.target.closest(RIPPLE_SEL);
+      if (!target || target.disabled) return;
+
+      triggerHaptic(8);
+      if (REDUCED_MOTION()) return;
+
+      const rect = target.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const size = Math.max(rect.width, rect.height);
+      const wave = document.createElement('span');
+      wave.className = 'kk-ripple-wave';
+      wave.style.width = size + 'px';
+      wave.style.height = size + 'px';
+      wave.style.left = (e.clientX - rect.left - size / 2) + 'px';
+      wave.style.top = (e.clientY - rect.top - size / 2) + 'px';
+      target.appendChild(wave);
+      wave.addEventListener('animationend', () => wave.remove(), { once: true });
+      setTimeout(() => { if (wave.parentNode) wave.remove(); }, 550);
+    }, { passive: true });
+  }
+
+  // Ctrl+K / Quick-Jump Command Palette
+  function clickBtnByText(re) {
+    const btn = Array.from(document.querySelectorAll('button, .tool-card, [role="button"]')).find((el) => {
+      if (el.closest('#kk-cmd-palette')) return false;
+      const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      return re.test(t);
+    });
+    if (btn) { btn.click(); return true; }
+    return false;
+  }
+
+  function getCommandItems() {
+    return [
+      { label: '\uD83D\uDCC4 New Word Document', tag: 'Word', run: () => clickBtnByText(/^\+?\s*New Document$/i) },
+      { label: '\uD83D\uDCF7 Camera Doc Scan (Offline OCR)', tag: 'Scanner Pro', run: () => global.KaakithamAdobeScanner ? global.KaakithamAdobeScanner.open() : clickBtnByText(/Camera Doc Scan|Doc Scan/i) },
+      { label: '\uD83C\uDFA8 Template Gallery & Smart Repurpose', tag: 'Templates', run: () => clickBtnByText(/Template Gallery|Templates/i) },
+      { label: '\uD83D\uDD12 Encrypt PDF (Password Lock)', tag: 'PDF Pro', run: () => clickBtnByText(/Encrypt PDF/i) },
+      { label: '\uD83D\uDCF1 Smart QR Poster & Share', tag: 'QR', run: () => clickBtnByText(/Smart QR|QR Code/i) },
+      { label: '\uD83D\uDCCA Open PowerPoint / Slides', tag: 'PPT', run: () => clickBtnByText(/New Presentation|PPT Studio|PowerPoint/i) },
+      { label: '\uD83D\uDDDC Compress Files / PDF', tag: 'Compress', run: () => clickBtnByText(/^Compress/i) },
+      { label: '\uD83D\uDCE6 Combine PDFs / ZIP Archive', tag: 'Combine / ZIP', run: () => clickBtnByText(/^Combine|^ZIP/i) },
+      { label: '\u2728 Open AI Copilot', tag: 'AI', run: () => (global.KaakithamAiBridge && global.KaakithamAiBridge.openCopilot) ? global.KaakithamAiBridge.openCopilot() : clickBtnByText(/AI Copilot|^\u2728 AI$/i) },
+      { label: '\uD83D\uDDA8 Print / Export PDF', tag: 'Export', run: () => window.print() },
+      { label: '\uD83C\uDFE0 Return to Welcome Studio', tag: 'Home', run: () => { const h = getHomeButton(); if (h) h.click(); } }
+    ];
+  }
+
+  let cmdActiveIdx = 0;
+
+  function openCommandPalette() {
+    let ov = document.getElementById('kk-cmd-palette');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = 'kk-cmd-palette';
+      ov.setAttribute('role', 'dialog');
+      ov.setAttribute('aria-label', 'Kaakitham Quick Jump');
+      ov.innerHTML = `
+        <div class="kk-cmd-card">
+          <div class="kk-cmd-head">
+            <span>\u26A1</span>
+            <input type="text" class="kk-cmd-input" id="kkCmdInput" placeholder="Jump to any Kaakitham tool (Word, OCR, Encrypt, Templates...)" autocomplete="off" />
+            <span class="kk-cmd-kbd">ESC</span>
+          </div>
+          <div class="kk-cmd-list" id="kkCmdList"></div>
+        </div>
+      `;
+      ov.addEventListener('click', (e) => {
+        if (e.target === ov) ov.classList.remove('open');
+      });
+      document.body.appendChild(ov);
+
+      const inp = ov.querySelector('#kkCmdInput');
+      const listEl = ov.querySelector('#kkCmdList');
+
+      const renderList = () => {
+        const q = (inp.value || '').trim().toLowerCase();
+        const items = getCommandItems().filter((it) => !q || (it.label + ' ' + it.tag).toLowerCase().includes(q));
+        if (cmdActiveIdx >= items.length) cmdActiveIdx = 0;
+        listEl.innerHTML = '';
+        items.forEach((it, idx) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'kk-cmd-item' + (idx === cmdActiveIdx ? ' active' : '');
+          b.innerHTML = `<span>${it.label}</span><span class="kk-cmd-tag">${it.tag}</span>`;
+          b.addEventListener('click', () => {
+            ov.classList.remove('open');
+            triggerHaptic(10);
+            it.run();
+          });
+          listEl.appendChild(b);
+        });
+      };
+
+      inp.addEventListener('input', () => { cmdActiveIdx = 0; renderList(); });
+      inp.addEventListener('keydown', (e) => {
+        const btns = listEl.querySelectorAll('.kk-cmd-item');
+        if (e.key === 'Escape') { ov.classList.remove('open'); return; }
+        if (e.key === 'ArrowDown' && btns.length) {
+          e.preventDefault();
+          cmdActiveIdx = (cmdActiveIdx + 1) % btns.length;
+          renderList();
+        } else if (e.key === 'ArrowUp' && btns.length) {
+          e.preventDefault();
+          cmdActiveIdx = (cmdActiveIdx - 1 + btns.length) % btns.length;
+          renderList();
+        } else if (e.key === 'Enter' && btns[cmdActiveIdx]) {
+          e.preventDefault();
+          btns[cmdActiveIdx].click();
+        }
+      });
+      ov._renderList = renderList;
+    }
+
+    cmdActiveIdx = 0;
+    const inp = ov.querySelector('#kkCmdInput');
+    if (inp) inp.value = '';
+    if (ov._renderList) ov._renderList();
+    ov.classList.add('open');
+    setTimeout(() => { if (inp) inp.focus(); }, 30);
+  }
+
+  function bindCommandPaletteShortcut() {
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        const ov = document.getElementById('kk-cmd-palette');
+        if (ov && ov.classList.contains('open')) ov.classList.remove('open');
+        else openCommandPalette();
+      }
+    });
+  }
+
+  // Live Word Stats Micro-Pill (Debounced, Zero Lag)
+  let statsTimer = null;
+  function updateWordStatsPill() {
+    let pill = document.getElementById('kk-word-stats-pill');
+    const pages = document.querySelectorAll('#pagesWrapper .doc-page:not(.ppt-slide)');
+    const show = !isWelcomeVisible() && !isPptWorkspaceVisible() && pages.length > 0;
+    if (!show) {
+      if (pill) pill.style.display = 'none';
+      return;
+    }
+    let text = '';
+    for (let i = 0; i < pages.length; i++) text += ' ' + (pages[i].innerText || '');
+    const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+    if (words < 1) {
+      if (pill) pill.style.display = 'none';
+      return;
+    }
+    if (!pill) {
+      pill = document.createElement('div');
+      pill.id = 'kk-word-stats-pill';
+      document.body.appendChild(pill);
+    }
+    const mins = Math.max(1, Math.ceil(words / 200));
+    pill.textContent = `${words} words \u00B7 ${mins} min read`;
+    pill.style.display = 'inline-flex';
+  }
+
+  function bindLiveWordStats() {
+    document.addEventListener('input', (e) => {
+      if (!e.target || !e.target.closest || !e.target.closest('#pagesWrapper')) return;
+      if (statsTimer) clearTimeout(statsTimer);
+      statsTimer = setTimeout(updateWordStatsPill, 260);
+    }, true);
+  }
+
+  // Template Gallery (#ktTemplatesModal) Live Search + 3-Color Theme Swatches
+  const TPL_THEMES = [
+    { name: 'Royal Indigo', color: '#4f46e5' },
+    { name: 'Emerald Editorial', color: '#059669' },
+    { name: 'Slate Ink', color: '#0f172a' },
+    { name: 'Warm Amber', color: '#d97706' }
+  ];
+
+  function applyTemplateAccent(color) {
+    document.documentElement.style.setProperty('--kk-tpl-accent', color);
+    document.querySelectorAll('#pagesWrapper .doc-page:not(.ppt-slide)').forEach((pg) => {
+      pg.setAttribute('data-kk-accent', color);
+    });
+  }
+
+  function enhanceTemplateGalleryModal() {
+    const modal = document.getElementById('ktTemplatesModal');
+    if (!modal || window.getComputedStyle(modal).display === 'none') return;
+    if (modal.querySelector('#kk-tpl-enhance-bar')) return;
+
+    const grid = modal.querySelector('[id^="kttT"]') || modal.querySelector('.grid, [style*="grid"]');
+    if (!grid || !grid.parentElement) return;
+
+    const bar = document.createElement('div');
+    bar.id = 'kk-tpl-enhance-bar';
+    bar.innerHTML = `
+      <input type="search" id="kk-tpl-search" placeholder="Search templates (Resume, Report, Invoice, Deck...)" />
+      <div class="kk-tpl-swatches" aria-label="Document accent theme">
+        ${TPL_THEMES.map((t, i) => `<button type="button" class="kk-tpl-swatch ${i === 0 ? 'active' : ''}" data-color="${t.color}" title="${t.name}" style="background:${t.color};"></button>`).join('')}
+      </div>
+    `;
+    grid.parentElement.insertBefore(bar, grid);
+
+    const searchEl = bar.querySelector('#kk-tpl-search');
+    searchEl.addEventListener('input', () => {
+      const q = searchEl.value.trim().toLowerCase();
+      Array.from(grid.children).forEach((card) => {
+        const match = !q || (card.textContent || '').toLowerCase().includes(q);
+        card.style.display = match ? '' : 'none';
+      });
+    });
+
+    bar.querySelectorAll('.kk-tpl-swatch').forEach((sw) => {
+      sw.addEventListener('click', () => {
+        bar.querySelectorAll('.kk-tpl-swatch').forEach((x) => x.classList.remove('active'));
+        sw.classList.add('active');
+        applyTemplateAccent(sw.dataset.color);
+        triggerHaptic(8);
+      });
+    });
+  }
+
   // =========================================================================
   // 7. DEBOUNCED LIGHTWEIGHT SYNC (ZERO CPU SPIKES)
   // =========================================================================
@@ -1316,6 +1570,8 @@
       optimizeBodyOverlaysForPhone();
       sanitizeCopilotBubbles();
       ensureSmartQrShareButton();
+      enhanceTemplateGalleryModal();
+      updateWordStatsPill();
       return;
     }
     if (syncTimer) return;
@@ -1326,6 +1582,8 @@
       optimizeBodyOverlaysForPhone();
       sanitizeCopilotBubbles();
       ensureSmartQrShareButton();
+      enhanceTemplateGalleryModal();
+      updateWordStatsPill();
     }, 320);
   }
 
@@ -1394,7 +1652,7 @@
     });
     bodyObs.observe(document.body, { childList: true, subtree: false });
 
-    console.info(`[KaakithamPlatformOpt v2.8] Active (${info.os.toUpperCase()}, mobile=${isPhoneWidth()}).`);
+    console.info(`[KaakithamPlatformOpt v2.9] Active (${info.os.toUpperCase()}, mobile=${isPhoneWidth()}).`);
   }
 
   global.KaakithamPlatformOpt = {
@@ -1403,7 +1661,8 @@
     syncMobile: () => scheduleMobileSync(true),
     rescalePresent: rescalePresentSlide,
     normalizeFile: normalizeAndroidFile,
-    hideWordBar: hideWordBar
+    hideWordBar: hideWordBar,
+    openCommandPalette: openCommandPalette
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

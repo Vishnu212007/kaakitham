@@ -234,6 +234,113 @@
           notes: 'Verify every workstream has a confirmed sign-off.'
         }
       ]
+    },
+    {
+      id: 'ats-resume',
+      mode: 'word',
+      preset: 'clean-report',
+      title: 'Modern ATS Resume',
+      badge: 'Word · Career / ATS',
+      desc: 'Clean single-page recruiter-ready resume with summary, skills, projects, and education.',
+      pages: [
+        {
+          html:
+            '<h1>Your Full Name</h1>' +
+            '<p><strong>City, State</strong> &nbsp;|&nbsp; email@example.com &nbsp;|&nbsp; +91-98765-43210 &nbsp;|&nbsp; github.com/username</p>' +
+            '<div class="kt-callout"><strong>Professional Summary:</strong> Detail-oriented engineer with hands-on experience building offline-first web applications, embedded systems, and automation workflows.</div>' +
+            '<h2>Technical Skills</h2>' +
+            '<ul><li><strong>Languages &amp; Web:</strong> JavaScript, HTML5, CSS3, Python, C/C++, Node.js</li>' +
+            '<li><strong>Tools &amp; Platforms:</strong> Git, GitHub Actions, PWA, Linux, VS Code</li></ul>' +
+            '<h2>Key Projects</h2>' +
+            '<p><strong>Unified Document Studio PWA</strong> — Built a 100% client-side Word, PDF, PPT, and OCR Scanner suite running on Windows and Android with zero backend dependencies.</p>' +
+            '<h2>Education</h2>' +
+            '<table><thead><tr><th>Degree / Program</th><th>Institution</th><th>Year</th><th>Score</th></tr></thead>' +
+            '<tbody><tr><td>B.E. / B.Tech</td><td>Your College Name</td><td>2023 – 2027</td><td>CGPA / %</td></tr></tbody></table>'
+        }
+      ]
+    },
+    {
+      id: 'lab-report',
+      mode: 'word',
+      preset: 'academic-ieee',
+      title: 'College / Engineering Lab Report',
+      badge: 'Word · Academic Lab',
+      desc: 'Complete practical record format with aim, apparatus, procedure, observation table, and result.',
+      pages: [
+        {
+          html:
+            '<h1>Experiment No. 01: Title of the Experiment</h1>' +
+            '<p><strong>Name:</strong> Student Name &nbsp;|&nbsp; <strong>Reg. No:</strong> 12345678 &nbsp;|&nbsp; <strong>Date:</strong> Today</p>' +
+            '<h2>1. Aim</h2>' +
+            '<p>To design, implement, and verify the circuit / algorithm performance under standard operating conditions.</p>' +
+            '<h2>2. Apparatus / Software Required</h2>' +
+            '<ul><li>Primary Hardware / Simulation Tool</li><li>Power Supply / Test Dataset</li><li>Measuring Instrument / Oscilloscope</li></ul>' +
+            '<h2>3. Observation Table</h2>' +
+            '<table><thead><tr><th>S.No</th><th>Input Parameter</th><th>Expected Output</th><th>Observed Output</th><th>Error (%)</th></tr></thead>' +
+            '<tbody><tr><td>1</td><td>1.0</td><td>2.0</td><td>1.98</td><td>1.0%</td></tr>' +
+            '<tr><td>2</td><td>2.0</td><td>4.0</td><td>3.97</td><td>0.75%</td></tr></tbody></table>' +
+            '<h2>4. Result</h2>' +
+            '<div class="kt-callout"><strong>Conclusion:</strong> The experiment was executed successfully and the observed readings matched theoretical values within acceptable tolerance.</div>'
+        }
+      ]
+    },
+    {
+      id: 'gst-invoice',
+      mode: 'word',
+      preset: 'executive-memo',
+      title: 'Business / GST Invoice',
+      badge: 'Word · Billing / GST',
+      desc: 'Ready-to-send client invoice with itemized tax table, GST summary, and payment details.',
+      pages: [
+        {
+          html:
+            '<h1>TAX INVOICE</h1>' +
+            '<p><strong>Invoice #:</strong> INV-2026-001 &nbsp;|&nbsp; <strong>Date:</strong> Today &nbsp;|&nbsp; <strong>Due Date:</strong> Net 15 Days</p>' +
+            '<p><strong>From:</strong> Your Business Name, Address, GSTIN: 33XXXXX0000X1Z5<br>' +
+            '<strong>Bill To:</strong> Client Company Name, Client Address, GSTIN: Optional</p>' +
+            '<table><thead><tr><th>#</th><th>Item / Service Description</th><th>Qty</th><th>Rate (₹)</th><th>GST %</th><th>Amount (₹)</th></tr></thead>' +
+            '<tbody><tr><td>1</td><td>Web Application Design &amp; Development</td><td>1</td><td>15,000</td><td>18%</td><td>17,700</td></tr>' +
+            '<tr><td>2</td><td>PWA Setup &amp; Performance Optimization</td><td>1</td><td>5,000</td><td>18%</td><td>5,900</td></tr>' +
+            '<tr><td colspan="5"><strong>Grand Total (Inclusive of GST)</strong></td><td><strong>₹23,600</strong></td></tr></tbody></table>' +
+            '<div class="kt-callout"><strong>Payment Details:</strong> UPI ID: yourname@upi &nbsp;|&nbsp; Bank A/C: XXXX-XXXX-1234 &nbsp;|&nbsp; IFSC: SBIN0000000</div>'
+        }
+      ]
+    },
+    {
+      id: 'formal-letter',
+      mode: 'word',
+      preset: 'classic-letter',
+      title: 'Formal Application / Leave Letter',
+      badge: 'Word · Official Letter',
+      desc: 'Clean formal letter template for college, HR, bank, or official applications.',
+      pages: [
+        {
+          html:
+            '<p><strong>From:</strong><br>Your Full Name<br>Department / Designation<br>City, PIN Code</p>' +
+            '<p><strong>To:</strong><br>The Head of Department / Manager<br>Organization / College Name<br>City, PIN Code</p>' +
+            '<p><strong>Date:</strong> Today</p>' +
+            '<p><strong>Subject:</strong> Formal Request Regarding [Insert Subject Here]</p>' +
+            '<p>Respected Sir / Madam,</p>' +
+            '<p>I am writing to formally request permission for [state your request clearly and concisely]. I have ensured that all pending responsibilities and tasks are up to date.</p>' +
+            '<p>I kindly request you to consider my application favorably. Thank you for your time and support.</p>' +
+            '<p>Yours sincerely,<br><strong>Your Full Name</strong><br>Contact: +91-98765-43210</p>'
+        }
+      ]
+    },
+    {
+      id: 'project-defense-deck',
+      mode: 'ppt',
+      theme: 'indigo',
+      title: 'Capstone / Project Defense Deck',
+      badge: 'PPT · 5 Slides · Indigo',
+      desc: 'Structured 5-slide presentation for college reviews, hackathons, and project demos.',
+      pages: [
+        { html: '<h1>Project Title &amp; Innovation</h1><p>Presented by Team Name · Department · 2026</p>', notes: 'Introduce your team and summarize the core problem in 30 seconds.' },
+        { html: '<h1>1. Problem Statement</h1><ul><li>Existing tools require cloud uploads or heavy paid subscriptions.</li><li>Users need fast, private offline workflows on both mobile and desktop.</li></ul>', notes: 'Highlight why current alternatives fall short.' },
+        { html: '<h1>2. System Architecture</h1><ul><li>100% client-side processing with modern web standards.</li><li>Modular components for input capture, processing, and export.</li></ul>', notes: 'Walk through the block diagram or workflow.' },
+        { html: '<h1>3. Results &amp; Live Demo</h1><ul><li>Zero server latency with instant local export.</li><li>Verified across desktop browsers and Android TWA.</li></ul>', notes: 'Show a live 60-second walkthrough of the working prototype.' },
+        { html: '<h1>4. Conclusion &amp; Future Scope</h1><ul><li>Delivered a fast, accessible, privacy-first solution.</li><li>Next: Expanded language support and automated packaging.</li></ul><p><strong>Thank You! Questions?</strong></p>', notes: 'Invite questions from the review panel.' }
+      ]
     }
   ];
 
@@ -638,6 +745,10 @@
     }
     grid.innerHTML = list.map((t) => `
       <div class="ktt-card">
+        <div class="ktt-mini-preview ${t.mode === 'ppt' ? 'is-ppt' : 'is-word'}" aria-hidden="true">
+          <div class="ktt-mini-bar"></div>
+          <div class="ktt-mini-lines"><span></span><span></span><span style="width:68%;"></span></div>
+        </div>
         <span class="ktt-badge">${esc(t.badge)}</span>
         <div class="ktt-card-title">${esc(t.title)}</div>
         <div class="ktt-card-desc">${esc(t.desc)}</div>
