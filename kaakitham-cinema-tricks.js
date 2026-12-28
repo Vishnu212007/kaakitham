@@ -133,8 +133,44 @@
     }
   };
 
+  const PINNED_PALETTES = {
+    sunset: {
+      name: 'Sunset Orange (Video Exact)',
+      bg: 'radial-gradient(circle at 18% 22%, #fb923c 0%, transparent 48%), radial-gradient(circle at 82% 72%, #ff2e00 0%, transparent 56%), radial-gradient(circle at 52% 48%, #f97316 0%, #ea580c 100%)',
+      subColor: '#ffedd5'
+    },
+    indigo: {
+      name: 'Midnight Indigo',
+      bg: 'radial-gradient(circle at 20% 20%, #6366f1 0%, transparent 50%), radial-gradient(circle at 82% 78%, #7c3aed 0%, transparent 55%), linear-gradient(135deg, #1e1b4b, #312e81)',
+      subColor: '#e0e7ff'
+    },
+    emerald: {
+      name: 'Emerald Aurora',
+      bg: 'radial-gradient(circle at 22% 24%, #34d399 0%, transparent 50%), radial-gradient(circle at 80% 75%, #0284c7 0%, transparent 55%), linear-gradient(135deg, #064e3b, #0f766e)',
+      subColor: '#d1fae5'
+    },
+    rose: {
+      name: 'Coral Rose',
+      bg: 'radial-gradient(circle at 22% 20%, #fb7185 0%, transparent 50%), radial-gradient(circle at 82% 78%, #e11d48 0%, transparent 55%), linear-gradient(135deg, #9f1239, #f43f5e)',
+      subColor: '#ffe4e6'
+    }
+  };
+
   const state = {
-    tab: 'reel', // 'reel' | 'morph' | 'outro'
+    tab: 'reel',
+    pinned: {
+      headline1: "Let's have a",
+      headline2: '30-min call',
+      subtitle: "Let's create a presentation that turns your business goals into reality",
+      palette: 'sunset',
+      activeIdx: -1,
+      cards: [
+        { num: '01', title: 'Best Conversation', desc: 'Align quickly on your core story, audience, and key decision points before building slides.', bg: '#fde4d2', x: 16, y: 24, rot: -6 },
+        { num: '02', title: 'Best Performance', desc: 'Smooth motion transitions and clear visual hierarchy keep every viewer focused on the message.', bg: '#d4f1d4', x: 84, y: 23, rot: 5 },
+        { num: '03', title: 'Good Thinking', desc: 'Structure complex ideas into scannable, memorable takeaways that drive instant clarity.', bg: '#d6eefc', x: 17, y: 76, rot: 4 },
+        { num: '04', title: 'Good Design', desc: 'Clean typography, balanced pastel contrast, and depth shadows elevate every single frame.', bg: '#f3d6f5', x: 83, y: 76, rot: -5 }
+      ]
+    }, // 'reel' | 'morph' | 'outro'
     reel: {
       title: 'California',
       captions: 'San Francisco  •  Oakland  •  Berkeley',
@@ -482,6 +518,83 @@
         color: #f8fafc; font-size: 11px; font-weight: 700; pointer-events: none;
         border: 1px solid rgba(255,255,255,0.22);
       }
+
+      /* === Tool 7: Pinned Sticky-Note Slide Zoom (HMr7hbhiKGg) === */
+      .kk-pz-stage {
+        position: relative; width: 100%; height: 100%; overflow: hidden;
+        font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
+        user-select: none;
+      }
+      .kk-pz-world {
+        position: absolute; inset: 0; width: 100%; height: 100%;
+        transform-origin: 50% 50%;
+        transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+        will-change: transform;
+      }
+      .kk-pz-hub {
+        position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+        text-align: center; width: 46%; z-index: 4; pointer-events: none;
+        transition: opacity 0.45s ease;
+      }
+      .kk-pz-hub h2 {
+        margin: 0; color: #ffffff; font-size: clamp(18px, 4.5cqi, 48px);
+        font-weight: 900; line-height: 1.06; letter-spacing: -0.025em;
+        text-shadow: 0 6px 24px rgba(124, 45, 18, 0.32);
+      }
+      .kk-pz-hub p {
+        margin: 10px auto 0; max-width: 88%; font-size: clamp(9px, 1.35cqi, 14px);
+        line-height: 1.4; font-weight: 500; opacity: 0.92;
+      }
+      .kk-pz-card {
+        position: absolute; width: 25%; aspect-ratio: 1.08 / 1;
+        background: #ffffff; border-radius: clamp(10px, 1.8cqi, 20px);
+        padding: 16% 5% 5% 5%; box-sizing: border-box;
+        box-shadow: 0 14px 32px rgba(15, 23, 42, 0.24), 0 3px 8px rgba(15, 23, 42, 0.12);
+        cursor: pointer; z-index: 6;
+        display: flex; flex-direction: column;
+        transition: box-shadow 0.25s ease, filter 0.25s ease;
+      }
+      .kk-pz-card:hover {
+        box-shadow: 0 20px 42px rgba(15, 23, 42, 0.34), 0 0 0 2px rgba(255, 255, 255, 0.85);
+        z-index: 9;
+      }
+      .kk-pz-pin {
+        position: absolute; left: 50%; top: -7%; transform: translateX(-50%);
+        width: 19%; height: auto; pointer-events: none; z-index: 12;
+        filter: drop-shadow(-4px 6px 4px rgba(15, 23, 42, 0.32));
+      }
+      .kk-pz-inner {
+        flex: 1; border-radius: clamp(7px, 1.2cqi, 13px);
+        padding: 9% 9% 8%; box-sizing: border-box;
+        display: flex; flex-direction: column; justify-content: flex-start; gap: 4%;
+        color: #1e293b; overflow: hidden;
+      }
+      .kk-pz-num {
+        font-family: Georgia, 'Times New Roman', serif; font-style: italic;
+        font-size: clamp(9px, 1.45cqi, 16px); font-weight: 700; color: #334155;
+        line-height: 1;
+      }
+      .kk-pz-ctitle {
+        font-size: clamp(10px, 1.5cqi, 16px); font-weight: 800; color: #0f172a;
+        line-height: 1.15; letter-spacing: -0.015em;
+      }
+      .kk-pz-cdesc {
+        font-size: clamp(7px, 0.95cqi, 10.5px); line-height: 1.38; color: #334155;
+        font-weight: 500;
+      }
+      .kk-pz-hud {
+        position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+        z-index: 28; display: flex; align-items: center; gap: 6px;
+        background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(8px);
+        padding: 5px 8px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.18);
+      }
+      .kk-pz-hud button {
+        border: none; background: rgba(255,255,255,0.14); color: #ffffff;
+        padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700;
+        cursor: pointer; transition: background 0.15s ease;
+      }
+      .kk-pz-hud button:hover { background: rgba(255,255,255,0.28); }
+      .kk-pz-hud button.active { background: #f97316; color: #ffffff; }
     `;
     document.head.appendChild(style);
   }
@@ -996,6 +1109,150 @@
     });
   }
 
+  function buildPushPinSvg() {
+    return `<svg class="kk-pz-pin" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <radialGradient id="kkPinTop" cx="35%" cy="30%" r="65%">
+          <stop offset="0%" stop-color="#ff6b6b"/>
+          <stop offset="55%" stop-color="#dc2626"/>
+          <stop offset="100%" stop-color="#7f1d1d"/>
+        </radialGradient>
+        <linearGradient id="kkPinNeck" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#ef4444"/>
+          <stop offset="100%" stop-color="#991b1b"/>
+        </linearGradient>
+      </defs>
+      <path d="M29 44 L31 60 L34 44 Z" fill="#94a3b8"/>
+      <ellipse cx="32" cy="40" rx="15" ry="7" fill="#991b1b"/>
+      <path d="M23 22 L41 22 L38 39 L26 39 Z" fill="url(#kkPinNeck)"/>
+      <circle cx="34" cy="18" r="14" fill="url(#kkPinTop)"/>
+      <ellipse cx="30" cy="13" rx="5" ry="3" fill="#ffffff" opacity="0.45" transform="rotate(-20 30 13)"/>
+    </svg>`;
+  }
+
+  function buildPinnedZoomHtml() {
+    const p = state.pinned;
+    const pal = PINNED_PALETTES[p.palette] || PINNED_PALETTES.sunset;
+    const idx = p.activeIdx;
+
+    let worldTransform = 'translate(0%, 0%) scale(1) rotate(0deg)';
+    if (idx >= 0 && p.cards[idx]) {
+      const c = p.cards[idx];
+      const dx = 50 - c.x;
+      const dy = 50 - c.y;
+      const scale = 2.25;
+      worldTransform = `scale(${scale}) rotate(${-c.rot}deg) translate(${dx}%, ${dy}%)`;
+    }
+
+    const cardsHtml = p.cards.map((c, i) => `
+      <div class="kk-pz-card" data-pz-card="${i}" style="left:${c.x}%;top:${c.y}%;transform:translate(-50%,-50%) rotate(${c.rot}deg);">
+        ${buildPushPinSvg()}
+        <div class="kk-pz-inner" style="background:${esc(c.bg)};">
+          <div class="kk-pz-num">${esc(c.num)}</div>
+          <div class="kk-pz-ctitle">${esc(c.title)}</div>
+          <div class="kk-pz-cdesc">${esc(c.desc)}</div>
+        </div>
+      </div>
+    `).join('');
+
+    const hubOpacity = idx >= 0 ? '0.18' : '1';
+    const statusLbl = idx < 0 ? 'Overview' : `Card ${idx + 1} / ${p.cards.length}`;
+
+    return `
+      <div class="kk-pz-stage" style="background:${pal.bg};">
+        <div class="kk-pz-world" style="transform:${worldTransform};">
+          <div class="kk-pz-hub" style="opacity:${hubOpacity};">
+            <h2>${esc(p.headline1)}<br>${esc(p.headline2)}</h2>
+            <p style="color:${pal.subColor};">${esc(p.subtitle)}</p>
+          </div>
+          ${cardsHtml}
+        </div>
+        <div class="kk-pz-hud" data-html2canvas-ignore="true">
+          <button type="button" data-pz-act="hub" class="${idx < 0 ? 'active' : ''}">🏠 Hub</button>
+          <button type="button" data-pz-act="prev">←</button>
+          <span style="color:#e2e8f0;font-size:11px;font-weight:700;padding:0 4px;">${statusLbl}</span>
+          <button type="button" data-pz-act="next">→</button>
+          <button type="button" data-pz-act="tour">▶ Auto-Tour</button>
+        </div>
+      </div>
+    `;
+  }
+
+  let pinnedTourTimer = null;
+  function stopPinnedTour() {
+    if (pinnedTourTimer) { clearInterval(pinnedTourTimer); pinnedTourTimer = null; }
+  }
+
+  function applyPinnedCameraInPlace(rootEl) {
+    if (!rootEl) return;
+    const p = state.pinned;
+    const idx = p.activeIdx;
+    const world = rootEl.querySelector('.kk-pz-world');
+    const hub = rootEl.querySelector('.kk-pz-hub');
+    const hubBtn = rootEl.querySelector('[data-pz-act="hub"]');
+    const statusEl = rootEl.querySelector('.kk-pz-hud span');
+    if (world) {
+      if (idx >= 0 && p.cards[idx]) {
+        const c = p.cards[idx];
+        const dx = 50 - c.x;
+        const dy = 50 - c.y;
+        world.style.transform = `scale(2.25) rotate(${-c.rot}deg) translate(${dx}%, ${dy}%)`;
+      } else {
+        world.style.transform = 'translate(0%, 0%) scale(1) rotate(0deg)';
+      }
+    }
+    if (hub) hub.style.opacity = idx >= 0 ? '0.18' : '1';
+    if (hubBtn) hubBtn.classList.toggle('active', idx < 0);
+    if (statusEl) statusEl.textContent = idx < 0 ? 'Overview' : `Card ${idx + 1} / ${p.cards.length}`;
+  }
+
+  function wirePinnedInteractions(rootEl) {
+    if (!rootEl) return;
+    rootEl.querySelectorAll('[data-pz-card]').forEach(cardEl => {
+      cardEl.addEventListener('click', e => {
+        e.stopPropagation();
+        stopPinnedTour();
+        const i = Number(cardEl.dataset.pzCard);
+        state.pinned.activeIdx = state.pinned.activeIdx === i ? -1 : i;
+        applyPinnedCameraInPlace(rootEl);
+      });
+    });
+    rootEl.querySelectorAll('[data-pz-act]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        const act = btn.dataset.pzAct;
+        const len = state.pinned.cards.length;
+        if (act === 'hub') {
+          stopPinnedTour();
+          state.pinned.activeIdx = -1;
+          applyPinnedCameraInPlace(rootEl);
+        } else if (act === 'next') {
+          stopPinnedTour();
+          state.pinned.activeIdx = state.pinned.activeIdx >= len - 1 ? -1 : state.pinned.activeIdx + 1;
+          applyPinnedCameraInPlace(rootEl);
+        } else if (act === 'prev') {
+          stopPinnedTour();
+          state.pinned.activeIdx = state.pinned.activeIdx <= -1 ? len - 1 : state.pinned.activeIdx - 1;
+          applyPinnedCameraInPlace(rootEl);
+        } else if (act === 'tour') {
+          if (pinnedTourTimer) {
+            stopPinnedTour();
+            btn.classList.remove('active');
+            return;
+          }
+          btn.classList.add('active');
+          state.pinned.activeIdx = 0;
+          applyPinnedCameraInPlace(rootEl);
+          pinnedTourTimer = setInterval(() => {
+            if (!document.body.contains(rootEl)) { stopPinnedTour(); return; }
+            state.pinned.activeIdx = state.pinned.activeIdx >= len - 1 ? -1 : state.pinned.activeIdx + 1;
+            applyPinnedCameraInPlace(rootEl);
+          }, 1900);
+        }
+      });
+    });
+  }
+
   function mountOnSlide(targetEl, mode) {
     if (!targetEl) {
       alert('Open a PPT slide first (in Kaakitham PPT workspace) to insert this effect.');
@@ -1011,7 +1268,9 @@
     wrap.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:25;overflow:hidden;pointer-events:auto;container-type:inline-size;';
 
     function paintMounted() {
-      const bodyHtml = mode === 'zoom'
+      const bodyHtml = mode === 'pinned'
+        ? buildPinnedZoomHtml()
+        : mode === 'zoom'
         ? buildZoomHtml()
         : mode === 'gears'
           ? buildGearsHtml()
@@ -1024,7 +1283,7 @@
                 : buildOutroHtml();
 
       wrap.innerHTML = bodyHtml + `
-        <div class="kk-fx-slide-bar" style="position:absolute;top:8px;right:8px;z-index:35;display:flex;gap:5px;background:rgba(15,23,42,.82);padding:4px 7px;border-radius:8px;">
+        <div class="kk-fx-slide-bar" data-html2canvas-ignore="true" style="position:absolute;top:8px;right:8px;z-index:35;display:flex;gap:5px;background:rgba(15,23,42,.82);padding:4px 7px;border-radius:8px;">
           <button type="button" data-act="edit" style="border:none;border-radius:5px;padding:4px 8px;font-size:11px;font-weight:700;color:#fff;background:#4f46e5;cursor:pointer;">Edit Cinema Trick</button>
           <button type="button" data-act="remove" style="border:none;border-radius:5px;padding:4px 8px;font-size:11px;font-weight:700;color:#fff;background:#ef4444;cursor:pointer;">×</button>
         </div>`;
@@ -1033,6 +1292,7 @@
       else if (mode === 'zoom') wireZoomInteractions(wrap, paintMounted);
       else if (mode === 'gears') wireGearInteractions(wrap, paintMounted);
       else if (mode === 'cutout') wireCutoutInteractions(wrap, paintMounted);
+      else if (mode === 'pinned') wirePinnedInteractions(wrap, paintMounted);
       wrap.querySelector('[data-act="edit"]').addEventListener('click', e => { e.stopPropagation(); openModal(mode); });
       wrap.querySelector('[data-act="remove"]').addEventListener('click', e => { e.stopPropagation(); wrap.remove(); });
     }
@@ -1053,6 +1313,44 @@
   // =========================================================================
   function renderSidebar() {
     const sb = modalEl.querySelector('.kk-cin-sidebar');
+    if (state.tab === 'pinned') {
+      const p = state.pinned;
+      sb.innerHTML = `
+        <div class="kk-cin-card">
+          <h4>📌 Pinned Slide Zoom (Hub + 4 Cards)</h4>
+          <div class="kk-cin-field"><label>Hub Headline Line 1</label><input id="kkpzH1" value="${esc(p.headline1)}"></div>
+          <div class="kk-cin-field"><label>Hub Headline Line 2</label><input id="kkpzH2" value="${esc(p.headline2)}"></div>
+          <div class="kk-cin-field"><label>Subtitle</label><input id="kkpzSub" value="${esc(p.subtitle)}"></div>
+          <div class="kk-cin-field"><label>Background Gradient</label>
+            <select id="kkpzPal">
+              ${Object.entries(PINNED_PALETTES).map(([k, v]) => `<option value="${k}" ${p.palette === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        ${p.cards.map((c, i) => `
+          <div class="kk-cin-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;">
+              <h4 style="margin:0;">Card ${esc(c.num)}</h4>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input type="color" data-pz-bg="${i}" value="${esc(c.bg)}" style="width:26px;height:22px;padding:0;border:none;cursor:pointer;" title="Card Tint">
+                <button type="button" class="kk-cin-btn" data-pz-focus="${i}" style="padding:3px 8px;font-size:11px;">Zoom</button>
+              </div>
+            </div>
+            <div class="kk-cin-field"><input data-pz-t="${i}" value="${esc(c.title)}" placeholder="Card Title"></div>
+            <div class="kk-cin-field"><textarea rows="2" data-pz-d="${i}">${esc(c.desc)}</textarea></div>
+          </div>
+        `).join('')}
+      `;
+      sb.querySelector('#kkpzH1').oninput = e => { p.headline1 = e.target.value; renderPreview(); };
+      sb.querySelector('#kkpzH2').oninput = e => { p.headline2 = e.target.value; renderPreview(); };
+      sb.querySelector('#kkpzSub').oninput = e => { p.subtitle = e.target.value; renderPreview(); };
+      sb.querySelector('#kkpzPal').onchange = e => { p.palette = e.target.value; renderPreview(); };
+      sb.querySelectorAll('[data-pz-t]').forEach(el => { el.oninput = () => { p.cards[+el.dataset.pzT].title = el.value; renderPreview(); }; });
+      sb.querySelectorAll('[data-pz-d]').forEach(el => { el.oninput = () => { p.cards[+el.dataset.pzD].desc = el.value; renderPreview(); }; });
+      sb.querySelectorAll('[data-pz-bg]').forEach(el => { el.oninput = () => { p.cards[+el.dataset.pzBg].bg = el.value; renderPreview(); }; });
+      sb.querySelectorAll('[data-pz-focus]').forEach(el => { el.onclick = () => { stopPinnedTour(); p.activeIdx = +el.dataset.pzFocus; applyPinnedCameraInPlace(modalEl.querySelector('.kk-cin-frame')); }; });
+      return;
+    }
     if (state.tab === 'zoom') {
       sb.innerHTML = `
         <div class="kk-cin-group"><label>Hub Title</label><input class="kk-cin-input" id="kkzTitle" value="${esc(state.zoom.hubTitle)}" /></div>
@@ -1349,7 +1647,10 @@
 
   function renderPreview() {
     const frame = modalEl.querySelector('.kk-cin-frame');
-    if (state.tab === 'zoom') {
+    if (state.tab === 'pinned') {
+      frame.innerHTML = buildPinnedZoomHtml();
+      wirePinnedInteractions(frame, renderPreview);
+    } else if (state.tab === 'zoom') {
       frame.innerHTML = buildZoomHtml();
       wireZoomInteractions(frame, renderPreview);
     } else if (state.tab === 'gears') {
@@ -1378,6 +1679,7 @@
         <div class="kk-cin-head">
           <div class="kk-cin-title">\u{1F3AC} Cinema Motion Tricks</div>
           <div class="kk-cin-tabs" style="overflow-x:auto;flex-wrap:nowrap;">
+            <button type="button" class="kk-cin-tab" data-tab="pinned">\u{1F4CC} Pinned Zoom</button>
             <button type="button" class="kk-cin-tab" data-tab="zoom">\u{1F5FA}\uFE0F Slide Zoom</button>
             <button type="button" class="kk-cin-tab" data-tab="gears">\u2699\uFE0F Gears Morph</button>
             <button type="button" class="kk-cin-tab" data-tab="cutout">\u{1F524} Text Cutout</button>
@@ -1412,7 +1714,8 @@
   }
 
   function switchTab(tab) {
-    state.tab = ['zoom', 'gears', 'cutout', 'reel', 'morph', 'outro'].includes(tab) ? tab : 'zoom';
+    stopPinnedTour();
+    state.tab = ['pinned', 'zoom', 'gears', 'cutout', 'reel', 'morph', 'outro'].includes(tab) ? tab : 'pinned';
     ensureModal();
     modalEl.querySelectorAll('.kk-cin-tab').forEach(b => {
       b.classList.toggle('active', b.dataset.tab === state.tab);
@@ -1428,6 +1731,7 @@
   }
 
   function closeModal() {
+    stopPinnedTour();
     if (modalEl) modalEl.classList.remove('open');
   }
 
@@ -1439,6 +1743,7 @@
     openZoom: () => openModal('zoom'),
     openGears: () => openModal('gears'),
     openCutout: () => openModal('cutout'),
+    openPinned: () => openModal('pinned'),
     close: closeModal
   };
 })(window);

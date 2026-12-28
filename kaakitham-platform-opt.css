@@ -1621,3 +1621,15 @@ body.dark-mode .top-taskbar {
     flex: 1 1 100% !important;
   }
 }
+
+/* === v3.3 PDF Pro Strip Full-Width Wrap & Empty Sidebar Card Hide === */
+.kk-pdfpro-strip {
+  flex: 1 0 100% !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+  flex-wrap: wrap !important;
+}
+#rightSidebar .right-section:has(.inspector-box:empty) {
+  display: none !important;
+}

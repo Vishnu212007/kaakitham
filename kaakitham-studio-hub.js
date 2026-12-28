@@ -116,6 +116,7 @@
       /* Direct 1-click PDF Pro Strip inside PDF Studio Ribbon */
       .kk-pdfpro-strip {
         display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+        flex: 1 0 100%; width: 100%; max-width: 100%; box-sizing: border-box;
         padding: 6px 12px; margin-top: 4px;
         background: linear-gradient(90deg, #eff6ff, #f5f3ff);
         border-top: 1px solid #dbeafe; border-bottom: 1px solid #e2e8f0;
@@ -558,6 +559,9 @@
         b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); it.run(); });
         strip.appendChild(b);
       });
+      if (getComputedStyle(panel).display.includes('flex')) {
+        panel.style.flexWrap = 'wrap';
+      }
       panel.appendChild(strip);
     } catch (_) {}
   }
@@ -579,6 +583,19 @@
         if (!card || card.children.length > 4) return;
         card.style.display = isPpt ? '' : 'none';
       });
+      // Hide any empty right-sidebar section (e.g. Reader & Review when its buttons are hidden)
+      const rightSide = document.getElementById('rightSidebar');
+      if (rightSide) {
+        rightSide.querySelectorAll('.right-section').forEach((sec) => {
+          const box = sec.querySelector('.inspector-box');
+          if (!box) return;
+          const visibleChildren = Array.from(box.children).filter((ch) => {
+            const st = getComputedStyle(ch);
+            return st.display !== 'none' && st.visibility !== 'hidden';
+          });
+          sec.style.display = visibleChildren.length === 0 ? 'none' : '';
+        });
+      }
     } catch (_) {}
   }
 
