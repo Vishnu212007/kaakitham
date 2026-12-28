@@ -1,7 +1,8 @@
-const STATIC_CACHE = 'kaakitham-v1-8-0-bento';
-const RUNTIME_CACHE = 'kaakitham-v1-8-0-bento';
+const STATIC_CACHE = 'kaakitham-v1-9-0-packet';
+const RUNTIME_CACHE = 'kaakitham-v1-9-0-packet';
 
 const CORE_ASSETS = [
+  './kaakitham-packet-studio.js',
   './kaakitham-ppt-smartart.js',
   './kaakitham-ppt-layouts.js',
   './kaakitham-ppt-mask-studio.js',

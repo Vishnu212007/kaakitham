@@ -1372,6 +1372,7 @@
 
   function getCommandItems() {
     return [
+      { label: '\uD83D\uDCDA Packet Studio (Smart PDF Dossier & Binder)', tag: 'Packet Pro', run: () => global.KaakithamPacketStudio && global.KaakithamPacketStudio.open() },
       { label: '\uD83D\uDCC4 New Word Document', tag: 'Word', run: () => clickBtnByText(/^\+?\s*New Document$/i) },
       { label: '\uD83D\uDCF7 Camera Doc Scan (Offline OCR)', tag: 'Scanner Pro', run: () => global.KaakithamAdobeScanner ? global.KaakithamAdobeScanner.open() : clickBtnByText(/Camera Doc Scan|Doc Scan/i) },
       { label: '\uD83C\uDFA8 Template Gallery & Smart Repurpose', tag: 'Templates', run: () => clickBtnByText(/Template Gallery|Templates/i) },
@@ -1782,6 +1783,10 @@
             <strong>🗜️ Compress Now</strong>
             <span>Shrink for email or portal KB limits</span>
           </button>` : ''}
+          ${canCombine ? `<button type="button" class="kk-share-act-btn" data-kk-act="packet">
+            <strong>📚 Assemble PDF Packet</strong>
+            <span>Cover page, exact TOC &amp; A4 binder</span>
+          </button>` : ''}
           ${canCombine ? `<button type="button" class="kk-share-act-btn" data-kk-act="combine">
             <strong>🧩 Merge / Combine</strong>
             <span>Join ${files.length} files in one doc</span>
@@ -1813,6 +1818,10 @@
       } else if (act === 'compress') {
         if (typeof window.openStudioTool === 'function') window.openStudioTool('compress');
         setTimeout(() => injectFilesToInput('compressFilesInput', files), 80);
+      } else if (act === 'packet') {
+        if (global.KaakithamPacketStudio && typeof global.KaakithamPacketStudio.open === 'function') {
+          global.KaakithamPacketStudio.open(files);
+        }
       } else if (act === 'combine') {
         if (typeof window.openStudioTool === 'function') window.openStudioTool('combine');
         setTimeout(() => injectFilesToInput('combineFilesInput', files), 80);
