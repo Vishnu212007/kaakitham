@@ -637,7 +637,7 @@
     if (global.KaakithamDocDetector && typeof global.KaakithamDocDetector.detectSmartQuad === 'function') {
       try {
         return global.KaakithamDocDetector.detectSmartQuad(srcCanvas, { mode: modeOverride || activeMode || 'Document'  || mode, highRes: !!highRes });
-      } catch (_) {}
+      } catch (err) { console.warn('[KaakithamDocDetector] fallback:', err && err.message || err); }
     }
     const W = 128;
     const scale = W / srcCanvas.width;
@@ -1325,7 +1325,7 @@
       <div class="kk-as-top">
         <button type="button" class="kk-as-icon-btn" id="kkAsClose" title="Close">\u2715</button>
         <div class="kk-as-title">Kaakitham Scan ${todayStr}</div>
-        <span class="kk-as-hd-badge" id="kkAsHdBadge">v4.3 Pro</span>
+        <span class="kk-as-hd-badge" id="kkAsHdBadge">v4.4 Pro</span>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlash" title="Flash / Torch">\u26A1</button>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlip" title="Flip Camera">\u21C4</button>
       </div>
@@ -1600,8 +1600,8 @@
               const mp = pc && pc.imageWidth && pc.imageHeight
                 ? Math.round((pc.imageWidth.max * pc.imageHeight.max) / 1000000)
                 : 0;
-              hdBadge.textContent = mp >= 2 ? `${mp}MP v4.3` : 'v4.3 Pro';
-            }).catch(() => { if (hdBadge) hdBadge.textContent = 'v4.3 Pro'; });
+              hdBadge.textContent = mp >= 2 ? `${mp}MP v4.4` : 'v4.4 Pro';
+            }).catch(() => { if (hdBadge) hdBadge.textContent = 'v4.4 Pro'; });
           }
         } catch (_) { imageCapture = null; }
       } else if (hdBadge && video.videoWidth) {

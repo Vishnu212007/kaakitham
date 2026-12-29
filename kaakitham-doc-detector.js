@@ -470,12 +470,17 @@
           queue[qt++] = start;
           visited[start] = 1;
           let area = 0, borderTouches = 0;
+          let minX = W, maxX = 0, minY = H, maxY = 0;
           const boundary = [];
           while (qh < qt) {
             const idx = queue[qh++];
             const cx = idx % W;
             const cy = (idx - cx) / W;
             area++;
+            if (cx < minX) minX = cx;
+            if (cx > maxX) maxX = cx;
+            if (cy < minY) minY = cy;
+            if (cy > maxY) maxY = cy;
             if (cx <= 2 || cx >= W - 3 || cy <= 2 || cy >= H - 3) borderTouches++;
             let isEdge = false;
             const n0 = idx - 1, n1 = idx + 1, n2 = idx - W, n3 = idx + W;
