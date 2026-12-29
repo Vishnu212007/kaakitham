@@ -945,12 +945,12 @@
     const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
     let outW, outH;
     if (global.KaakithamDocDetector && typeof global.KaakithamDocDetector.computeWarpDimensions === 'function') {
-      const dims = global.KaakithamDocDetector.computeWarpDimensions(normPts, sw, sh, sizeInfo, 2048);
+      const dims = global.KaakithamDocDetector.computeWarpDimensions(normPts, sw, sh, sizeInfo, 1500);
       outW = dims.width; outH = dims.height;
     } else {
       outW = Math.round(Math.max(dist(srcPts[0], srcPts[1]), dist(srcPts[3], srcPts[2])));
       outH = Math.round(Math.max(dist(srcPts[0], srcPts[3]), dist(srcPts[1], srcPts[2])));
-      const maxDim = 2048;
+      const maxDim = 1500;
       if (Math.max(outW, outH) > maxDim) {
         const r = maxDim / Math.max(outW, outH);
         outW = Math.round(outW * r);
@@ -968,21 +968,22 @@
     const oImg = oCtx.createImageData(outW, outH);
     const oData = oImg.data;
 
+    const H0 = H[0], H1 = H[1], H2 = H[2], H3 = H[3], H4 = H[4], H5 = H[5], H6 = H[6], H7 = H[7];
+    const swM1 = sw - 1, shM1 = sh - 1, sw4 = sw * 4;
     for (let y = 0; y < outH; y++) {
-      for (let x = 0; x < outW; x++) {
-        const w = H[6] * x + H[7] * y + 1;
-        const sx = (H[0] * x + H[1] * y + H[2]) / w;
-        const sy = (H[3] * x + H[4] * y + H[5]) / w;
-        const x0 = Math.floor(sx), y0 = Math.floor(sy);
-        const oi = (y * outW + x) * 4;
-        if (x0 >= 0 && x0 < sw - 1 && y0 >= 0 && y0 < sh - 1) {
-          const fx = sx - x0, fy = sy - y0;
-          const i00 = (y0 * sw + x0) * 4, i10 = i00 + 4, i01 = i00 + sw * 4, i11 = i01 + 4;
-          for (let c = 0; c < 3; c++) {
-            const top = sData[i00 + c] * (1 - fx) + sData[i10 + c] * fx;
-            const bot = sData[i01 + c] * (1 - fx) + sData[i11 + c] * fx;
-            oData[oi + c] = Math.round(top * (1 - fy) + bot * fy);
-          }
+      let sxN = H1 * y + H2, syN = H4 * y + H5, wN = H7 * y + 1;
+      let oi = y * outW * 4;
+      for (let x = 0; x < outW; x++, oi += 4, sxN += H0, syN += H3, wN += H6) {
+        const invW = 1 / wN;
+        const sx = sxN * invW, sy = syN * invW;
+        const x0 = sx | 0, y0 = sy | 0;
+        if (sx >= 0 && x0 < swM1 && sy >= 0 && y0 < shM1) {
+          const fx = sx - x0, ifx = 1 - fx, fy = sy - y0, ify = 1 - fy;
+          const w00 = ifx * ify, w10 = fx * ify, w01 = ifx * fy, w11 = fx * fy;
+          const i00 = y0 * sw4 + x0 * 4, i10 = i00 + 4, i01 = i00 + sw4, i11 = i01 + 4;
+          oData[oi]     = (sData[i00] * w00 + sData[i10] * w10 + sData[i01] * w01 + sData[i11] * w11 + 0.5) | 0;
+          oData[oi + 1] = (sData[i00 + 1] * w00 + sData[i10 + 1] * w10 + sData[i01 + 1] * w01 + sData[i11 + 1] * w11 + 0.5) | 0;
+          oData[oi + 2] = (sData[i00 + 2] * w00 + sData[i10 + 2] * w10 + sData[i01 + 2] * w01 + sData[i11 + 2] * w11 + 0.5) | 0;
           oData[oi + 3] = 255;
         } else {
           oData[oi] = oData[oi + 1] = oData[oi + 2] = 255;
@@ -1157,7 +1158,7 @@
         }
       }
     }
-    if (filterId !== 'bw') unsharpMask(d, filterId === 'clean' ? 0.48 : 0.42);
+    if (filterId === 'clean') unsharpMask(d, 0.40);
 
     ctx.putImageData(img, 0, 0);
     return out;
@@ -1265,7 +1266,7 @@
   let activeMode = 'Document', scanTab = 'scan', aiAction = 'summarize';
   let pendingIdFront = null;
   let pages = [], activePageIdx = -1, view = 'camera';
-  let smoothPts = null, stableFrames = 0;
+  let smoothPts = null, stableFrames = 0, lastConf = 0;
 
   function stopCamera() {
     if (detectTimer) { clearTimeout(detectTimer); detectTimer = null; }
@@ -1325,7 +1326,7 @@
       <div class="kk-as-top">
         <button type="button" class="kk-as-icon-btn" id="kkAsClose" title="Close">\u2715</button>
         <div class="kk-as-title">Kaakitham Scan ${todayStr}</div>
-        <span class="kk-as-hd-badge" id="kkAsHdBadge">v4.5 Pro</span>
+        <span class="kk-as-hd-badge" id="kkAsHdBadge">v4.6 Turbo</span>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlash" title="Flash / Torch">\u26A1</button>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlip" title="Flip Camera">\u21C4</button>
       </div>
@@ -1600,8 +1601,8 @@
               const mp = pc && pc.imageWidth && pc.imageHeight
                 ? Math.round((pc.imageWidth.max * pc.imageHeight.max) / 1000000)
                 : 0;
-              hdBadge.textContent = mp >= 2 ? `${mp}MP v4.5` : 'v4.5 Pro';
-            }).catch(() => { if (hdBadge) hdBadge.textContent = 'v4.5 Pro'; });
+              hdBadge.textContent = mp >= 2 ? `${mp}MP v4.6` : 'v4.6 Turbo';
+            }).catch(() => { if (hdBadge) hdBadge.textContent = 'v4.6 Turbo'; });
           }
         } catch (_) { imageCapture = null; }
       } else if (hdBadge && video.videoWidth) {
@@ -1671,6 +1672,7 @@
             ov._cornerSmoother = global.KaakithamDocDetector.createCornerSmoother();
           }
           const conf = typeof res.confidence === 'number' ? res.confidence : 0.78;
+          lastConf = res.found ? conf : 0;
           let isLocked = false;
           if (ov._cornerSmoother) {
             const sm = ov._cornerSmoother.update(res.found ? res.pts : null, conf);
@@ -1726,7 +1728,7 @@
             const szLabel = res.sizeInfo ? `${res.sizeInfo.label} · ${Math.round(conf * 100)}%` : 'Document detected';
             const allInsideFrame = smoothPts.every((p) => p.x >= 0.015 && p.x <= 0.985 && p.y >= 0.015 && p.y <= 0.985);
             if (autoCapture && isLocked && allInsideFrame && conf >= 0.72) {
-              const prog = Math.min(1, (stableFrames - 1) / 3);
+              const prog = Math.min(1, (stableFrames - 1) / 2);
               setShutterProgress(prog);
               statusEl.textContent = `Capturing... hold steady · ${szLabel}`;
               if (prog >= 1) {
@@ -1746,7 +1748,7 @@
             statusEl.textContent = 'Looking for document';
           }
         }
-        if (ov && view === 'camera') detectTimer = setTimeout(runDetectStep, 140);
+        if (ov && view === 'camera') detectTimer = setTimeout(runDetectStep, 90);
       };
       detectTimer = setTimeout(runDetectStep, 170);
     } catch (_) {

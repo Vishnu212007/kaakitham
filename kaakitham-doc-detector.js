@@ -358,7 +358,7 @@
     const highRes = !!(opts && opts.highRes);
     const sw = srcCanvas.width || 1;
     const sh = srcCanvas.height || 1;
-    const maxW = highRes ? 260 : 128;
+    const maxW = highRes ? 192 : 128;
     const scale = Math.min(1, maxW / sw);
     const W = Math.max(72, Math.round(sw * scale));
     const H = Math.max(72, Math.round(sh * scale));
