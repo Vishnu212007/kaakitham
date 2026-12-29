@@ -1037,9 +1037,9 @@
             }
           }
           const o = y * iw + x;
-          dilR[o] = Math.max(50, mR * 0.96);
-          dilG[o] = Math.max(50, mG * 0.96);
-          dilB[o] = Math.max(50, mB * 0.96);
+          dilR[o] = Math.max(50, mR * 0.99);
+          dilG[o] = Math.max(50, mG * 0.99);
+          dilB[o] = Math.max(50, mB * 0.99);
         }
       }
       bgR = dilR; bgG = dilG; bgB = dilB;
@@ -1325,7 +1325,7 @@
       <div class="kk-as-top">
         <button type="button" class="kk-as-icon-btn" id="kkAsClose" title="Close">\u2715</button>
         <div class="kk-as-title">Kaakitham Scan ${todayStr}</div>
-        <span class="kk-as-hd-badge" id="kkAsHdBadge">v4.4 Pro</span>
+        <span class="kk-as-hd-badge" id="kkAsHdBadge">v4.5 Pro</span>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlash" title="Flash / Torch">\u26A1</button>
         <button type="button" class="kk-as-icon-btn" id="kkAsFlip" title="Flip Camera">\u21C4</button>
       </div>
@@ -1600,8 +1600,8 @@
               const mp = pc && pc.imageWidth && pc.imageHeight
                 ? Math.round((pc.imageWidth.max * pc.imageHeight.max) / 1000000)
                 : 0;
-              hdBadge.textContent = mp >= 2 ? `${mp}MP v4.4` : 'v4.4 Pro';
-            }).catch(() => { if (hdBadge) hdBadge.textContent = 'v4.4 Pro'; });
+              hdBadge.textContent = mp >= 2 ? `${mp}MP v4.5` : 'v4.5 Pro';
+            }).catch(() => { if (hdBadge) hdBadge.textContent = 'v4.5 Pro'; });
           }
         } catch (_) { imageCapture = null; }
       } else if (hdBadge && video.videoWidth) {
@@ -1632,6 +1632,29 @@
           const res = detectDocumentQuad(probe, activeMode, false);
           const oCtx = overlay.getContext('2d');
           oCtx.clearRect(0, 0, overlay.width, overlay.height);
+          if (activeMode === 'ID Card' && scanTab === 'scan') {
+            // __kkIdCardGuide: subtle rounded CR80 (85.6x53.98) guide frame
+            const gw = Math.min(overlay.width * 0.80, overlay.height * 0.52 * 1.586);
+            const gh = gw / 1.586;
+            const gx = (overlay.width - gw) / 2, gy = (overlay.height - gh) / 2 - 18;
+            oCtx.save();
+            oCtx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+            oCtx.setLineDash([10, 7]);
+            oCtx.lineWidth = 2;
+            const rr = 14;
+            oCtx.beginPath();
+            oCtx.moveTo(gx + rr, gy);
+            oCtx.lineTo(gx + gw - rr, gy);
+            oCtx.quadraticCurveTo(gx + gw, gy, gx + gw, gy + rr);
+            oCtx.lineTo(gx + gw, gy + gh - rr);
+            oCtx.quadraticCurveTo(gx + gw, gy + gh, gx + gw - rr, gy + gh);
+            oCtx.lineTo(gx + rr, gy + gh);
+            oCtx.quadraticCurveTo(gx, gy + gh, gx, gy + gh - rr);
+            oCtx.lineTo(gx, gy + rr);
+            oCtx.quadraticCurveTo(gx, gy, gx + rr, gy);
+            oCtx.stroke();
+            oCtx.restore();
+          }
           if (activeMode === 'Book' && scanTab === 'scan') {
             oCtx.save();
             oCtx.setLineDash([8, 6]);
@@ -1701,7 +1724,8 @@
             });
 
             const szLabel = res.sizeInfo ? `${res.sizeInfo.label} · ${Math.round(conf * 100)}%` : 'Document detected';
-            if (autoCapture && isLocked) {
+            const allInsideFrame = smoothPts.every((p) => p.x >= 0.015 && p.x <= 0.985 && p.y >= 0.015 && p.y <= 0.985);
+            if (autoCapture && isLocked && allInsideFrame && conf >= 0.72) {
               const prog = Math.min(1, (stableFrames - 1) / 3);
               setShutterProgress(prog);
               statusEl.textContent = `Capturing... hold steady · ${szLabel}`;
@@ -1775,7 +1799,7 @@
     const sizeInfo = det.sizeInfo || (global.KaakithamDocDetector
       ? global.KaakithamDocDetector.classifyPageSize(pts, rawCanvas.width, rawCanvas.height, activeMode)
       : null);
-    const defaultFilter = activeMode === 'Whiteboard' ? 'clean' : 'auto';
+    const defaultFilter = activeMode === 'Whiteboard' ? 'clean' : (activeMode === 'ID Card' ? 'original' : 'auto');
     let warped = warpPerspective(rawCanvas, pts, sizeInfo);
     if (sizeInfo && sizeInfo.shouldAutoRotate && warped.height > warped.width) {
       warped = rotateCanvas90(warped);

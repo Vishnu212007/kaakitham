@@ -522,7 +522,7 @@
       const paperThreshA = clamp(Math.max(p55Lum + 10, p80Lum - 32), 115, 205);
       const maskPaper = new Uint8Array(N);
       for (let i = 0; i < N; i++) {
-        if (lum[i] >= paperThreshA && chroma[i] <= 34) maskPaper[i] = 1;
+        if (lum[i] >= paperThreshA && chroma[i] <= 36) maskPaper[i] = 1;
       }
       candidates.push(...extractCandidatesFromMask(maskPaper, 'paper-achromatic'));
 
@@ -615,13 +615,25 @@
       };
     }
 
+    function quadSideRatioOk(norm, maxRatio) {
+      const len = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
+      const s0 = len(norm[0], norm[1]), s1 = len(norm[1], norm[2]);
+      const s2 = len(norm[2], norm[3]), s3 = len(norm[3], norm[0]);
+      if (Math.min(s0, s1, s2, s3) < 0.04) return false;
+      const rA = Math.max(s0, s2) / Math.min(s0, s2);
+      const rB = Math.max(s1, s3) / Math.min(s1, s3);
+      return rA <= maxRatio && rB <= maxRatio;
+    }
+
     function scoreCandidate(cand) {
       const q = cand.quadPx;
       const norm = q.map((p) => ({ x: p.x / W, y: p.y / H }));
       if (!isConvexQuad(norm)) return -1;
       const areaFrac = quadArea(norm);
       if (areaFrac < 0.032 || areaFrac > 0.93) return -1;
-      const anglesOk = quadAnglesOk(norm, 55, 125);
+      const anglesOk = quadAnglesOk(norm, isPaperMode ? 52 : 58, isPaperMode ? 128 : 122);
+      if (!anglesOk) return -1;
+      if (!quadSideRatioOk(norm, isPaperMode ? 2.15 : 1.75)) return -1;
 
       const inLums = [], inChromas = [];
       let inkStrokes = 0, inkSamples = 0;
@@ -707,7 +719,7 @@
       if (sc > bestScore) { bestScore = sc; bestCand = candidates[i]; }
     }
 
-    if (!bestCand || bestScore < 0.35) {
+    if (!bestCand || bestScore < 0.48) {
       return {
         found: false,
         confidence: 0,
