@@ -1633,3 +1633,33 @@ body.dark-mode .top-taskbar {
 #rightSidebar .right-section:has(.inspector-box:empty) {
   display: none !important;
 }
+/* =========================================================================
+   KK_WCO_FIX ? Microsoft Store / Desktop PWA Window-Controls-Overlay Safe Area
+   Prevents native Windows (... - [] X) titlebar buttons from overlapping Export
+   ========================================================================= */
+@media (display-mode: window-controls-overlay) {
+  .top-taskbar {
+    padding-left: max(12px, env(titlebar-area-x, 0px)) !important;
+    padding-right: calc(100vw - env(titlebar-area-width, calc(100vw - 172px)) - env(titlebar-area-x, 0px) + 12px) !important;
+    gap: 6px !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+  .top-taskbar::-webkit-scrollbar {
+    display: none;
+  }
+  .top-taskbar .doc-title-input {
+    max-width: 110px;
+  }
+  .top-taskbar button,
+  .top-taskbar input,
+  .top-taskbar select,
+  .top-taskbar a,
+  .top-taskbar .autosave-pill,
+  .top-taskbar [role="button"] {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+}

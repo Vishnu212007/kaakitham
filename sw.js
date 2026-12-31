@@ -1,5 +1,5 @@
-const STATIC_CACHE = 'kaakitham-v1-8-0-drive46';
-const RUNTIME_CACHE = 'kaakitham-v1-8-0-drive46';
+const STATIC_CACHE = 'kaakitham-v1-8-0-wco1';
+const RUNTIME_CACHE = 'kaakitham-v1-8-0-wco1';
 
 const CORE_ASSETS = [
   './kaakitham-auto-update.js',
